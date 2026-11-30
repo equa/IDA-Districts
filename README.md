@@ -53,7 +53,7 @@ IDA Districts https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/ is a si
 
 ## 🤖 AI connection (MCP)
 
-An AI assistant such as Claude Desktop or Claude Code can work with the open Districts Modeler through the Model Context
+An AI assistant such as Claude Desktop, Claude Code, the ChatGPT desktop app or Codex can work with the open Districts Modeler through the Model Context
 Protocol (MCP). Its tools only read: they show the state of the project and version, layers, features and a map image,
 run model checks (topology, heights, pipe data, template detection, IDA run errors, substations ΔT and Δp, line
 velocity and pressure loss, plants that never run, and the data a cost optimization needs: mapping expressions
@@ -62,12 +62,14 @@ file, pump and energy-use lists), give the key figures of a version as in the ne
 (heat, losses, pump energy, energy and costs per carrier, NPV) and compare two versions, report the workflow state
 and read the IDA Districts wiki. No tool changes data or starts a simulation.
 
-1. In QGIS, menu **Plugins → Districts Modeler → MCP configuration ...**: the dialog shows, with the paths of this
-   computer, the command for Claude Code (`claude mcp add districts --scope user -- ...`, run once in a terminal; the
+1. In QGIS, menu **Plugins → Districts Modeler → MCP configuration ...**: choose the AI client (Claude Code, Claude
+   Desktop, ChatGPT / Codex); the dialog shows, with the paths of this computer, the command for Claude Code (`claude mcp add districts --scope user -- ...`, run once in a terminal; the
    dialog says whether the `claude` command is installed), the entry for the Chat tab of Claude Desktop (Settings →
    Developer → Edit Config, under `mcpServers`), each with a copy button, and "Write .mcp.json ..." for the Code tab of
    Claude Desktop and the VS Code extension (they have no `claude` command and read `.mcp.json` in the folder they
-   open; the file holds paths of one computer and is not committed). The server is started with the Python of QGIS
+   open; the file holds paths of one computer and is not committed), or for ChatGPT / Codex the values for the desktop
+   app's Settings → MCP servers (STDIO) and the `[mcp_servers.districts]` table for `~/.codex/config.toml` (ChatGPT in
+   the browser cannot start a local server). The server is started with the Python of QGIS
    (`python.exe`), not with `python-qgis.bat`.
 2. Switch on **Plugins → Districts Modeler → AI connection (MCP)** (off at every QGIS start). The connection listens on
    127.0.0.1 only, with a token renewed at every start (`districts_mcp.json` in the QGIS profile folder).
@@ -78,8 +80,9 @@ detachable). It calls the Claude API through the `anthropic` Python package, whi
 ("Install AI support", `pip install --user` with the QGIS Python). The Anthropic API key goes into the Districts
 Modeler settings (stored encrypted in the QGIS authentication database; without it `ANTHROPIC_API_KEY` is used); the
 Claude API is billed per use, separately from a Claude subscription. The tab works only in projects where the AI
-assistant is allowed (button "Permission ...", stored in the project database for everyone, with tools that can be
-switched off, e.g. the map image); the MCP connection follows the same permission. Model (Claude Opus 5.5 by default,
+assistant is allowed (button "Permission ...", stored in the project database for everyone, per AI provider:
+Anthropic for the tab and Claude, OpenAI for ChatGPT / Codex; with tools that can be switched off, e.g. the map image);
+the MCP connection follows the same permission for the provider of the connected client. Model (Claude Opus 5.5 by default,
 Sonnet 5.5, Haiku 5.5) and effort can be chosen; the tab shows the estimated cost per answer and session and asks before
 continuing above a limit per session (2 USD). "Export" writes a conversation as HTML; otherwise it ends with QGIS.
 

@@ -7,6 +7,7 @@
 
 - [x] 1.5 Dialog "MCP configuration ..." (`mcp/config_dialog.py`): Claude Code command and Claude Desktop JSON with this computer's paths, `python.exe` instead of `python-qgis.bat`, `claude` found or how to install it
 - [x] 1.6 Dialog: `.mcp.json` written into a chosen folder (Code tab of Claude Desktop, VS Code extension; other entries kept), `claude.exe` off the PATH called with its full path, `.mcp.json` in `.gitignore`
+- [x] 1.7 Dialog: radio button for the AI client (remembered), ChatGPT / Codex section (desktop app STDIO values, `~/.codex/config.toml` table, `codex mcp add`), closing note naming the provider
 
 ## 2. Read-only tools
 

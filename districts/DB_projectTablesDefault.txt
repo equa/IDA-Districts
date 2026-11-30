@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS public.ai_settings
 (
     id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     allowed boolean NOT NULL DEFAULT false,
+    providers text[] NOT NULL DEFAULT '{}',
     disabled_tools text[] NOT NULL DEFAULT '{}',
     changed_by text,
     changed_at timestamp

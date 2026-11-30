@@ -2,16 +2,20 @@
 """Access of the AI assistant (OpenSpec change ai-chat-panel, D1-D3): the anthropic SDK, the API key and the
 per-project permission (table public.ai_settings, shared by everyone working on the project database)."""
 import getpass
+import importlib.metadata
 import importlib.util
 import os
 import sys
 
 # tools that read only the public wiki: allowed in every project
 ALWAYS_ALLOWED = ('search_help', 'read_help_page')
+# providers a project can allow to receive tool results (the chat tab always uses Anthropic)
+PROVIDERS = {'anthropic': 'Anthropic (Claude)', 'openai': 'OpenAI (ChatGPT / Codex)'}
 AI_SETTINGS_SQL = """CREATE TABLE IF NOT EXISTS public.ai_settings
 (
     id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     allowed boolean NOT NULL DEFAULT false,
+    providers text[] NOT NULL DEFAULT '{}',
     disabled_tools text[] NOT NULL DEFAULT '{}',
     changed_by text,
     changed_at timestamp
@@ -22,11 +26,11 @@ AUTH_KEY_USER = 'anthropic'
 # ---------------- SDK ----------------
 def sdkVersion():
     """version of the installed anthropic package, None when it cannot be imported"""
+    # metadata, not an import: importing the SDK takes seconds (thousands of pydantic types) and the tab asks at every refresh
     if importlib.util.find_spec('anthropic') is None:
         return None
     try:
-        import anthropic
-        return anthropic.__version__
+        return importlib.metadata.version('anthropic')
     except Exception:
         return None
 
@@ -110,29 +114,61 @@ def createClient(config):
 
 # ---------------- per-project permission ----------------
 def ensureAiSettingsTable(cur):
-    """the table in projects created before (upgradeProjectDB): the assistant stays off until allowed"""
+    """the table in projects created before (upgradeProjectDB): the assistant stays off until allowed. The provider
+    list came later: a project allowed before it allowed Anthropic only, as its confirmation said."""
     cur.execute(AI_SETTINGS_SQL)
+    cur.execute("""SELECT count(*) AS n FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'ai_settings' AND column_name = 'providers';""")
+    if not cur.fetchone()['n']:
+        cur.execute("ALTER TABLE public.ai_settings ADD COLUMN providers text[] NOT NULL DEFAULT '{}';")
+        cur.execute("UPDATE public.ai_settings SET providers = ARRAY['anthropic'] WHERE allowed;")
+
+
+def emptySettings():
+    return {'allowed': False, 'providers': [], 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
 
 
 def loadAiSettings(cur):
-    """{'allowed', 'disabled_tools', 'changed_by', 'changed_at'}; not allowed without the table or its row"""
+    """{'allowed' (any provider), 'providers', 'disabled_tools', 'changed_by', 'changed_at'}; nothing allowed without
+    the table or its row; a table without the provider list (before upgradeProjectDB) reads as Anthropic when allowed"""
     cur.execute("SELECT to_regclass('public.ai_settings') IS NOT NULL AS ok;")
     if not cur.fetchone()['ok']:
-        return {'allowed': False, 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
-    cur.execute('SELECT allowed, disabled_tools, changed_by, changed_at FROM public.ai_settings WHERE id = 1;')
+        return emptySettings()
+    cur.execute('SELECT * FROM public.ai_settings WHERE id = 1;')
     row = cur.fetchone()
     if not row:
-        return {'allowed': False, 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
-    return {'allowed': bool(row['allowed']), 'disabled_tools': list(row['disabled_tools'] or []),
+        return emptySettings()
+    providers = list(row['providers'] or []) if 'providers' in row else (['anthropic'] if row['allowed'] else [])
+    providers = [p for p in providers if p in PROVIDERS]
+    return {'allowed': bool(providers), 'providers': providers, 'disabled_tools': list(row['disabled_tools'] or []),
             'changed_by': row['changed_by'], 'changed_at': row['changed_at']}
 
 
-def saveAiSettings(cur, allowed, disabled_tools):
+def saveAiSettings(cur, providers, disabled_tools):
+    """providers: the AI providers allowed to receive the tool results of this project (PROVIDERS keys)"""
     ensureAiSettingsTable(cur)
-    cur.execute("""INSERT INTO public.ai_settings (id, allowed, disabled_tools, changed_by, changed_at) VALUES (1, %s, %s, %s, now())
-        ON CONFLICT (id) DO UPDATE SET allowed = EXCLUDED.allowed, disabled_tools = EXCLUDED.disabled_tools,
+    providers = sorted(p for p in set(providers) if p in PROVIDERS)
+    cur.execute("""INSERT INTO public.ai_settings (id, allowed, providers, disabled_tools, changed_by, changed_at) VALUES (1, %s, %s, %s, %s, now())
+        ON CONFLICT (id) DO UPDATE SET allowed = EXCLUDED.allowed, providers = EXCLUDED.providers, disabled_tools = EXCLUDED.disabled_tools,
         changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at;""",
-                (bool(allowed), sorted(set(disabled_tools)), currentUser()))
+                (bool(providers), providers, sorted(set(disabled_tools)), currentUser()))
+
+
+def providerOfClient(name):
+    """the provider an MCP client sends the tool results to, from its clientInfo name; None when unknown"""
+    lower = (name or '').lower()
+    if 'claude' in lower or 'anthropic' in lower:
+        return 'anthropic'
+    if any(k in lower for k in ('codex', 'chatgpt', 'openai')):
+        return 'openai'
+    return None
+
+
+def providerAllowed(settings, provider):
+    """an unknown client may send the data anywhere: only a project that allows every provider lets it in"""
+    if provider is None:
+        return all(p in settings['providers'] for p in PROVIDERS)
+    return provider in settings['providers']
 
 
 def currentUser():
@@ -142,7 +178,7 @@ def currentUser():
         return None
 
 
-def toolAllowed(settings, name):
+def toolAllowed(settings, name, provider='anthropic'):
     if name in ALWAYS_ALLOWED:
         return True
-    return settings['allowed'] and name not in settings['disabled_tools']
+    return providerAllowed(settings, provider) and name not in settings['disabled_tools']

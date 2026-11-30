@@ -168,3 +168,14 @@ def test_stdio_of_the_real_process(tmp_path):
 @pytest.mark.parametrize('argv, expected', [(['--state', 'x.json'], 'x.json')])
 def test_state_file_argument(argv, expected):
     assert mcp_server.stateFileFromArgs(argv) == expected
+
+
+def test_client_name_is_sent_to_the_bridge(tmp_path):
+    fake = FakeBridgeServer(tmp_path, lambda r: {'ok': True, 'result': r.get('client')})
+    try:
+        responses = run([{'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'clientInfo': {'name': 'codex-mcp-client', 'version': '1'}}},
+                         call(2, 'project_state')], mcp_server.BridgeClient(str(fake.state)))
+    finally:
+        fake.close()
+    assert json.loads(responses[1]['result']['content'][0]['text']) == 'codex-mcp-client'
+    assert fake.requests[0]['client'] == 'codex-mcp-client'

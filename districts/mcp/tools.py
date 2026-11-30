@@ -40,8 +40,11 @@ VERSION = {'version': {'type': 'string', 'description': 'version name (default: 
 class ToolContext:
     """access of the tools to the plugin: its settings (never the credentials) and read-only cursors"""
 
-    def __init__(self, plugin):
+    def __init__(self, plugin, client=None, provider='anthropic'):
+        """client: the MCP client's name (clientInfo), provider: where it sends the tool results (None: unknown)"""
         self.plugin = plugin
+        self.client = client
+        self.provider = provider
 
     def config(self, version=None):
         config = copy.deepcopy(self.plugin.config)
@@ -94,21 +97,26 @@ def callTool(ctx, name, args):
 def checkPermission(ctx, name):
     """the project's permission (public.ai_settings, OpenSpec ai-chat-panel D3) for the chat and the MCP bridge alike;
     without a selected project the tool reports that itself"""
-    from ..ai.access import toolAllowed
+    from ..ai.access import PROVIDERS, providerAllowed, toolAllowed
     if not ctx.plugin.config.get('projectName'):
         return
     settings = ctx.aiSettings()
-    if not toolAllowed(settings, name):
-        if not settings['allowed']:
-            raise ToolError('the AI assistant is not allowed in project {} (Districts Modeler, tab AI assistant)'.format(ctx.plugin.config['projectName']))
-        raise ToolError('the tool {} is switched off in project {}'.format(name, ctx.plugin.config['projectName']))
+    if not toolAllowed(settings, name, ctx.provider):
+        project = ctx.plugin.config['projectName']
+        if not providerAllowed(settings, ctx.provider):
+            if ctx.provider is None:
+                raise ToolError('the AI client {} is unknown: project {} allows it only when every AI provider is allowed '
+                                '(Districts Modeler, tab AI assistant, Permission ...)'.format(ctx.client or '(no name)', project))
+            raise ToolError('the AI assistant is not allowed for {} in project {} (Districts Modeler, tab AI assistant, Permission ...)'.format(
+                PROVIDERS[ctx.provider], project))
+        raise ToolError('the tool {} is switched off in project {}'.format(name, project))
 
 
 def allowedTools(ctx):
     """the tool definitions the project allows"""
     from ..ai.access import toolAllowed
     settings = ctx.aiSettings()
-    return [t for t in listTools() if toolAllowed(settings, t['name'])]
+    return [t for t in listTools() if toolAllowed(settings, t['name'], ctx.provider)]
 
 
 # ---------------- state ----------------

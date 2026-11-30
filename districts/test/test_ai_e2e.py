@@ -42,7 +42,7 @@ class TestAiAccess:
         addBaseVersion(plugin.dlg_addBase, plugin)
         wait(500)
         errors.check()
-        assert access.loadAiSettings(plugin.cur) == {'allowed': False, 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
+        assert access.loadAiSettings(plugin.cur) == access.emptySettings()
 
     def test_old_project_gets_the_table(self, ai):
         cur = ai.plugin.cur
@@ -61,7 +61,7 @@ class TestAiAccess:
 
     def test_allowed_with_a_tool_switched_off(self, ai):
         plugin = ai.plugin
-        access.saveAiSettings(plugin.cur, True, ['render_map'])
+        access.saveAiSettings(plugin.cur, ['anthropic'], ['render_map'])
         ctx = mcp_tools.ToolContext(plugin)
         names = {t['name'] for t in mcp_tools.allowedTools(ctx)}
         assert 'render_map' not in names and 'run_checks' in names
@@ -75,7 +75,29 @@ class TestAiAccess:
             settings = access.loadAiSettings(conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor))
         finally:
             conn.close()
-        assert settings['allowed'] and settings['disabled_tools'] == ['render_map'] and settings['changed_by']
+        assert settings['providers'] == ['anthropic'] and settings['disabled_tools'] == ['render_map'] and settings['changed_by']
+
+    def test_provider_of_the_mcp_client(self, ai):
+        """allowed for Anthropic only: Claude passes, ChatGPT / Codex and an unknown client are refused; with both
+        providers allowed, an unknown client passes too"""
+        from districts.mcp.bridge import Bridge
+        bridge = Bridge(ai.plugin, state_file='unused.json')
+        assert mcp_tools.callTool(bridge.clientContext('claude-code'), 'run_checks', {'scope': 'qgis'})['version'] == 'base1'
+        with pytest.raises(mcp_tools.ToolError, match='OpenAI'):
+            mcp_tools.callTool(bridge.clientContext('codex-mcp-client'), 'run_checks', {})
+        with pytest.raises(mcp_tools.ToolError, match='unknown'):
+            mcp_tools.callTool(bridge.clientContext('some-client'), 'run_checks', {})
+        mcp_tools.checkPermission(bridge.clientContext('chatgpt'), 'search_help')  # the public wiki for everyone
+        access.saveAiSettings(ai.plugin.cur, ['anthropic', 'openai'], ['render_map'])
+        assert mcp_tools.callTool(bridge.clientContext('some-client'), 'run_checks', {'scope': 'qgis'})['version'] == 'base1'
+
+    def test_project_allowed_before_the_provider_list(self, ai):
+        """a project allowed when the confirmation named only Anthropic keeps it for Anthropic, not for OpenAI"""
+        cur = ai.plugin.cur
+        cur.execute("ALTER TABLE public.ai_settings DROP COLUMN providers; UPDATE public.ai_settings SET allowed = true;")
+        assert access.loadAiSettings(cur)['providers'] == ['anthropic']
+        upgradeProjectDB(cur)
+        assert access.loadAiSettings(cur)['providers'] == ['anthropic']
 
     def test_api_key_in_the_authentication_database(self, ai, monkeypatch):
         monkeypatch.delenv('ANTHROPIC_API_KEY', raising=False)

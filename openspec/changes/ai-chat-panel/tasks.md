@@ -4,6 +4,7 @@
 - [x] 1.2 API key field in the plugin settings dialog, stored in the QGIS authentication database (`ai_auth_id`); client from it, else the SDK's own sources; key source in the status line, never logged (D2)
 - [x] 1.3 Table `public.ai_settings` (`DB_projectTablesDefault.txt`, `upgrade.py` for old projects), load/save, confirmation dialog naming the data with the tool switches (D3)
 - [x] 1.4 `allowedTools(cur)` in the tool registry; the MCP bridge refuses tools of a project that is not allowed or switched off (`search_help`, `read_help_page` always) (D3)
+- [x] 1.5 Permission per AI provider (D3b): `providers` column (upgrade sets Anthropic for allowed projects), provider checkboxes in the Permission dialog, the MCP server sends the client name, the bridge checks its provider; tests in test_ai_e2e.py, test_ai_chat.py, test_mcp_server.py
 
 ## 2. Chat
 

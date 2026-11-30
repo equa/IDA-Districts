@@ -16,7 +16,7 @@ from districts.mcp import tools as mcp_tools
 from .conftest import wait_until
 from .test_ai_chat import FakeBackend, message, text, tool_use
 
-ALLOWED = {'allowed': True, 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
+ALLOWED = {'allowed': True, 'providers': ['anthropic'], 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
 
 
 def clear_choices():
@@ -89,7 +89,8 @@ def test_model_change_asks_and_starts_anew(tab, monkeypatch):
 
 
 def test_not_allowed_project_disables_send(tab, monkeypatch):
-    monkeypatch.setattr(chat_widget.AiAssistantTab, 'projectSettings', lambda self: dict(ALLOWED, allowed=False))
+    # allowed for OpenAI only: the tab, which sends to Anthropic, stays off
+    monkeypatch.setattr(chat_widget.AiAssistantTab, 'projectSettings', lambda self: dict(ALLOWED, providers=['openai']))
     tab.refresh()
     assert not tab.btn_send.isEnabled() and 'not allowed' in tab.label_status.text()
 
@@ -111,7 +112,9 @@ def test_permission_dialog_lists_the_data_of_each_tool():
     dlg = chat_widget.PermissionDialog(dict(ALLOWED, disabled_tools=['render_map']), 'p')
     names = {dlg.list_tools.item(k).text().split(' – ')[0] for k in range(dlg.list_tools.count())}
     assert 'render_map' in names and 'search_help' not in names
-    assert dlg.disabledTools() == ['render_map'] and dlg.check_allowed.isChecked()
+    assert dlg.disabledTools() == ['render_map'] and dlg.providers() == ['anthropic']
+    dlg.check_providers['openai'].setChecked(True)
+    assert dlg.providers() == ['anthropic', 'openai']
 
 
 def test_no_key_text_is_the_translatable_copy():

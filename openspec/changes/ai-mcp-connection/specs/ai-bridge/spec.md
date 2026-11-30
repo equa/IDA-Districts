@@ -77,3 +77,10 @@ The bridge SHALL run a tool only when the project allows it (OpenSpec change ai-
 #### Scenario: Project not allowed
 - **WHEN** an MCP client calls `run_checks` in a project whose AI assistant is not allowed
 - **THEN** the answer is an error naming the project and the tab AI assistant, and no check runs
+
+### Requirement: AI client choice
+The dialog "MCP configuration ..." SHALL offer a radio button for the AI client (Claude Code, Claude Desktop, ChatGPT / Codex), remembered per user, and show only the chosen client's steps. For ChatGPT / Codex it SHALL show the values for the ChatGPT desktop app's MCP server settings (STDIO: name, command, arguments), the `[mcp_servers.districts]` table for `~/.codex/config.toml` as valid TOML, and the `codex mcp add` command when `codex` is found; the closing note SHALL name the provider the tool results go to.
+
+#### Scenario: ChatGPT / Codex chosen
+- **WHEN** the user chooses ChatGPT / Codex
+- **THEN** only its section is shown, its TOML parses to the same command and arguments as the Claude Desktop entry, and the note names OpenAI

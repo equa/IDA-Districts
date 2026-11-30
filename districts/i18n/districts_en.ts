@@ -4877,6 +4877,11 @@ li.checked::marker { content: "\2612"; }
     <context>
         <name>DistrictsDialogBase</name>
         <message>
+            <location filename="../districts_dialog_base.ui" line="190" />
+            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;btn_saveAsProject&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">Saves the active project (database and project folder) under a new name and loads the copy.</translation>
+        </message>
+        <message>
             <location filename="../districts_dialog_base.ui" line="14" />
             <source>Districts</source>
             <translation type="unfinished">Districts Modeler</translation>
@@ -8176,18 +8181,6 @@ Compare with the parent version: shows the difference of the inner pipe diameter
             <translation>Copy JSON</translation>
         </message>
         <message>
-            <source>Then switch on Plugins → Districts Modeler → AI connection (MCP) in every QGIS session. Everything a tool returns is sent to Anthropic.</source>
-            <translation>Then switch on Plugins → Districts Modeler → AI connection (MCP) in every QGIS session. Everything a tool returns is sent to Anthropic.</translation>
-        </message>
-        <message>
-            <source>When the AI assistant is allowed, everything a tool returns is sent to Anthropic (Claude API) as part of the conversation: only what the tool returns, never the database credentials. Allowing it decides for everyone working on this project. Check whether your contracts and data protection rules allow it.</source>
-            <translation>When the AI assistant is allowed, everything a tool returns is sent to Anthropic (Claude API) as part of the conversation: only what the tool returns, never the database credentials. Allowing it decides for everyone working on this project. Check whether your contracts and data protection rules allow it.</translation>
-        </message>
-        <message>
-            <source>Allow the AI assistant in this project</source>
-            <translation>Allow the AI assistant in this project</translation>
-        </message>
-        <message>
             <source>Permission ...</source>
             <translation>Permission ...</translation>
         </message>
@@ -8382,6 +8375,70 @@ Compare with the parent version: shows the difference of the inner pipe diameter
         <message>
             <source>Written: {}. Open this folder in Claude Code and allow the server districts.</source>
             <translation>Written: {}. Open this folder in Claude Code and allow the server districts.</translation>
+        </message>
+        <message>
+            <source>ChatGPT in the browser cannot start a server on this computer: use the desktop app or Codex.</source>
+            <translation>ChatGPT in the browser cannot start a server on this computer: use the desktop app or Codex.</translation>
+        </message>
+        <message>
+            <source>OpenAI</source>
+            <translation>OpenAI</translation>
+        </message>
+        <message>
+            <source>Anthropic</source>
+            <translation>Anthropic</translation>
+        </message>
+        <message>
+            <source>AI client:</source>
+            <translation>AI client:</translation>
+        </message>
+        <message>
+            <source>Claude Code</source>
+            <translation>Claude Code</translation>
+        </message>
+        <message>
+            <source>Claude Desktop</source>
+            <translation>Claude Desktop</translation>
+        </message>
+        <message>
+            <source>ChatGPT / Codex</source>
+            <translation>ChatGPT / Codex</translation>
+        </message>
+        <message>
+            <source>ChatGPT desktop app: Settings → MCP servers → add a server, type STDIO, with these values, then Restart</source>
+            <translation>ChatGPT desktop app: Settings → MCP servers → add a server, type STDIO, with these values, then Restart</translation>
+        </message>
+        <message>
+            <source>Command</source>
+            <translation>Command</translation>
+        </message>
+        <message>
+            <source>Copy TOML</source>
+            <translation>Copy TOML</translation>
+        </message>
+        <message>
+            <source>or run this command once in a terminal (the codex command is found):</source>
+            <translation>or run this command once in a terminal (the codex command is found):</translation>
+        </message>
+        <message>
+            <source>Then switch on Plugins → Districts Modeler → AI connection (MCP) in every QGIS session. Everything a tool returns is sent to {}: the project must allow this provider (tab AI assistant, Permission ...).</source>
+            <translation>Then switch on Plugins → Districts Modeler → AI connection (MCP) in every QGIS session. Everything a tool returns is sent to {}: the project must allow this provider (tab AI assistant, Permission ...).</translation>
+        </message>
+        <message>
+            <source>Or Codex (CLI, IDE extension) and the ChatGPT desktop app: this table in {}</source>
+            <translation>Or Codex (CLI, IDE extension) and the ChatGPT desktop app: this table in {}</translation>
+        </message>
+        <message>
+            <source>Argument {}</source>
+            <translation>Argument {}</translation>
+        </message>
+        <message>
+            <source>When an AI provider is allowed, everything a tool returns is sent to that provider as part of the conversation: only what the tool returns, never the database credentials. The tab AI assistant and Claude Desktop / Claude Code send to Anthropic, ChatGPT and Codex to OpenAI; an AI client that gives no known name is let in only when every provider is allowed. Allowing it decides for everyone working on this project. Check whether your contracts and data protection rules allow it.</source>
+            <translation>When an AI provider is allowed, everything a tool returns is sent to that provider as part of the conversation: only what the tool returns, never the database credentials. The tab AI assistant and Claude Desktop / Claude Code send to Anthropic, ChatGPT and Codex to OpenAI; an AI client that gives no known name is let in only when every provider is allowed. Allowing it decides for everyone working on this project. Check whether your contracts and data protection rules allow it.</translation>
+        </message>
+        <message>
+            <source>Allowed AI providers:</source>
+            <translation>Allowed AI providers:</translation>
         </message>
     </context>
 </TS>

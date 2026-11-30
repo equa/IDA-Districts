@@ -72,7 +72,12 @@ the paths of the computer and whether `claude` is installed. The command is the 
 Code without a `claude` command; its Code tab and the VS Code extension read `.mcp.json` in the folder they open, so the
 dialog writes that file into a chosen folder (keeping other entries; `.mcp.json` is in `.gitignore`, its paths belong to
 one computer), and a `claude.exe` installed in `~/.local/bin` but not on the terminal's PATH is called with its full
-path (2026-11-20, found on the second computer). *Alternative:* the official `mcp` SDK via `uv` (an install and a download for every
+path (2026-11-20, found on the second computer). A radio button chooses the AI client (Claude Code, Claude Desktop,
+ChatGPT / Codex; remembered per user) and shows only its steps. ChatGPT / Codex (2026-11-30): the ChatGPT desktop app
+starts local STDIO servers (Settings → MCP servers) and shares `~/.codex/config.toml` (`[mcp_servers.districts]`) with
+Codex; the dialog shows the values for the settings screen, the TOML table (literal strings, so Windows paths need no
+escaping) and `codex mcp add` when `codex` is found. It does not write `config.toml`: it is the user's whole Codex
+configuration and the standard library cannot write TOML. ChatGPT in the browser cannot start a local server. *Alternative:* the official `mcp` SDK via `uv` (an install and a download for every
 user); HTTP served directly from QGIS (Claude Desktop needs an extra bridge, and the connection drops when QGIS
 restarts).
 

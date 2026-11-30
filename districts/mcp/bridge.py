@@ -95,6 +95,12 @@ class Bridge(QObject):
         socket.write((json.dumps(answer, default=jsonValue) + '\n').encode('utf-8'))
         socket.flush()
 
+    def clientContext(self, client):
+        """the tool context of an MCP client: the project's permission depends on where it sends the tool results"""
+        from ..ai.access import providerOfClient
+        client = str(client) if client else None
+        return ToolContext(self.plugin, client=client, provider=providerOfClient(client))
+
     def handle(self, line):
         """answer of one request line (never raises)"""
         try:
@@ -109,7 +115,7 @@ class Bridge(QObject):
         try:
             if name == 'list_tools':
                 return {'id': rid, 'ok': True, 'result': listTools()}
-            return {'id': rid, 'ok': True, 'result': callTool(self.context, name, request.get('args') or {})}
+            return {'id': rid, 'ok': True, 'result': callTool(self.clientContext(request.get('client')), name, request.get('args') or {})}
         except ToolError as e:
             return {'id': rid, 'ok': False, 'error': str(e)}
         except Exception as e:
@@ -197,3 +203,27 @@ def claudeDesktopConfig():
     if sys.platform == 'darwin':
         return os.path.expanduser('~/Library/Application Support/Claude/claude_desktop_config.json')
     return os.path.expanduser('~/.config/Claude/claude_desktop_config.json')
+
+
+def tomlString(text):
+    # a literal string needs no escaping of Windows backslashes; a path with a quote falls back to a basic string
+    return "'{}'".format(text) if "'" not in text and '\n' not in text else json.dumps(text)
+
+
+def codexToml(server_path=None, state_file=None):
+    """the table for ~/.codex/config.toml, which the ChatGPT desktop app and Codex (CLI, IDE extension) share"""
+    entry = mcpConfiguration(server_path, state_file)['mcpServers']['districts']
+    return '[mcp_servers.districts]\ncommand = {}\nargs = [{}]\n'.format(tomlString(entry['command']), ', '.join(tomlString(a) for a in entry['args']))
+
+
+def codexCommand(server_path=None, state_file=None):
+    entry = mcpConfiguration(server_path, state_file)['mcpServers']['districts']
+    return 'codex mcp add districts -- "{}" "{}" --state "{}"'.format(entry['command'], *[entry['args'][i] for i in (0, 2)])
+
+
+def codexCli():
+    return shutil.which('codex')
+
+
+def codexConfigPath():
+    return os.path.join(os.environ.get('CODEX_HOME') or os.path.join(os.path.expanduser('~'), '.codex'), 'config.toml')

@@ -232,3 +232,13 @@ def test_the_real_sdk_accepts_the_requests():
     assert [m['role'] for m in second['messages']] == ['user', 'assistant', 'user']
     assert second['messages'][1]['content'][1] == {'type': 'tool_use', 'id': 'toolu_1', 'name': 'run_checks', 'input': {'scope': 'qgis'}}
     assert second['messages'][2]['content'][0]['tool_use_id'] == 'toolu_1'
+
+
+def test_provider_of_an_mcp_client():
+    from districts.ai.access import providerAllowed, providerOfClient, toolAllowed
+    assert [providerOfClient(n) for n in ('claude-ai', 'claude-code', 'Anthropic X', 'codex-mcp-client', 'ChatGPT', 'openai-app', 'x', None)] == \
+        ['anthropic', 'anthropic', 'anthropic', 'openai', 'openai', 'openai', None, None]
+    only_claude = {'providers': ['anthropic'], 'disabled_tools': ['features']}
+    assert providerAllowed(only_claude, 'anthropic') and not providerAllowed(only_claude, 'openai') and not providerAllowed(only_claude, None)
+    assert providerAllowed({'providers': ['anthropic', 'openai']}, None)
+    assert toolAllowed(only_claude, 'search_help', 'openai') and not toolAllowed(only_claude, 'features', 'anthropic')

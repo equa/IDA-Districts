@@ -50,6 +50,16 @@ call to another tool answers "not allowed in this project", and the MCP bridge a
 `ToolError` "the AI assistant is not allowed in this project"). `search_help` and `read_help_page` read only the public
 wiki and stay available. *Alternative:* `configProject.txt`, which colleagues do not share.
 
+**D3b – Permission per AI provider (decided 2026-11-30, when ChatGPT / Codex joined the MCP connection).** The
+tool results go to the provider of the AI client: the tab and Claude Desktop / Claude Code to Anthropic, the ChatGPT
+desktop app and Codex to OpenAI. A project allows each provider separately (`public.ai_settings.providers`, checkboxes
+in the Permission dialog); `allowed` is kept as "any provider" for older plugin versions. The MCP server sends the
+client's `clientInfo.name` from `initialize` with every call; the bridge maps it (`access.providerOfClient`: claude /
+anthropic → Anthropic, codex / chatgpt / openai → OpenAI) and checks that provider. A client without a known name may
+send anywhere, so it is let in only when every provider is allowed. A project allowed before the provider list allowed
+Anthropic only, as its confirmation said: `upgrade.py` adds the column and sets `{anthropic}` where `allowed`.
+*Alternative:* one permission for every provider (a project allowed for Claude would silently be allowed for ChatGPT).
+
 **D4 – The tab (T4).** `tab_ai_assistant` added in code in `DistrictsDialog` (no change to the .ui file). Top: a status
 line (SDK version, key source, project allowed, model) and model and effort selectors. Middle: the conversation as a
 `QTextBrowser` with HTML (user, assistant text as it streams, each tool call as a line with its arguments and a

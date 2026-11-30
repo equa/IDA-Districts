@@ -106,21 +106,27 @@ class Worker(QThread):
 
 
 class PermissionDialog(QDialog):
-    """allowing the assistant in a project names what is sent to Anthropic; tools can be switched off"""
+    """allowing the assistant in a project per AI provider names what is sent; tools can be switched off"""
 
     def __init__(self, settings, project, parent=None):
         super().__init__(parent)
         from ..mcp.tools import listTools
         self.setWindowTitle(tr_msg('AI assistant in project {}').format(project))
         layout = QVBoxLayout(self)
-        text = QLabel(tr_msg('When the AI assistant is allowed, everything a tool returns is sent to Anthropic (Claude API) as part '
-                             'of the conversation: only what the tool returns, never the database credentials. Allowing it decides '
-                             'for everyone working on this project. Check whether your contracts and data protection rules allow it.'))
+        text = QLabel(tr_msg('When an AI provider is allowed, everything a tool returns is sent to that provider as part of the '
+                             'conversation: only what the tool returns, never the database credentials. The tab AI assistant and Claude '
+                             'Desktop / Claude Code send to Anthropic, ChatGPT and Codex to OpenAI; an AI client that gives no known name '
+                             'is let in only when every provider is allowed. Allowing it decides for everyone working on this project. '
+                             'Check whether your contracts and data protection rules allow it.'))
         text.setWordWrap(True)
         layout.addWidget(text)
-        self.check_allowed = QCheckBox(tr_msg('Allow the AI assistant in this project'))
-        self.check_allowed.setChecked(settings['allowed'])
-        layout.addWidget(self.check_allowed)
+        layout.addWidget(QLabel(tr_msg('Allowed AI providers:')))
+        self.check_providers = {}
+        for key, label in access.PROVIDERS.items():
+            check = QCheckBox(label)
+            check.setChecked(key in settings['providers'])
+            layout.addWidget(check)
+            self.check_providers[key] = check
         layout.addWidget(QLabel(tr_msg('Tools and the data they send (uncheck to switch a tool off):')))
         self.list_tools = QListWidget()
         for tool in listTools():
@@ -136,6 +142,9 @@ class PermissionDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def providers(self):
+        return [key for key, check in self.check_providers.items() if check.isChecked()]
 
     def disabledTools(self):
         return [self.list_tools.item(k).data(Qt.ItemDataRole.UserRole) for k in range(self.list_tools.count())
@@ -253,14 +262,15 @@ class AiAssistantTab(QWidget):
                                            'profile': tr_msg('ant login profile')}.get(source, tr_msg('none')))]
         if settings is None:
             parts.append(tr_msg('no project'))
-        elif not settings['allowed']:
+        elif 'anthropic' not in settings['providers']:
             parts.append(tr_msg('AI assistant not allowed in this project'))
         else:
             parts.append(tr_msg('allowed in this project') + (tr_msg(', switched off: {}').format(', '.join(settings['disabled_tools']))
                                                               if settings['disabled_tools'] else ''))
         self.label_status.setText(' · '.join(parts))
         busy = self.worker is not None
-        allowed = bool(settings and settings['allowed'])
+        # the tab sends to Anthropic
+        allowed = bool(settings and 'anthropic' in settings['providers'])
         self.btn_send.setEnabled(ready and allowed and not busy)
         self.btn_stop.setEnabled(busy)
         self.btn_new.setEnabled(not busy)
@@ -440,7 +450,7 @@ class AiAssistantTab(QWidget):
             return
         dlg = PermissionDialog(settings, self.plugin.config['projectName'], self)
         if dlg.exec():
-            access.saveAiSettings(self.plugin.cur, dlg.check_allowed.isChecked(), dlg.disabledTools())
+            access.saveAiSettings(self.plugin.cur, dlg.providers(), dlg.disabledTools())
             self.refresh()
 
     def install(self):

@@ -36,6 +36,8 @@ class BridgeClient:
     def __init__(self, state_file):
         self.state_file = state_file
         self.counter = 0
+        # clientInfo.name of initialize: the bridge checks the project's permission for the client's AI provider
+        self.client = None
 
     def call(self, tool, args=None):
         """result of a bridge tool; raises BridgeUnavailable (no QGIS) or RuntimeError (tool error)"""
@@ -45,7 +47,7 @@ class BridgeClient:
         except (OSError, ValueError) as e:
             raise BridgeUnavailable('the AI connection of QGIS is not switched on ({}). {}'.format(type(e).__name__, HINT)) from e
         self.counter += 1
-        request = {'id': self.counter, 'token': state.get('token'), 'tool': tool, 'args': args or {}}
+        request = {'id': self.counter, 'token': state.get('token'), 'tool': tool, 'args': args or {}, 'client': self.client}
         try:
             with socket.create_connection(('127.0.0.1', int(state['port'])), timeout=CALL_TIMEOUT_S) as conn:
                 conn.sendall((json.dumps(request) + '\n').encode('utf-8'))
@@ -115,6 +117,8 @@ class Server:
             return error(mid, -32603, '{}: {}'.format(type(e).__name__, e))
 
     def initialize(self, params):
+        info = params.get('clientInfo') or {}
+        self.bridge.client = info.get('name') if isinstance(info, dict) else None
         asked = params.get('protocolVersion')
         version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
         return {'protocolVersion': version, 'capabilities': {'tools': {}, 'resources': {}},

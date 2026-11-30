@@ -36,3 +36,14 @@ A project SHALL allow the AI assistant only when its table `public.ai_settings` 
 #### Scenario: Same decision for colleagues
 - **WHEN** one user allows the assistant in a project
 - **THEN** another user of the same project database sees it allowed, with the same switched-off tools
+
+### Requirement: Permission per AI provider
+A project SHALL allow each AI provider separately (Anthropic, OpenAI) in `public.ai_settings.providers`; the tab SHALL work only when Anthropic is allowed. The MCP bridge SHALL check the provider of the calling client from its `clientInfo` name (Claude → Anthropic, ChatGPT / Codex → OpenAI) and let a client without a known name in only when every provider is allowed. A project allowed before the provider list SHALL be allowed for Anthropic only.
+
+#### Scenario: ChatGPT in a project allowed for Claude
+- **WHEN** the project allows Anthropic only and Codex calls `run_checks`
+- **THEN** the answer is an error naming OpenAI and the project, and no check runs
+
+#### Scenario: Project allowed before the provider list
+- **WHEN** a project with `allowed` true and no provider list is upgraded
+- **THEN** it allows Anthropic and not OpenAI

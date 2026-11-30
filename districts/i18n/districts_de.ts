@@ -4859,6 +4859,11 @@ li.checked::marker { content: "\2612"; }
     <context>
         <name>DistrictsDialogBase</name>
         <message>
+            <location filename="../districts_dialog_base.ui" line="190" />
+            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;btn_saveAsProject&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">Speichert das aktive Projekt (Datenbank und Projektordner) unter einem neuen Namen und lädt die Kopie.</translation>
+        </message>
+        <message>
             <location filename="../districts_dialog_base.ui" line="133" />
             <source>projekt_handling</source>
             <translation type="unfinished">Projektverwaltung</translation>
@@ -7609,6 +7614,30 @@ Mit Mutterversion vergleichen: zeigt statt des Durchmessers die Differenz des Ro
     </context>
     <context>
         <name>Messages</name>
+        <message>
+            <source>Save project as</source>
+            <translation>Projekt speichern unter</translation>
+        </message>
+        <message>
+            <source>Copy of the project '{}' (database and project folder), loaded afterwards:</source>
+            <translation>Kopie des Projekts '{}' (Datenbank und Projektordner), danach geladen:</translation>
+        </message>
+        <message>
+            <source>Saving the project as {} failed: </source>
+            <translation>Speichern des Projekts unter {} fehlgeschlagen: </translation>
+        </message>
+        <message>
+            <source>The project folder {} already exists!</source>
+            <translation>Der Projektordner {} existiert bereits!</translation>
+        </message>
+        <message>
+            <source>The database of the project {} could not be read (see message log 'Districts')</source>
+            <translation>Die Datenbank des Projekts {} konnte nicht gelesen werden (siehe Protokoll 'Districts')</translation>
+        </message>
+        <message>
+            <source>Project {} saved as {}</source>
+            <translation>Projekt {} gespeichert unter {}</translation>
+        </message>
         <message>
             <source>Hide the simulation run</source>
             <translation>Simulationslauf ausblenden</translation>
@@ -11818,18 +11847,6 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <translation>JSON kopieren</translation>
         </message>
         <message>
-            <source>Then switch on Plugins → Districts Modeler → AI connection (MCP) in every QGIS session. Everything a tool returns is sent to Anthropic.</source>
-            <translation>Danach in jeder QGIS-Sitzung Erweiterungen → Districts Modeler → KI-Verbindung (MCP) einschalten. Alles, was ein Werkzeug zurückgibt, wird an Anthropic gesendet.</translation>
-        </message>
-        <message>
-            <source>When the AI assistant is allowed, everything a tool returns is sent to Anthropic (Claude API) as part of the conversation: only what the tool returns, never the database credentials. Allowing it decides for everyone working on this project. Check whether your contracts and data protection rules allow it.</source>
-            <translation>Ist der KI-Assistent erlaubt, wird alles, was ein Werkzeug zurückgibt, als Teil des Gesprächs an Anthropic (Claude API) gesendet: nur was das Werkzeug zurückgibt, nie die Datenbank-Zugangsdaten. Die Erlaubnis gilt für alle, die an diesem Projekt arbeiten. Prüfen Sie, ob Ihre Verträge und Datenschutzregeln es erlauben.</translation>
-        </message>
-        <message>
-            <source>Allow the AI assistant in this project</source>
-            <translation>KI-Assistent in diesem Projekt erlauben</translation>
-        </message>
-        <message>
             <source>Permission ...</source>
             <translation>Erlaubnis ...</translation>
         </message>
@@ -13652,6 +13669,70 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
         <message>
             <source>Thermal stresses of bends and tees are checked by fatigue (B1), not yet.</source>
             <translation>Thermische Spannungen in Bögen und Abzweigen werden über die Ermüdung (B1) nachgewiesen, noch nicht.</translation>
+        </message>
+        <message>
+            <source>ChatGPT in the browser cannot start a server on this computer: use the desktop app or Codex.</source>
+            <translation>ChatGPT im Browser kann keinen Server auf diesem Computer starten: die Desktop-App oder Codex verwenden.</translation>
+        </message>
+        <message>
+            <source>OpenAI</source>
+            <translation>OpenAI</translation>
+        </message>
+        <message>
+            <source>Anthropic</source>
+            <translation>Anthropic</translation>
+        </message>
+        <message>
+            <source>AI client:</source>
+            <translation>KI-Client:</translation>
+        </message>
+        <message>
+            <source>Claude Code</source>
+            <translation>Claude Code</translation>
+        </message>
+        <message>
+            <source>Claude Desktop</source>
+            <translation>Claude Desktop</translation>
+        </message>
+        <message>
+            <source>ChatGPT / Codex</source>
+            <translation>ChatGPT / Codex</translation>
+        </message>
+        <message>
+            <source>ChatGPT desktop app: Settings → MCP servers → add a server, type STDIO, with these values, then Restart</source>
+            <translation>ChatGPT-Desktop-App: Einstellungen → MCP-Server → Server hinzufügen, Typ STDIO, mit diesen Werten, dann Neu starten</translation>
+        </message>
+        <message>
+            <source>Command</source>
+            <translation>Befehl</translation>
+        </message>
+        <message>
+            <source>Copy TOML</source>
+            <translation>TOML kopieren</translation>
+        </message>
+        <message>
+            <source>or run this command once in a terminal (the codex command is found):</source>
+            <translation>oder diesen Befehl einmal in einem Terminal ausführen (der Befehl codex ist vorhanden):</translation>
+        </message>
+        <message>
+            <source>Then switch on Plugins → Districts Modeler → AI connection (MCP) in every QGIS session. Everything a tool returns is sent to {}: the project must allow this provider (tab AI assistant, Permission ...).</source>
+            <translation>Danach in jeder QGIS-Sitzung Erweiterungen → Districts Modeler → KI-Verbindung (MCP) einschalten. Alles, was ein Werkzeug zurückgibt, wird an {} gesendet: das Projekt muss diesen Anbieter erlauben (Tab KI-Assistent, Erlaubnis ...).</translation>
+        </message>
+        <message>
+            <source>Or Codex (CLI, IDE extension) and the ChatGPT desktop app: this table in {}</source>
+            <translation>Oder Codex (CLI, IDE-Erweiterung) und die ChatGPT-Desktop-App: diese Tabelle in {}</translation>
+        </message>
+        <message>
+            <source>Argument {}</source>
+            <translation>Argument {}</translation>
+        </message>
+        <message>
+            <source>When an AI provider is allowed, everything a tool returns is sent to that provider as part of the conversation: only what the tool returns, never the database credentials. The tab AI assistant and Claude Desktop / Claude Code send to Anthropic, ChatGPT and Codex to OpenAI; an AI client that gives no known name is let in only when every provider is allowed. Allowing it decides for everyone working on this project. Check whether your contracts and data protection rules allow it.</source>
+            <translation>Ist ein KI-Anbieter erlaubt, wird alles, was ein Werkzeug zurückgibt, als Teil des Gesprächs an diesen Anbieter gesendet: nur was das Werkzeug zurückgibt, nie die Datenbank-Zugangsdaten. Der Tab KI-Assistent und Claude Desktop / Claude Code senden an Anthropic, ChatGPT und Codex an OpenAI; ein KI-Client ohne bekannten Namen wird nur eingelassen, wenn jeder Anbieter erlaubt ist. Die Erlaubnis gilt für alle, die an diesem Projekt arbeiten. Prüfen Sie, ob Ihre Verträge und Datenschutzregeln es erlauben.</translation>
+        </message>
+        <message>
+            <source>Allowed AI providers:</source>
+            <translation>Erlaubte KI-Anbieter:</translation>
         </message>
     </context>
 </TS>

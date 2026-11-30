@@ -220,3 +220,27 @@ def test_menu_actions_off_at_start(iface):
         for shortcut in getattr(plugin, 'my_shortcuts', []):
             shortcut.setEnabled(False)
             shortcut.setParent(None)
+
+
+def test_chatgpt_section_with_valid_toml(monkeypatch, tmp_path):
+    import tomllib
+    from qgis.PyQt.QtCore import QSettings
+    from districts.mcp import bridge, config_dialog
+    monkeypatch.setattr(config_dialog, 'codexCli', lambda: None)
+    QSettings().remove(config_dialog.SETTING)
+    dlg = config_dialog.McpConfigDialog()
+    try:
+        dlg.radio['chatgpt'].setChecked(True)
+        assert dlg.client() == 'chatgpt' and QSettings().value(config_dialog.SETTING) == 'chatgpt'
+        assert not dlg.box_chatgpt.isHidden() and dlg.box_code.isHidden() and dlg.box_desktop.isHidden()
+        assert 'OpenAI' in dlg.label_send.text()
+        entry = mcpConfiguration()['mcpServers']['districts']
+        parsed = tomllib.loads(dlg.edit_toml.toPlainText())['mcp_servers']['districts']
+        assert parsed == {'command': entry['command'], 'args': entry['args']}
+        assert [v for _, v in dlg.chatgpt_values] == ['districts', entry['command']] + entry['args']
+    finally:
+        dlg.close()
+        QSettings().remove(config_dialog.SETTING)
+    # a path with a quote stays valid TOML
+    path = r"C:\it's\x"
+    assert tomllib.loads('a = {}'.format(bridge.tomlString(path))) == {'a': path}
