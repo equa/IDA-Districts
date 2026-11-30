@@ -24,8 +24,8 @@ def carrierProps(c):
 
 
 def hoopStress(p, c):
-    """p * d_i / (2 s), Pa."""
-    return p * (c['d_o'] - 2 * c['wall']) / (2.0 * c['wall'])
+    """p d_o / (2 t), Pa (EN 13941-1 eq. 78, weld factor 1)."""
+    return p * c['d_o'] / (2.0 * c['wall'])
 
 
 def pressureStrain(p, c):
@@ -62,9 +62,11 @@ def pipeWeight(carriers, casing_d):
     return w * G
 
 
-def soil(cover, casing_d, weight, mu, gamma_kn, phi_deg, groundwater=None, axial_slip=0.002, lateral_slip=0.02):
-    """Soil springs per metre: axial friction limit and stiffness (FW 401: mu [(1+K0)/2 gamma Z pi Da + G]),
-    lateral passive limit (K_p gamma Z Da) and stiffness, upward limit (soil above + G)."""
+def soil(cover, casing_d, weight, mu, gamma_kn, phi_deg, groundwater=None, axial_slip=0.001, dense=True,
+         d_o=None, e_pur=6.5e6):
+    """Soil springs per metre after EN 13941-1:2019+A1:2021: axial friction eq. (8), lateral ultimate resistance
+    p_u = sigma_v K_q (eq. 16, Figure 10) and v_u (Table 12), PUR spring (6.5.5, eq. 19), upward resistance
+    Q = Gw + G + 2 S_F (eq. 40-42)."""
     gamma = gamma_kn * 1000.0
     z = cover + casing_d / 2.0
     phi = math.radians(phi_deg)
@@ -73,48 +75,91 @@ def soil(cover, casing_d, weight, mu, gamma_kn, phi_deg, groundwater=None, axial
     else:
         sigma_v = gamma * z
     k0 = 1 - math.sin(phi)
-    f_ax = mu * ((1 + k0) / 2.0 * sigma_v * math.pi * casing_d + weight)
-    kp = math.tan(math.radians(45) + phi / 2.0) ** 2
-    p_lat = kp * sigma_v * casing_d
-    p_up = sigma_v * casing_d + weight
-    return {'f_ax': f_ax, 'k_ax': f_ax / axial_slip, 'p_lat': p_lat, 'k_lat': p_lat / lateral_slip,
-            'p_up': p_up, 'k_v': p_lat / lateral_slip, 'sigma_v': sigma_v, 'z': z}
+    #eq. (8): the weight of the soil the pipe displaces is subtracted
+    f_ax = max(0.0, mu * ((1 + k0) / 2.0 * sigma_v * math.pi * casing_d + weight - gamma * math.pi * (casing_d / 2.0) ** 2))
+    from . import statics_catalog as cat
+    p_lat = sigma_v * cat.soilPressureCoefficient(phi_deg, z / casing_d) * casing_d
+    v_u = cat.ultimateLateralDisplacement(z, casing_d, dense)
+    g_w = (z * casing_d - math.pi / 2.0 * (casing_d / 2.0) ** 2) * gamma
+    s_f = 0.5 * gamma * z ** 2 * k0 * math.tan(phi)
+    t_pur = max(1e-3, (casing_d - (d_o or 0.0)) / 2.0) if d_o else None
+    k_pur = e_pur / t_pur * d_o if d_o else None
+    return {'f_ax': f_ax, 'k_ax': f_ax / axial_slip, 'p_lat': p_lat, 'v_u': v_u, 'k_pur': k_pur,
+            #bilinear stiffness at 70 % of p_u (6.5.4.1) for the vertical spring
+            'k_v': 0.7 * p_lat / (0.2593 * v_u), 'p_up': g_w + weight + 2.0 * s_f, 'sigma_v': sigma_v, 'z': z}
 
 
-def lateralCurve(p_lat, k_lat, casing_d, pad=0.0, pad_strain=None, samples=12):
-    """Force-displacement points (per metre, symmetric) of the soil, with an expansion pad of thickness pad (m) in
-    series; the last point is the plateau at the passive limit."""
-    if pad <= 0 or pad_strain is None:
-        return [(0.0, 0.0), (p_lat / k_lat, p_lat)]
+def soilDisplacement(f, p_u, v_u):
+    """Displacement at which the soil carries f of p_u by eq. (14), inverted."""
+    r = min(f / p_u, 0.9999) if p_u > 0 else 0.0
+    return v_u * 0.15 * r / (1.0 - 0.85 * r)
+
+
+def lateralCurve(p_lat, v_u, casing_d, pad=0.0, pad_strain=None, k_pur=None, samples=16):
+    """Force-displacement points (per metre, symmetric): soil by eq. (14), the PUR foam and an expansion pad of
+    thickness pad (m) in series (eq. 22); the last point is p_u, constant beyond."""
+    if p_lat <= 0 or v_u <= 0:
+        return [(0.0, 0.0), (1.0, 0.0)]
     pts = [(0.0, 0.0)]
     for n in range(1, samples + 1):
-        f = p_lat * n / samples
-        stress = f / casing_d / 1e6                  # N/mm2 on the casing height
-        pts.append((f / k_lat + pad * pad_strain(stress), f))
+        r = (n / samples) ** 2                       # denser near zero, where the curve is steep
+        f = p_lat * min(r, 0.999)
+        v = soilDisplacement(f, p_lat, v_u)
+        if k_pur:
+            v += f / k_pur
+        if pad > 0 and pad_strain is not None:
+            v += pad * pad_strain(f / casing_d / 1e6)
+        pts.append((v, f))
+    v_end = max(pts[-1][0], v_u) + 1e-9
+    pts.append((v_end, p_lat))
     return pts
 
 
 # ---------------------------------------------------------------- stress intensification and flexibility
-def bendFactors(d_o, wall, radius):
-    """(flexibility k, stress intensification i) of a bend, EN 13480-3: h = s R / r_m^2, k = 1.65/h, i = 0.9/h^(2/3)."""
-    rm = (d_o - wall) / 2.0
-    h = wall * radius / rm ** 2
-    return max(1.0, 1.65 / h), max(1.0, 0.9 / h ** (2.0 / 3.0))
+#stress concentration factors of an element (EN 13941-1 Annex C): axial force a1, bending a2, ovalisation of the
+#tangential stress a5 (resulting stresses), pressure ap
+STRAIGHT = {'a1': 1.0, 'a2': 1.0, 'a5': 0.0, 'ap': 1.0}
 
 
-def mitreFactor(d_o, wall, angle_deg):
-    """Stress intensification of a single mitre (kink), EN 13480-3: h = (1 + cot theta) s / (2 r_m), theta half the
-    deflection; never below 1."""
-    theta = math.radians(max(angle_deg, 1e-6)) / 2.0
-    rm = (d_o - wall) / 2.0
-    h = (1 + 1 / math.tan(theta)) * wall / (2 * rm)
-    return max(1.0, 0.9 / h ** (2.0 / 3.0))
+def bendFactors(d_o, wall, radius, angle_rad=math.pi / 2.0):
+    """(flexibility k_b, factors) of a bend, EN 13941-1 C.2.1 and Table C.1: k_b = c d_m^2/(4 t R) with c 1.24 at
+    R <= 1.5 d_o, 1.65 at R >= 2.5 d_o, reduced linearly below 90 deg; i_a2 = 0.9 (d_m^2/(4 t R))^(2/3),
+    i_a5 = 1.8 (...)^(2/3), i_ap = (R - 0.25 d_i)/(R - 0.5 d_m). Pressure stiffening (C.4) not used: safe side."""
+    dm, di = d_o - wall, d_o - 2.0 * wall
+    lam = dm ** 2 / (4.0 * wall * radius)
+    ratio = radius / d_o
+    c = 1.24 if ratio <= 1.5 else 1.65 if ratio >= 2.5 else 1.24 + (ratio - 1.5) * 0.41
+    kb = max(1.0, c * lam)
+    kb = 1.0 + (kb - 1.0) * min(1.0, angle_rad / (math.pi / 2.0))
+    i2 = max(1.0, 0.9 * lam ** (2.0 / 3.0))
+    iap = (radius - 0.25 * di) / (radius - 0.5 * dm) if radius > 0.5 * dm else 1.0
+    return kb, {'a1': 1.0, 'a2': i2, 'a5': 1.8 * lam ** (2.0 / 3.0), 'ap': iap}
 
 
-def teeFactor(d_o, wall):
-    """Stress intensification of an unreinforced fabricated tee, EN 13480-3: h = s / r_m."""
-    rm = (d_o - wall) / 2.0
-    return max(1.0, 0.9 / (wall / rm) ** (2.0 / 3.0))
+def kinkFactors(d_o, wall, angle_deg):
+    """Small angular deviation, EN 13941-1 C.3.4 (C.20): i_a1 = i_a2 = 1 + 1.65 sqrt(d_o/t) tan(theta), theta half the
+    deviation; never below 1."""
+    k = max(1.0, 1.0 + 1.65 * math.sqrt(d_o / wall) * math.tan(math.radians(angle_deg) / 2.0))
+    return {'a1': k, 'a2': k, 'a5': 0.0, 'ap': 1.0}
+
+
+def teeFactors(run_d_o, run_t, branch_d_o, branch_t):
+    """(run, branch) factors of a directly welded T-piece in point B, EN 13941-1 Table C.4 with (C.17)."""
+    drm, dbm = run_d_o - run_t, branch_d_o - branch_t
+    k1 = 0.523 * (1.0 / drm) ** (1.0 / 3.0) * (1.0 / run_t) ** (2.0 / 3.0) * dbm + 2.5 * max(0.0, 1.0 - dbm / drm) ** 1.5
+    k2 = (0.65 * (1.0 / drm) ** (5.0 / 6.0) * (1.0 / run_t) ** (2.0 / 3.0) * dbm ** 1.5
+          + 2.5 * max(0.0, 1.0 - dbm * branch_t / (drm * run_t)) ** 1.8)
+    k = 0.567 * (drm / run_t) ** (2.0 / 3.0)
+    run = {'a1': max(1.0, 1.2 * k2), 'a2': max(1.0, k1), 'a5': 0.0, 'ap': 1.0}
+    branch = {'a1': max(1.0, k), 'a2': max(1.0, k), 'a5': 0.0, 'ap': 1.0}
+    return run, branch
+
+
+def alphaAt(carrier, t_c):
+    """Thermal expansion of a carrier: EN 13941-1 eq. (3) for steels flagged 'alpha_t', else its constant value."""
+    if carrier.get('alpha_t'):
+        return (11.4 + t_c / 129.0) * 1e-6
+    return carrier['alpha']
 
 
 # ---------------------------------------------------------------- mesh
@@ -169,6 +214,7 @@ class Mesh:
         self.el_nodes: Any = []
         self.node_of_point, self.node_point = {}, []
         self.el_member, self.el_k, self.el_i, self.el_kind = [], [], [], []
+        self.el_fac = []          # Annex C factors per element (a1, a2, a5, ap)
         self.links = []
         self.notes = []
         self._build(element_length, arc_segments_per_90)
@@ -237,13 +283,13 @@ class Mesh:
             prev = na
             for k, s in enumerate(stations[1:], 1):
                 nxt = nb if k == len(stations) - 1 else self._node(a + (b - a) * s / length)
-                self._element(prev, nxt, mi, 1.0, 1.0, 'pipe')
+                self._element(prev, nxt, mi, 1.0, STRAIGHT, 'pipe')
                 prev = nxt
         #arcs: node at the bend point is not used; arc nodes between the two trimmed ends
         for pid, mems, a, b, d1, d2, theta, radius, n_seg in arcs:
             m = self.members[mems[0]]
             c0 = m['section']['carriers'][0]
-            k, i = bendFactors(c0['d_o'], c0['wall'], radius)
+            k, fac = bendFactors(c0['d_o'], c0['wall'], radius, theta)
             normal = _unit(d2 - d1)                     # towards the centre of the arc
             centre = a + normal * radius
             na, nb = self.node_of_point[('t', mems[0], pid)], self.node_of_point[('t', mems[1], pid)]
@@ -253,27 +299,41 @@ class Mesh:
             for s in range(1, n_seg + 1):
                 phi = theta * s / n_seg
                 nxt = nb if s == n_seg else self._node(centre + radius * (math.cos(phi) * u + math.sin(phi) * w))
-                self._element(prev, nxt, mems[0], k, i, 'bend')
+                self._element(prev, nxt, mems[0], k, fac, 'bend')
                 prev = nxt
             self.node_of_point[pid] = self.node_of_point[('t', mems[0], pid)]
-        #kinks and tees: stress intensification on the elements at the point
+        #kinks and tees: stress concentration on the elements at the point (EN 13941-1 C.3.3, C.3.4)
         for pid, p in self.points.items():
             bend = p.get('bend') or {}
             n = self.node_of_point.get(pid)
-            if n is None:
+            mems = incident.get(pid, [])
+            if n is None or not mems:
                 continue
-            factor = 1.0
+            per_member = {}
+            kind = None
             if bend.get('class') == 'kink':
-                c0 = self.members[incident[pid][0]]['section']['carriers'][0]
-                factor = mitreFactor(c0['d_o'], c0['wall'], bend.get('angle') or 0.0)
-            elif p.get('tee') or len(incident.get(pid, [])) >= 3:
-                c0 = self.members[incident[pid][0]]['section']['carriers'][0]
-                factor = teeFactor(c0['d_o'], c0['wall'])
-            if factor > 1.0:
-                for e, (n1, n2) in enumerate(self.el_nodes):
-                    if n in (n1, n2):
-                        self.el_i[e] = max(self.el_i[e], factor)
-                        self.el_kind[e] = 'kink' if bend.get('class') == 'kink' else 'tee'
+                c0 = self.members[mems[0]]['section']['carriers'][0]
+                fac = kinkFactors(c0['d_o'], c0['wall'], bend.get('angle') or 0.0)
+                per_member = {mi: fac for mi in mems}
+                kind = 'kink'
+            elif p.get('tee') or len(mems) >= 3:
+                run, branch = self._teeRun(pid, mems)
+                if run:
+                    r0 = self.members[run[0]]['section']['carriers'][0]
+                    others = [mi for mi in mems if mi not in run]
+                    b0 = max((self.members[mi]['section']['carriers'][0] for mi in others), key=lambda c: c['d_o'], default=r0)
+                    f_run, f_branch = teeFactors(r0['d_o'], r0['wall'], b0['d_o'], b0['wall'])
+                    per_member = {mi: (f_run if mi in run else f_branch) for mi in mems}
+                    kind = 'tee'
+            if not per_member:
+                continue
+            for e, (n1, n2) in enumerate(self.el_nodes):
+                if n in (n1, n2) and self.el_member[e] in per_member:
+                    fac = per_member[self.el_member[e]]
+                    old = self.el_fac[e]
+                    self.el_fac[e] = {k: max(old[k], fac[k]) for k in fac}
+                    self.el_i[e] = max(self.el_fac[e]['a1'], self.el_fac[e]['a2'])
+                    self.el_kind[e] = kind
         #links (compensators): the point's node is split; the second node takes the members of one side
         for pid, p in self.points.items():
             if p.get('link') and pid in self.node_of_point:
@@ -293,14 +353,35 @@ class Mesh:
         self.xyz = np.array(self.xyz)
         self.el_nodes = np.array(self.el_nodes, dtype=int).reshape(-1, 2)
 
-    def _element(self, n1, n2, member, k, i, kind):
+    def _element(self, n1, n2, member, k, fac, kind):
         if n1 == n2:
             return
         self.el_nodes.append((n1, n2))
         self.el_member.append(member)
         self.el_k.append(k)
-        self.el_i.append(i)
+        self.el_fac.append(dict(fac))
+        self.el_i.append(max(fac['a1'], fac['a2']))
         self.el_kind.append(kind)
+
+    def _teeRun(self, pid, mems):
+        """(run members, branch members) at a junction: the pair with the largest steel diameter, among equal ones
+        the most opposite pair."""
+        c = np.asarray(self.points[pid]['xyz'], float)
+        info = []
+        for mi in mems:
+            m = self.members[mi]
+            other = m['to'] if m['from'] == pid else m['from']
+            info.append((mi, m['section']['carriers'][0]['d_o'], _unit(np.asarray(self.points[other]['xyz'], float) - c)))
+        if len(info) < 2:
+            return [], []
+        best: Any = None
+        for i in range(len(info)):
+            for j in range(i + 1, len(info)):
+                score = (round(info[i][1] + info[j][1], 6), -float(np.dot(info[i][2], info[j][2])))
+                if best is None or score > best[0]:
+                    best = (score, [info[i][0], info[j][0]])
+        run = best[1]
+        return run, [mi for mi in mems if mi not in run]
 
 
 # ---------------------------------------------------------------- element matrices
@@ -478,7 +559,7 @@ class Model:
         n = self.n
         trib = np.zeros(n)
         direction = np.zeros((n, 3))
-        acc = {k: np.zeros(n) for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'k_lat', 'casing', 'pad')}
+        acc = {k: np.zeros(n) for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'v_u', 'k_pur', 'casing', 'pad')}
         for e, (a, b) in enumerate(mesh.el_nodes):
             m = members[mesh.el_member[e]]
             sl, half = m['soil'], self.L[e] / 2
@@ -488,16 +569,16 @@ class Model:
                 #members meeting head to head must not cancel each other's direction
                 d = self.frames[e][0]
                 direction[nd] += d if np.dot(direction[nd], d) >= 0 else -d
-                for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'k_lat'):
-                    acc[k][nd] += sl[k] * half
+                for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'v_u', 'k_pur'):
+                    acc[k][nd] += (sl.get(k) or 0.0) * half
                 acc['casing'][nd] += m['casing_d'] * half
                 acc['pad'][nd] = max(acc['pad'][nd], pad)
         safe = np.where(trib > 0, trib, 1.0)
-        for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'k_lat', 'casing'):
+        for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'v_u', 'k_pur', 'casing'):
             acc[k] = acc[k] / safe
         frames = np.array([localFrame(d if np.linalg.norm(d) > 0 else (1, 0, 0)) for d in direction])
-        curves = [lateralCurve(acc['p_lat'][i], acc['k_lat'][i], acc['casing'][i], acc['pad'][i], pad_strain)
-                  if acc['k_lat'][i] > 0 else [(0.0, 0.0), (1.0, 0.0)] for i in range(n)]
+        curves = [lateralCurve(acc['p_lat'][i], acc['v_u'][i], acc['casing'][i], acc['pad'][i], pad_strain,
+                               acc['k_pur'][i] or None) for i in range(n)]
         self.node_frames = frames
         self.trib = trib
         self.springs = Springs(frames, trib, acc['f_ax'], acc['k_ax'], curves, acc['k_v'], acc['p_up'])
@@ -517,7 +598,7 @@ class Model:
                 s = m['section']
                 n_t = my_t = mz_t = 0.0
                 for c, p, (oy, oz), T, T0 in zip(s['carriers'], s['props'], s['offsets'], state_temps[mi], m['t0']):
-                    strain = c['alpha'] * (T - T0) + pressureStrain(state_p[mi], c)
+                    strain = alphaAt(c, T) * (T - T0) + pressureStrain(state_p[mi], c)
                     ea = c['E'] * p['A'] * strain
                     n_t += ea
                     mz_t += -oy * ea
@@ -621,29 +702,33 @@ class Model:
             w1, s1, w2, s2 = d[2], -d[4], d[8], -d[10]
             kz_ends = ((-6 * v1 - 4 * L * t1 + 6 * v2 - 2 * L * t2) / L ** 2, (6 * v1 + 2 * L * t1 - 6 * v2 + 4 * L * t2) / L ** 2)
             ky_ends = ((-6 * w1 - 4 * L * s1 + 6 * w2 - 2 * L * s2) / L ** 2, (6 * w1 + 2 * L * s1 - 6 * w2 + 4 * L * s2) / L ** 2)
-            kf, sif = mesh.el_k[e], mesh.el_i[e]
+            kf, fac = mesh.el_k[e], mesh.el_fac[e]
             N = s['EA'] * (ex - eps[e])
             carriers = []
             for c, p, (oy, oz), Tc, T0 in zip(s['carriers'], s['props'], s['offsets'],
                                                state['temps'][mesh.el_member[e]], m['t0']):
                 pr = state['p'][mesh.el_member[e]]
                 hoop = hoopStress(pr, c)
-                strain_free = c['alpha'] * (Tc - T0) + pressureStrain(pr, c)
+                strain_free = alphaAt(c, Tc) * (Tc - T0) + pressureStrain(pr, c)
                 best: Any = None
                 for kze, kye in zip(kz_ends, ky_ends):
-                    mech = ex - oy * (kze - 0.0) - oz * (kye - 0.0) - strain_free
-                    sigma_ax = c['E'] * mech + hoop / 2.0
-                    #the carrier bends with the section; on a bend with flexibility k the moment is EI/k
+                    mech = ex - oy * kze - oz * kye - strain_free
+                    sigma_m = c['E'] * mech + hoop / 2.0
+                    #the carrier bends with the section; on a bend with flexibility k_b the moment is EI/k_b
                     kap = math.hypot(kze - kz[e], kye - ky[e])
-                    sigma_b = sif * c['E'] / kf * kap * p['ro']
-                    cand = (abs(sigma_ax) + sigma_b, sigma_ax, sigma_b)
+                    sigma_bend = c['E'] / kf * kap * p['ro']
+                    cand = (abs(sigma_m) + sigma_bend, sigma_m, sigma_bend, mech)
                     if best is None or cand[0] > best[0]:
                         best = cand
-                _, sigma_ax, sigma_b = best
-                fibres = (sigma_ax + sigma_b, sigma_ax - sigma_b)
-                sigma_eq = max(max(abs(f - hoop), abs(f), abs(hoop)) for f in fibres)
-                carriers.append({'sigma_ax': sigma_ax, 'sigma_b': sigma_b, 'sigma_hoop': hoop, 'sigma_eq': sigma_eq,
-                                 'fibres': fibres})
+                _, sigma_m, sigma_bend, mech = best
+                #EN 13941-1 eq. (58), (59): axial and tangential stresses with the Annex C factors, Tresca
+                sa = (fac['a1'] * sigma_m + fac['a2'] * sigma_bend, fac['a1'] * sigma_m - fac['a2'] * sigma_bend)
+                st = (fac['ap'] * hoop + fac['a5'] * sigma_bend, fac['ap'] * hoop - fac['a5'] * sigma_bend)
+                sigma_eq = max(max(abs(x - y), abs(x), abs(y)) for x in sa for y in st)
+                carriers.append({'sigma_ax': fac['a1'] * sigma_m, 'sigma_m': sigma_m, 'sigma_b': fac['a2'] * sigma_bend,
+                                 'sigma_t': max(abs(y) for y in st), 'sigma_hoop': hoop, 'sigma_eq': sigma_eq,
+                                 'sigma_jm': fac['ap'] * abs(hoop), 'strain': mech, 'fibres': sa,
+                                 'strain_fibres': ((sigma_m + sigma_bend) / c['E'], (sigma_m - sigma_bend) / c['E'])})
             elements.append({'N': N, 'carriers': carriers})
         fs, _ = self.springs.evaluate(u.reshape(-1, 6)[:, :3])
         loc = np.einsum('nij,nj->ni', self.node_frames, u.reshape(-1, 6)[:, :3])

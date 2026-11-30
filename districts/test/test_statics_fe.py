@@ -70,7 +70,7 @@ def test_restrained_with_pressure():
     pts, mem = straight(600.0, 3)
     p = 16e5
     model, res, sec, soil = run(pts, mem, [steel(*DN100[:2])], DN100[2], states=lambda n: [heat(n, 85.0, p)])
-    hoop = p * (DN100[0] - 2 * DN100[1]) / (2 * DN100[1])
+    hoop = p * DN100[0] / (2 * DN100[1])           # EN 13941-1 eq. (78)
     centre = res['states'][0]['elements'][300]['carriers'][0]['sigma_ax']
     assert centre / 1e6 == pytest.approx((0.3 * hoop - E * ALPHA * 75) / 1e6, rel=0.01)
 
@@ -118,13 +118,30 @@ def test_finer_elements_converge():
 
 # ---------------------------------------------------------------- bends, kinks, tees
 def test_bend_factors():
-    k, i = fe.bendFactors(0.1143, 0.0036, 1.5 * 0.1143)
-    h = 0.0036 * 1.5 * 0.1143 / ((0.1143 - 0.0036) / 2) ** 2
-    assert k == pytest.approx(1.65 / h) and i == pytest.approx(0.9 / h ** (2 / 3))
-    #a small kink is nearly straight pipe (i = 1); a large one intensifies
-    assert fe.mitreFactor(0.1143, 0.0036, 4.0) == 1.0
-    assert fe.mitreFactor(0.1143, 0.0036, 30.0) > 2.0
-    assert fe.teeFactor(0.1143, 0.0036) > 1.0
+    """EN 13941-1 C.2.1 and Table C.1 for a DN 100 bend with R = 1.5 d_o."""
+    d_o, t = 0.1143, 0.0036
+    R = 1.5 * d_o
+    lam = (d_o - t) ** 2 / (4 * t * R)
+    k, f = fe.bendFactors(d_o, t, R)
+    assert k == pytest.approx(1.24 * lam)
+    assert f['a2'] == pytest.approx(0.9 * lam ** (2 / 3)) and f['a5'] == pytest.approx(2 * f['a2'])
+    assert f['ap'] == pytest.approx((R - 0.25 * (d_o - 2 * t)) / (R - 0.5 * (d_o - t)))
+    #R >= 2.5 d_o: 1.65; a 45 deg bend has half the extra flexibility
+    assert fe.bendFactors(d_o, t, 3 * d_o)[0] == pytest.approx(max(1, 1.65 * (d_o - t) ** 2 / (4 * t * 3 * d_o)))
+    assert fe.bendFactors(d_o, t, R, math.pi / 4)[0] == pytest.approx(1 + (1.24 * lam - 1) / 2)
+
+
+def test_kink_and_tee_factors():
+    """EN 13941-1 C.20 (small angular deviations) and Table C.4 (directly welded T-piece, point B)."""
+    d_o, t = 0.1143, 0.0036
+    k = fe.kinkFactors(d_o, t, 3.0)
+    assert k['a1'] == k['a2'] == pytest.approx(1 + 1.65 * math.sqrt(d_o / t) * math.tan(math.radians(1.5)))
+    run_f, branch_f = fe.teeFactors(d_o, t, 0.0603, 0.0032)
+    drm, dbm, tr, tb = d_o - t, 0.0603 - 0.0032, t, 0.0032
+    k1 = 0.523 * (1 / drm) ** (1 / 3) * (1 / tr) ** (2 / 3) * dbm + 2.5 * (1 - dbm / drm) ** 1.5
+    k2 = 0.65 * (1 / drm) ** (5 / 6) * (1 / tr) ** (2 / 3) * dbm ** 1.5 + 2.5 * (1 - dbm * tb / (drm * tr)) ** 1.8
+    assert run_f['a2'] == pytest.approx(k1) and run_f['a1'] == pytest.approx(1.2 * k2)
+    assert branch_f['a1'] == branch_f['a2'] == pytest.approx(0.567 * (drm / tr) ** (2 / 3))
 
 
 def test_l_bend_arc_and_stress_intensification():
@@ -158,7 +175,8 @@ def test_stress_range_from_reversal():
     reheat_u = res['states'][2]['u'][model.mesh.node_of_point['b']][0]
     #friction reverses on cooling: the bend does not return to zero, the reheat repeats the heat-up
     assert cool_u < heat_u and cool_u != pytest.approx(0.0, abs=1e-4)
-    assert reheat_u == pytest.approx(heat_u, rel=0.02)
+    #the friction history and the soil curve of eq. (14) make the reheat differ by a few percent
+    assert reheat_u == pytest.approx(heat_u, rel=0.05)
 
 
 # ---------------------------------------------------------------- isoplus planning manual
@@ -169,15 +187,20 @@ SINGLE_LMAX = {  # DN: (da mm, s mm, Da mm, Lmax at cover 0.8 / 1.2 / 1.6 m), PH
 
 @pytest.mark.parametrize('dn', sorted(SINGLE_LMAX))
 def test_lmax_single_pipe(dn):
-    """PHB 12/4: at Lmax a straight run with free ends (expansion legs) reaches 190 N/mm2 at its centre, 130 degC,
-    gamma 19 kN/m3, phi 32.5 deg, mu 0.40; tolerance 2 % plus the rounding of Lmax to whole metres. Elements of
-    0.25 m: lumped springs leave the centre element short of half its own friction (error h / L)."""
+    """At the Lmax of PHB 12/4 (130 degC, gamma 19 kN/m3, phi 32.5 deg, mu 0.40) a straight run with free ends
+    reaches F L / (2 A) at its centre with F of EN 13941-1 eq. (8), within 2 %. PHB 12/4 (FW 401) does not subtract
+    the displaced soil: its 190 N/mm2 is reached with that friction, so the solver's stress is 190 times the ratio
+    of the two frictions (2 % plus the rounding of Lmax). Elements of 0.25 m: lumped springs leave the centre element
+    short of half its own friction (error h / L)."""
     da, s, Da, lengths = SINGLE_LMAX[dn]
     for L, cover in zip(lengths, (0.8, 1.2, 1.6)):
         pts, mem = straight(float(L))
         model, res, sec, soil = run(pts, mem, [steel(da / 1000, s / 1000)], Da / 1000, cover=cover, slip=RIGID_PLASTIC,
                                     element_length=0.25)
-        assert maxAxial(res) == pytest.approx(190.0, rel=0.02 + 0.5 / L), (dn, cover)
+        A = sec['props'][0]['A']
+        assert maxAxial(res) == pytest.approx(soil['f_ax'] * L / 2 / A / 1e6, rel=0.02), (dn, cover)
+        fw401 = soil['f_ax'] + 0.40 * 19000 * math.pi * (Da / 2000) ** 2
+        assert maxAxial(res) == pytest.approx(190.0 * soil['f_ax'] / fw401, rel=0.02 + 0.5 / L), (dn, cover)
 
 
 @pytest.mark.parametrize('T, below', [(85.0, True), (95.0, False)])
@@ -239,8 +262,42 @@ def test_twin_free_curvature_sign():
     s = fe.section(twinCarriers())
     pts, mem = straight(10.0, 1)
     members = [{'id': 0, 'from': 0, 'to': 1, 'section': s, 'casing_d': 0.315, 't0': [10.0, 10.0],
-                'soil': {'f_ax': 0.0, 'k_ax': 0.0, 'p_lat': 0.0, 'k_lat': 0.0, 'p_up': 0.0, 'k_v': 0.0}}]
+                'soil': {'f_ax': 0.0, 'k_ax': 0.0, 'p_lat': 0.0, 'v_u': 0.0, 'p_up': 0.0, 'k_v': 0.0}}]
     model = fe.Model(fe.Mesh(pts, members, 1.0), fixed_points=[0])
     eps, kz, ky = model.elementLoads({0: [60.0, 10.0]}, {0: 0.0})
     #the hotter carrier is at +z: free curvature w'' < 0 (the ends bend down, away from it)
     assert ky[0] < 0
+
+
+# ---------------------------------------------------------------- EN 13941-1 soil (change statics-en13941)
+def test_friction_eq8_and_upward_resistance():
+    """F = mu ((1+K0)/2 sigma_v pi Dc + G - gamma pi (Dc/2)^2) (eq. 8); Q = Gw + G + 2 S_F (eq. 40-42)."""
+    G, Dc, cover = 300.0, 0.2, 0.8
+    sl = fe.soil(cover, Dc, G, 0.4, 19.0, 32.5)
+    z, k0, gamma = cover + Dc / 2, 1 - math.sin(math.radians(32.5)), 19000.0
+    assert sl['f_ax'] == pytest.approx(0.4 * ((1 + k0) / 2 * gamma * z * math.pi * Dc + G - gamma * math.pi * (Dc / 2) ** 2))
+    gw = (z * Dc - math.pi / 2 * (Dc / 2) ** 2) * gamma
+    sf = 0.5 * gamma * z ** 2 * k0 * math.tan(math.radians(32.5))
+    assert sl['p_up'] == pytest.approx(gw + G + 2 * sf)
+
+
+def test_lateral_curve_eq14():
+    """p/p_u = (v/v_u)/(0.15 + 0.85 v/v_u): 70 % of p_u at 0.259 v_u, p_u at v_u; PUR in series adds f/k1."""
+    p_u, v_u = 10000.0, 0.02
+    pts = fe.lateralCurve(p_u, v_u, 0.2)
+    for v, f in pts[1:-1]:
+        x = v / v_u
+        assert f / p_u == pytest.approx(x / (0.15 + 0.85 * x), rel=1e-6)
+    assert fe.soilDisplacement(0.7 * p_u, p_u, v_u) == pytest.approx(0.2593 * v_u, rel=1e-3)
+    with_pur = fe.lateralCurve(p_u, v_u, 0.2, k_pur=1e6)
+    assert with_pur[5][0] == pytest.approx(pts[5][0] + pts[5][1] / 1e6)
+
+
+def test_twin_stress_split_annex_e():
+    """EN 13941-1 E.6-E.8: restrained twin, flow and return differ by E alpha (Tf - Tr)/2 from the mean."""
+    pts, mem = straight(600.0, 3)
+    model, res, sec, soil = run(pts, mem, twinCarriers(), 0.315, states=lambda n: [heat(n, [120.0, 60.0])])
+    hot, cold = res['states'][0]['elements'][300]['carriers']
+    mean = -E * ALPHA * ((120 + 60) / 2 - 10)
+    assert hot['sigma_ax'] / 1e6 == pytest.approx((mean - E * ALPHA * 30) / 1e6, rel=0.01)
+    assert cold['sigma_ax'] / 1e6 == pytest.approx((mean + E * ALPHA * 30) / 1e6, rel=0.01)

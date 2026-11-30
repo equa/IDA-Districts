@@ -6,6 +6,8 @@ import re
 from collections import OrderedDict
 from typing import Any, Optional
 
+import numpy as np
+
 from . import statics_catalog as cat
 from . import statics_checks as sc
 from . import statics_db as sdb
@@ -13,7 +15,6 @@ from . import statics_fe as fe
 from . import statics_model as sm
 
 TEE_TYPES = ('tee', 'cross', 'y_connector')
-CASE_MAX, CASE_MIN = 'mu_max', 'mu_min'
 
 
 class Refused(Exception):
@@ -57,7 +58,7 @@ def readInputs(cur, schema):
         wall_m, casing_d_m, cover_m, x_m, y_m FROM "{}".statics_model_pipes ORDER BY id;""".format(schema))  # nosec B608
     pipes = cur.fetchall()
     cur.execute("""SELECT p.id, m.youngs_modulus_n7mm2 AS e, m.thermal_expansion_17kelvin AS alpha, m.yield_strength_n7mm2 AS re,
-        m.poissons_ratio AS nu, m.density_kg7m3 AS rho
+        m.poissons_ratio AS nu, m.density_kg7m3 AS rho, m.name AS material
         FROM public.pipes p
         JOIN public.pipe_layers pl ON pl.pipe_construction_id = p.pipe_construction_id
         JOIN public.materials m ON m.id = pl.materialid
@@ -137,8 +138,12 @@ def buildProblem(data):
         mx = sum(x for x, _ in positions) / len(positions)
         my = sum(y for _, y in positions) / len(positions)
         carriers = []
+        t_max = max(loads['temps'])
         for k, m in enumerate(mats):
-            carriers.append({'E': float(m['e']) * 1e6, 'alpha': float(m['alpha']), 'nu': _f(m['nu'], 0.3),
+            steel = float(m['e']) > 150000.0
+            carriers.append({'E': (sc.steelYoungsModulus(t_max) if steel else float(m['e'])) * 1e6, 'alpha': float(m['alpha']),
+                             'alpha_t': steel, 'material': m['material'], 'yield_20': _f(m['re']),
+                             'nu': _f(m['nu'], 0.3),
                              'rho': _f(m['rho'], 7850.0), 're': _f(m['re']) and float(m['re']) * 1e6,
                              'd_o': float(p['d_outer_m'][k]), 'wall': float(p['wall_m'][k]),
                              # depth y grows downwards; the local z points up
@@ -156,7 +161,7 @@ def buildProblem(data):
             'traffic': sc.sectionValue(sec, 'traffic_load_kn_m2', params, 'traffic_load_kn_m2')[0],
             'loads': loads, 't_lay': t_lay, 't0': t0, 'method': method, 'prestressed_legs': bool(sec.get('prestressed_legs')),
             't_preheat': t0 if method in ('thermal_prestress', 'one_time_compensator') else None,
-            'sigma_allow': (float(sigma_allow) * 1e6, 'pipe series') if sigma_allow is not None else None,
+            'sigma_allow': (float(sigma_allow) * 1e6, 'pipe series (manufacturer, e.g. isoplus PHB 12/4)') if sigma_allow is not None else None,
         })
         rigid_keys.update([members[-1]['from'], members[-1]['to']])
     points = {}
@@ -211,37 +216,52 @@ def partsOf(problem):
 
 
 # ---------------------------------------------------------------- solving one part
+CASE_MIN, CASE_DESIGN, CASE_MAX = 'mu_min', 'mu_max_design', 'mu_max'
+EN = cat.EN
+
+
+def memberSoil(problem, m, mu_key):
+    """Soil springs of a member for the friction case (EN 13941-1 6.5.3-6.5.5): dense or loose sand by case."""
+    params = problem['params']
+    weight = fe.pipeWeight(m['carriers'], m['casing_d'])
+    dense = bool(params['sand_dense_upper'] if mu_key == 'mu_max' else params['sand_dense_lower'])
+    d_eff = sum(c['d_o'] for c in m['carriers'])
+    return fe.soil(m['cover'], m['casing_d'], weight, m[mu_key], m['gamma'], m['phi'], m['groundwater'],
+                   params['axial_slip_m'] or 0.001, dense, d_eff, (params['e_pur_mpa'] or 6.5) * 1e6)
+
+
 def feMembers(problem, part, mu_key, pads=None, prestress_legs=False):
     """Member dicts for statics_fe with soil of the friction case; prestress_legs: stress-free at VTf where the
     section has prestressed legs (design of legs and pads, isoplus PHB 10/31)."""
-    params = problem['params']
     out = []
     for mi in part:
         m = problem['members'][mi]
-        weight = fe.pipeWeight(m['carriers'], m['casing_d'])
-        soil = fe.soil(m['cover'], m['casing_d'], weight, m[mu_key], m['gamma'], m['phi'], m['groundwater'],
-                       params['axial_slip_m'], params['lateral_slip_m'])
         t0 = m['t0']
         if prestress_legs and m['prestressed_legs']:
             t0 = sc.fictitiousPreheat(m['t_lay'], max(m['loads']['temps']))
         out.append({'id': m['id'], 'from': m['from'], 'to': m['to'], 'section': fe.section(m['carriers']),
-                    'casing_d': m['casing_d'], 'soil': soil, 't0': [t0] * len(m['carriers']),
+                    'casing_d': m['casing_d'], 'soil': memberSoil(problem, m, mu_key), 't0': [t0] * len(m['carriers']),
                     'pad_runs': (pads or {}).get(mi, ()), 'index': mi})
     return out
 
 
-def states(problem, part):
+def states(problem, part, factored=False):
+    """Heat-up, cooling, reheat; factored: the temperature difference from the stress-free temperature times
+    gamma_temperature and the pressure times gamma_pressure (EN 13941-1 Table 9)."""
+    params = problem['params']
+    g_t = (params['gamma_temperature'] or 1.0) if factored else 1.0
+    g_p = (params['gamma_pressure'] or 1.0) if factored else 1.0
     heat = {'temps': {}, 'p': {}}
     cool = {'temps': {}, 'p': {}}
     for k, mi in enumerate(part):
         m = problem['members'][mi]
-        heat['temps'][k] = list(m['loads']['temps'])
-        cool['temps'][k] = [m['t_lay']] * len(m['carriers'])
-        heat['p'][k] = cool['p'][k] = m['loads']['pressure']
+        heat['temps'][k] = [m['t0'] + g_t * (t - m['t0']) for t in m['loads']['temps']]
+        cool['temps'][k] = [m['t0'] + g_t * (m['t_lay'] - m['t0'])] * len(m['carriers'])
+        heat['p'][k] = cool['p'][k] = g_p * m['loads']['pressure']
     return [heat, cool, heat]
 
 
-def solvePart(problem, part, mu_key, pads=None, prestress_legs=False, cancelled=None):
+def solvePart(problem, part, mu_key, pads=None, prestress_legs=False, cancelled=None, factored=False):
     params = problem['params']
     fem = feMembers(problem, part, mu_key, pads, prestress_legs)
     pts = {}
@@ -251,55 +271,110 @@ def solvePart(problem, part, mu_key, pads=None, prestress_legs=False, cancelled=
     mesh = fe.Mesh(pts, fem, params['element_length_m'] or 1.0)
     fixed = [k for k, p in pts.items() if p.get('fixed')]
     model = fe.Model(mesh, fixed_points=fixed, pad_strain=cat.padStrain)
-    res = model.solve(states(problem, part), increment=params['load_increment_k'] or 10.0,
+    res = model.solve(states(problem, part, factored), increment=params['load_increment_k'] or 10.0,
                       max_iterations=int(params['max_iterations'] or 50), cancelled=cancelled)
     return model, res
 
 
-def placePads(problem, part, model, res):
-    """{member index: [(start, length, thickness)]} where the lateral movement with the lower friction exceeds the
-    movement at which the soil reaches its limit."""
-    params = problem['params']
+def _alongMembers(model, values):
+    """{member (mesh index): [(position along the member, largest nodal value of the element)]}."""
     mesh = model.mesh
-    lateral: Any = None
-    for st in res['states']:
-        lat = abs(st['u_local'][:, 1])
-        lateral = lat if lateral is None else lateral.clip(min=lat)
-    pads = {}
-    by_member = {}
+    out = {}
     for e, (a, b) in enumerate(mesh.el_nodes):
         k = mesh.el_member[e]
-        s = fe.elementPosition(mesh, e, mesh.members[k])
-        by_member.setdefault(k, []).append((s, max(lateral[a], lateral[b])))
-    for k, rows in by_member.items():
-        rows.sort()
-        run = sc.padRuns([r[0] for r in rows], [r[1] for r in rows], params['lateral_slip_m'], params)
-        if run:
-            pads[part[k]] = [run]
-    return pads
-
-
-# ---------------------------------------------------------------- checks
-def elementChecks(problem, m, kind, carrier, c_res, stress_range):
-    """Check results of one element and carrier (stresses in Pa)."""
-    params, sources = problem['params'], problem['sources']
-    re_ = carrier.get('re')
-    out = []
-    if kind == 'pipe':
-        if m['sigma_allow']:
-            out.append(sc.check('axial_stress', abs(c_res['sigma_ax']) / 1e6, params, sources, 'sigma_ax_allow_n7mm2',
-                                re_ and re_ / 1e6, limit=m['sigma_allow'][0] / 1e6, limit_source=m['sigma_allow'][1]))
-        else:
-            out.append(sc.check('axial_stress', abs(c_res['sigma_ax']) / 1e6, params, sources, 'sigma_ax_allow_n7mm2', re_ and re_ / 1e6))
-    else:
-        out.append(sc.check('stress_range', stress_range / 1e6, params, sources, 'stress_range_allow_n7mm2', re_ and re_ / 1e6))
-    out.append(sc.check('hoop_stress', abs(c_res['sigma_hoop']) / 1e6, params, sources, 'hoop_stress_allow_n7mm2', re_ and re_ / 1e6))
+        out.setdefault(k, []).append((fe.elementPosition(mesh, e, mesh.members[k]), max(values[a], values[b])))
     return out
 
 
+def placePads(problem, part, model, res, previous):
+    """Pads where the lateral soil reaction per metre exceeds the PUR compressive limit times the steel diameter
+    (EN 13941-1 7.3.1): the stretch in whole pieces, one more layer per round while the limit is exceeded, never
+    removed once placed (the loop cannot oscillate), growth stops one layer above the largest thickness.
+    {member index: [(start, length, thickness)]}."""
+    params = problem['params']
+    trib = np.where(model.trib > 0, model.trib, 1.0)
+    reaction: Any = None
+    for st in res['states']:
+        r = np.abs(st['spring_local'][:, 1]) / trib
+        reaction = r if reaction is None else np.maximum(reaction, r)
+    layer, piece = params['pad_layer_mm'] / 1000.0, params['pad_piece_m']
+    cap = (params['pad_max_thickness_mm'] or 120.0) / 1000.0 + layer
+    out = dict(previous)
+    for k, rows in _alongMembers(model, reaction).items():
+        mi = part[k]
+        m = problem['members'][mi]
+        limit = (params['pur_compression_max_n7mm2'] or 0.15) * 1e6 * sum(c['d_o'] for c in m['carriers'])
+        over = [s for s, p in rows if p > limit * (1 + 1e-6)]
+        prev = previous.get(mi)
+        if not over:
+            continue
+        start, end = min(over), max(over)
+        if prev:
+            start, end = min(start, prev[0][0]), max(end, prev[0][0] + prev[0][1])
+        length = piece * max(1, math.ceil((end - start) / piece - 1e-9))
+        thickness = min(cap, (prev[0][2] + layer) if prev else layer)
+        out[mi] = [(start, length, thickness)]
+    return out
+
+
+def padsForMovement(problem, part, model, res, pads):
+    """At least the thickness that keeps the pad compression of the largest lateral movement (lower friction) within
+    the pad's largest compression (isoplus PHB 7/9)."""
+    params = problem['params']
+    lateral: Any = None
+    for st in res['states']:
+        lat = np.abs(st['u_local'][:, 1])
+        lateral = lat if lateral is None else np.maximum(lateral, lat)
+    out = dict(pads)
+    for k, rows in _alongMembers(model, lateral).items():
+        mi = part[k]
+        if mi not in pads:
+            continue
+        start, length, thickness = pads[mi][0]
+        moves = [v for s, v in rows if start - 1e-6 <= s <= start + length + 1e-6]
+        need = sc.padThickness(max(moves), params) if moves else thickness
+        if need > thickness + 1e-9:
+            out[mi] = [(start, length, need)]
+    return out
+
+
+# ---------------------------------------------------------------- checks
+def steelState(problem, m, carrier):
+    """(R_p0.2(T), sigma_d, E(T), source of R_p0.2) at the characteristic maximum temperature of the member."""
+    params = problem['params']
+    t = max(m['loads']['temps'])
+    rp, src = sc.proofStrength(carrier.get('material'), t, carrier.get('yield_20'), params['steel_rm_n7mm2'] or 360.0)
+    return rp, rp / (params['gamma_m'] or 1.1), sc.steelYoungsModulus(t), src
+
+
+def elementChecks(problem, m, kind, carrier, c_res, strain_range):
+    """EN 13941-1 Table 17 checks of one element and carrier in the factored run (stresses in Pa)."""
+    rp, sd, e_t, src = steelState(problem, m, carrier)
+    sjm = c_res['sigma_jm'] / 1e6
+    #A1 takes force-controlled actions only; temperature differences are normally not included (7.2.2.2). The model
+    #has no bending from force-controlled actions (no top load, no free spans), so the resulting stress of A1 is the
+    #membrane stress and needs no check of its own; thermal stresses of bends and tees belong to fatigue (B1)
+    out = [sc.limitCheck('a1_membrane', sjm, sd, EN + ' Table 17 A1, 7.2.2.2, sigma_d = R_p0.2(T)/gamma_m (' + src + ')')]
+    if kind == 'pipe':
+        r_m = (carrier['d_o'] - carrier['wall']) / 2.0
+        uniform, rng = sc.localBucklingStrains(carrier['wall'], r_m)
+        strain = abs(c_res['strain'])
+        out.append(sc.limitCheck('a2_ratcheting', strain, sc.ratchetingStrain(rp, e_t, c_res['sigma_hoop'] / 1e6),
+                                 EN + ' Table 17 A2 (eq. 79)'))
+        out.append(sc.limitCheck('c1_uniform_strain', strain, uniform, EN + ' Table 17 C1'))
+        out.append(sc.limitCheck('c1_strain_range', strain_range, rng, EN + ' Table 17 C1'))
+    return out
+
+
+def productCheck(m, c_res):
+    """The manufacturer's allowed axial stress of the series (e.g. isoplus 190 N/mm2), characteristic run."""
+    if not m['sigma_allow']:
+        return None
+    return sc.limitCheck('product_axial_stress', abs(c_res['sigma_m']) / 1e6, m['sigma_allow'][0] / 1e6, m['sigma_allow'][1])
+
+
 def governing(checks):
-    verdicts = [c for c in checks if c['verdict'] in ('pass', 'fail') and c['utilisation'] is not None]
-    pool = verdicts or [c for c in checks if c['utilisation'] is not None]
+    pool = [c for c in checks if c['utilisation'] is not None]
     if not pool:
         return None, None, None
     g = max(pool, key=lambda c: c['utilisation'])
@@ -307,16 +382,24 @@ def governing(checks):
 
 
 def memberChecks(problem, m):
-    """Checks per member that do not need the FE results: PUR shear, minimum cover, pressure."""
+    """Checks per member that do not need the FE results: PUR axial shear, minimum cover, pressure."""
     params, sources = problem['params'], problem['sources']
-    weight = fe.pipeWeight(m['carriers'], m['casing_d'])
-    soil = fe.soil(m['cover'], m['casing_d'], weight, m['mu_max'], m['gamma'], m['phi'], m['groundwater'])
+    soil = memberSoil(problem, m, 'mu_max')
     out = [sc.check('pur_shear', sc.purShear(soil['f_ax'], [c['d_o'] for c in m['carriers']]), params, sources, 'tau_pur_max_n7mm2')]
     cover = sc.minimumCoverCheck(m['cover'], m['carriers'][0]['d_o'], m['twin'], m['traffic'])
     if cover:
         out.append(cover)
     out.append(sc.check('pressure', m['loads']['pressure'] / 1e5, params, sources, 'pressure_max_bar'))
     return out
+
+
+def stressRange(problem, m):
+    """(Delta sigma = E alpha dT in N/mm2 from the stress-free to the maximum temperature, R_p0.2(T), r_m/t)."""
+    c = m['carriers'][0]
+    t = max(m['loads']['temps'])
+    delta = sc.steelYoungsModulus(t) * sc.steelThermalExpansion(t) * (t - m['t0'])
+    rp = steelState(problem, m, c)[0]
+    return delta, rp, (c['d_o'] - c['wall']) / 2.0 / c['wall']
 
 
 def walk(problem, start_key, first_member):
@@ -370,7 +453,9 @@ def compensatorChecks(problem, key, restrained):
 # ---------------------------------------------------------------- calculation
 def calculate(cur, schema, progress=None, cancelled=None):
     """Calculates the version and writes the results; returns the summary. Raises Refused when the model is not
-    current. A cancelled or failed calculation writes nothing."""
+    current. A cancelled or failed calculation writes nothing. Three runs per part (EN 13941-1 Table 9): lower
+    friction characteristic (displacements, pads), upper friction factored (EN checks), upper friction
+    characteristic (manufacturer check)."""
     data = readInputs(cur, schema)
     problem = buildProblem(data)
     problem['params'], problem['sources'] = data['params'], data['sources']
@@ -382,30 +467,37 @@ def calculate(cur, schema, progress=None, cancelled=None):
     for pi, part in enumerate(parts):
         if cancelled is not None and cancelled():
             return None
-        #lower friction: displacements, legs and pads; then the upper friction with the pads for the stresses
-        model_min, res_min = solvePart(problem, part, 'mu_min', None, True, cancelled)
+        #pads sized on the factored run, where the PUR compressive stress is checked (7.3.1); then the lower friction
+        #(largest movements) for the pad compression
         pads = {}
-        if res_min['converged']:
-            for _ in range(5):
-                new = placePads(problem, part, model_min, res_min)
-                if new == pads:
-                    break
-                pads = new
+        model_d, res_d = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=True)
+        for _ in range(8):
+            if not res_d['converged']:
+                break
+            new = placePads(problem, part, model_d, res_d, pads)
+            if new == pads:
+                break
+            pads = new
+            model_d, res_d = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=True)
+        model_min, res_min = solvePart(problem, part, 'mu_min', pads, True, cancelled)
+        if res_min['converged'] and res_d['converged']:
+            thicker = padsForMovement(problem, part, model_min, res_min, pads)
+            if thicker != pads:
+                pads = thicker
+                model_d, res_d = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=True)
                 model_min, res_min = solvePart(problem, part, 'mu_min', pads, True, cancelled)
-                if not res_min['converged']:
-                    break
-        model_max, res_max = solvePart(problem, part, 'mu_max', pads, False, cancelled)
-        if res_max.get('message') == 'cancelled' or res_min.get('message') == 'cancelled':
+        model_c, res_c = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=False)
+        runs = (res_min, res_d, res_c)
+        if any(r.get('message') == 'cancelled' for r in runs):
             return None
-        if not (res_min['converged'] and res_max['converged']):
-            not_converged.append({'members': [problem['members'][i]['model_pipe_id'] for i in part],
-                                  'message': res_max['message'] or res_min['message']})
+        if not all(r['converged'] for r in runs):
+            message = next(r['message'] for r in runs if not r['converged'])
+            not_converged.append({'members': [problem['members'][i]['model_pipe_id'] for i in part], 'message': message})
             findings.append({'rule': 'not_converged', 'severity': 'error',
-                             'model_pipe_id': problem['members'][part[0]]['model_pipe_id'],
-                             'values': {'message': res_max['message'] or res_min['message']}})
+                             'model_pipe_id': problem['members'][part[0]]['model_pipe_id'], 'values': {'message': message}})
             continue
-        for mi, runs in pads.items():
-            for start, length, thickness in runs:
+        for mi, pruns in pads.items():
+            for start, length, thickness in pruns:
                 m = problem['members'][mi]
                 pad_list.append({'model_pipe_id': m['model_pipe_id'], 'line_id': m['line_id'], 'start_m': start,
                                  'length_m': length, 'thickness_mm': thickness * 1000})
@@ -413,18 +505,38 @@ def calculate(cur, schema, progress=None, cancelled=None):
                     findings.append({'rule': 'pad_too_thick', 'severity': 'error', 'model_pipe_id': m['model_pipe_id'],
                                      'line_id': m['line_id'], 'values': {'value': thickness * 1000,
                                      'limit': params['pad_max_thickness_mm'], 'source': data['sources'].get('pad_max_thickness_mm')}})
-        _collect(problem, part, model_max, res_max, CASE_MAX, pads, element_rows, node_rows, findings)
+        _collect(problem, part, model_d, res_d, CASE_DESIGN, pads, element_rows, node_rows, findings)
+        _collect(problem, part, model_c, res_c, CASE_MAX, pads, element_rows, node_rows, findings)
         _collect(problem, part, model_min, res_min, CASE_MIN, pads, element_rows, node_rows, findings)
         if progress is not None:
             progress(100.0 * (pi + 1) / total)
+    classes = OrderedDict((c, []) for c in ('A', 'B', 'C'))
     for m in problem['members']:
         for chk in memberChecks(problem, m):
             if chk['verdict'] == 'fail':
                 findings.append({'rule': chk['rule'], 'severity': 'error', 'model_pipe_id': m['model_pipe_id'],
                                  'line_id': m['line_id'], 'values': _values(chk)})
-    summary = {'parts': len(parts), 'members': len(problem['members']), 'elements': len(element_rows),
+        delta, rp, r_t = stressRange(problem, m)
+        cls = sc.projectClass(delta, rp, r_t)
+        if m['line_id'] not in classes[cls]:
+            classes[cls].append(m['line_id'])
+    #small angular deviations against Table 7 with the axial stress of the adjacent pipe
+    for key, pt in problem['points'].items():
+        bend = pt.get('bend') or {}
+        if bend.get('class') != sm.BEND_KINK or not problem['incident'].get(key):
+            continue
+        delta = max(stressRange(problem, problem['members'][mi])[0] for mi in problem['incident'][key])
+        chk = sc.kinkAngleCheck(bend.get('angle') or 0.0, delta)
+        if chk['verdict'] == 'fail':
+            findings.append({'rule': 'kink_angle', 'severity': 'error', 'model_node_id': key[0], 'values': _values(chk)})
+    #a line in several classes counts in the highest
+    seen = set()
+    for c in ('C', 'B', 'A'):
+        classes[c] = [lid for lid in classes[c] if lid not in seen]
+        seen.update(classes[c])
+    summary = {'standard': EN, 'parts': len(parts), 'members': len(problem['members']), 'elements': len(element_rows),
                'skipped_lines': [{'line_id': k, 'reason': v} for k, v in problem['skipped'].items()],
-               'not_converged': not_converged, 'pads': pad_list,
+               'not_converged': not_converged, 'pads': pad_list, 'project_classes': classes,
                'findings_by_rule': _countRules(findings), 'fatigue_checked': False,
                'twin_without_results': any(m['twin'] and not m['loads']['simulated'] for m in problem['members']),
                'parameters': {k: {'value': v, 'source': data['sources'].get(k)} for k, v in params.items()}}
@@ -443,33 +555,62 @@ def _countRules(findings):
     return out
 
 
+def _worst(worst, chk, m):
+    if chk['verdict'] == 'fail':
+        key = (chk['rule'], m['model_pipe_id'])
+        u = chk['utilisation'] if chk['utilisation'] is not None else float('inf')
+        old = worst.get(key)
+        if old is None or u > (old['utilisation'] if old['utilisation'] is not None else float('inf')):
+            worst[key] = dict(chk, line_id=m['line_id'])
+
+
 def _collect(problem, part, model, res, case, pads, element_rows, node_rows, findings):
-    """Result rows of one part and friction case, and the findings of the element checks (worst per member)."""
+    """Result rows of one part and run, and the findings of its checks (worst per member and rule)."""
     mesh = model.mesh
     members = problem['members']
+    params, sources = problem['params'], problem['sources']
     worst = {}
     heat, cool = res['states'][0], res['states'][1]
+    compression = {}     # member index -> largest effective compressive force (N), factored run
     for e, (a, b) in enumerate(mesh.el_nodes):
         k = mesh.el_member[e]
         m = members[part[k]]
         kind = mesh.el_kind[e]
+        n_eff = {step: 0.0 for step in fe.STEP_NAMES}
         for ci, carrier in enumerate(m['carriers']):
             f1, f2 = heat['elements'][e]['carriers'][ci]['fibres'], cool['elements'][e]['carriers'][ci]['fibres']
             stress_range = max(abs(x - y) for x, y in zip(f1, f2))
+            e1, e2 = heat['elements'][e]['carriers'][ci]['strain_fibres'], cool['elements'][e]['carriers'][ci]['strain_fibres']
+            strain_range = max(abs(x - y) for x, y in zip(e1, e2))
+            props = fe.carrierProps(carrier)
             for step, st in zip(fe.STEP_NAMES, res['states']):
                 c_res = st['elements'][e]['carriers'][ci]
-                checks = elementChecks(problem, m, kind, carrier, c_res, stress_range) if case == CASE_MAX else []
+                checks = []
+                if case == CASE_DESIGN:
+                    checks = elementChecks(problem, m, kind, carrier, c_res, strain_range)
+                    #EN 13941-1 eq. (39): wall force minus the pressure on the bore
+                    p_d = (params['gamma_pressure'] or 1.0) * m['loads']['pressure']
+                    n_eff[step] += props['A'] * c_res['sigma_m'] - p_d * props['Ai']
+                elif case == CASE_MAX and kind == 'pipe':
+                    chk = productCheck(m, c_res)
+                    checks = [chk] if chk else []
                 util, rule, verdict = governing(checks)
                 element_rows.append((mesh.xyz[a], mesh.xyz[b], m['model_pipe_id'], ci + 1, step, case, kind,
                                      mesh.el_i[e], c_res['sigma_ax'] / 1e6, c_res['sigma_b'] / 1e6,
                                      c_res['sigma_hoop'] / 1e6, c_res['sigma_eq'] / 1e6, stress_range / 1e6, util, rule))
                 for chk in checks:
-                    if chk['verdict'] == 'fail':
-                        key = (chk['rule'], m['model_pipe_id'])
-                        if key not in worst or chk['utilisation'] > worst[key]['utilisation']:
-                            worst[key] = dict(chk, line_id=m['line_id'])
-    for (rule, pid), chk in worst.items():
-        findings.append({'rule': rule, 'severity': 'error', 'model_pipe_id': pid, 'line_id': chk['line_id'], 'values': _values(chk)})
+                    _worst(worst, chk, m)
+        if case == CASE_DESIGN and kind == 'pipe':
+            compression[part[k]] = max(compression.get(part[k], 0.0), max(-n for n in n_eff.values()))
+    #C2 global (upheaval) buckling per member, EN 13941-1 6.5.9.2.2 eq. (37), (38)
+    for mi, comp in compression.items():
+        m = members[mi]
+        if comp <= 0:
+            continue
+        q = memberSoil(problem, m, 'mu_max')['p_up']
+        ei = sum(c['E'] * fe.carrierProps(c)['I'] for c in m['carriers'])
+        n_cr = sc.criticalForce(ei, q, params['gamma_s'] or 1.1)
+        _worst(worst, sc.limitCheck('c2_global_buckling', comp / 1e3, n_cr / 1e3, EN + ' 6.5.9.2.2 eq. (37), (38)'), m)
     #nodes: model node where the FE node is a route point
     node_member = {}
     for e, (a, b) in enumerate(mesh.el_nodes):
@@ -483,6 +624,7 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
             if start - 1e-6 <= s <= start + length + 1e-6:
                 for nd in (a, b):
                     pad_at[nd] = (thickness * 1000, length)
+    trib = model.trib
     for nd in range(model.n):
         point = mesh.node_point[nd]
         model_node = point[0] if isinstance(point, tuple) and len(point) == 2 and point[0] != 't' else None
@@ -493,9 +635,19 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
             u, ul, fl = st['u'][nd], st['u_local'][nd], st['spring_local'][nd]
             node_rows.append((mesh.xyz[nd], model_node, pid, step, case, u[0] * 1000, u[1] * 1000, u[2] * 1000,
                               ul[0] * 1000, ul[1] * 1000, fl[0], pad[0], pad[1]))
+            #PUR compressive stress (7.3.1) and cushion stress (5.6.3) from the lateral soil reaction per metre
+            if case == CASE_DESIGN and mi is not None and trib[nd] > 0:
+                m = members[mi]
+                p_line = abs(fl[1]) / trib[nd]
+                _worst(worst, sc.check('pur_compression', p_line / sum(c['d_o'] for c in m['carriers']) / 1e6,
+                                       params, sources, 'pur_compression_max_n7mm2'), m)
+                if pad[0]:
+                    _worst(worst, sc.check('cushion_stress', p_line / m['casing_d'] / 1e3, params, sources,
+                                           'cushion_stress_max_kpa'), m)
+    for (rule, pid), chk in worst.items():
+        findings.append({'rule': rule, 'severity': 'error', 'model_pipe_id': pid, 'line_id': chk['line_id'], 'values': _values(chk)})
     #laying: leg movement at the ends of each member (lower friction), compensators (upper friction, sticking)
     if case == CASE_MIN:
-        params = problem['params']
         for k, mi in enumerate(part):
             m = members[mi]
             ends = [mesh.node_of_point.get(m['from']), mesh.node_of_point.get(m['to'])]
@@ -504,8 +656,8 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
                                                             movement, m['prestressed_legs']):
                 findings.append({'rule': rule, 'severity': severity, 'model_pipe_id': m['model_pipe_id'],
                                  'line_id': m['line_id'], 'values': values})
-    else:
-        slip = problem['params']['axial_slip_m'] or 0.0
+    elif case == CASE_MAX:
+        slip = params['axial_slip_m'] or 0.0
         keys = {mesh.members[k]['from'] for k in range(len(mesh.members))} | {mesh.members[k]['to'] for k in range(len(mesh.members))}
         for key in keys:
             pt = problem['points'][key]
@@ -588,9 +740,16 @@ def findingText(f):
     rule = f['rule']
     where = tr_msg('line {}').format(f['line_id']) if f.get('line_id') is not None else tr_msg('node {}').format(f.get('model_node_id'))
     texts = {
-        'axial_stress': tr_msg('{}: axial stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).'),
-        'stress_range': tr_msg('{}: stress range {:.0f} N/mm2 above {:.0f} N/mm2 ({}).'),
-        'hoop_stress': tr_msg('{}: hoop stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).'),
+        'a1_membrane': tr_msg('{}: membrane stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).'),
+        'a1_resulting': tr_msg('{}: resulting equivalent stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).'),
+        'a2_ratcheting': tr_msg('{}: axial strain {:.5f} above the ratcheting limit {:.5f} ({}).'),
+        'c1_uniform_strain': tr_msg('{}: axial strain {:.5f} above the local buckling limit {:.5f} ({}).'),
+        'c1_strain_range': tr_msg('{}: axial strain range {:.5f} above the local buckling limit {:.5f} ({}).'),
+        'c2_global_buckling': tr_msg('{}: compressive force {:.0f} kN above the critical force {:.0f} kN, upheaval buckling ({}).'),
+        'pur_compression': tr_msg('{}: PUR compressive stress {:.3f} N/mm2 above {:.3f} N/mm2 ({}).'),
+        'cushion_stress': tr_msg('{}: expansion cushion stress {:.0f} kPa above {:.0f} kPa ({}).'),
+        'kink_angle': tr_msg('{}: angular deviation {:.1f} deg above {:.1f} deg ({}).'),
+        'product_axial_stress': tr_msg('{}: axial stress {:.0f} N/mm2 above the manufacturer value {:.0f} N/mm2 ({}).'),
         'pur_shear': tr_msg('{}: PUR shear stress {:.3f} N/mm2 above {:.3f} N/mm2 ({}), the cover is too deep.'),
         'cover_minimum': tr_msg('{}: cover {:.2f} m below the minimum {:.2f} m ({}).'),
         'pressure': tr_msg('{}: pressure {:.1f} bar above {:.1f} bar ({}).'),
@@ -625,8 +784,14 @@ def formatReport(summary, findings):
     by_rule = summary['findings_by_rule']
     text = tr_msg('Statics calculated: {} parts, {} pipe rows, {} element results, {} findings.').format(
         summary['parts'], summary['members'], summary['elements'], sum(by_rule.values()))
-    text += '\n' + tr_msg('Fatigue not checked.')
-    lines = [tr_msg('Parameters') + ':']
+    text += '\n' + tr_msg('Checks after {}; fatigue not checked.').format(summary.get('standard', EN))
+    text += '\n' + tr_msg('Thermal stresses of bends and tees are checked by fatigue (B1), not yet.')
+    classes = summary.get('project_classes') or {}
+    lines = [tr_msg('Project classes (EN 13941-1 Figure 1)') + ': ' + ', '.join(
+        '{} {}'.format(c, len(v)) for c, v in classes.items())]
+    lines.extend('  {}: {}'.format(c, ', '.join(str(x) for x in v[:50])) for c, v in classes.items() if v)
+    lines.append('')
+    lines.append(tr_msg('Parameters') + ':')
     lines.extend('  {} = {} ({})'.format(k, '' if v['value'] is None else '{:g}'.format(v['value']), v['source'] or '')
                  for k, v in summary['parameters'].items())
     if summary['twin_without_results']:

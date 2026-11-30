@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from districts.upgrade import upgradeVersionDB
-from districts.utility_functions import statics_db, statics_solve_db as ssd
+from districts.utility_functions import statics_checks as sc, statics_db, statics_solve_db as ssd
 
 from .test_workflow import HEATING, create_project, delete_project, project_name_for
 
@@ -60,14 +60,18 @@ class TestStaticsSolve:
                            "'bend_radius_factor', 'elastic_radius_factor', 'merge_distance_m', 'snap_tolerance_m');")
         plugin.cur.execute("ALTER TABLE public.statics_parameters DROP COLUMN IF EXISTS source;")
         plugin.cur.execute("ALTER TABLE public.statics_parameters ALTER COLUMN value SET NOT NULL;")
+        #a key of statics-steel-solver that EN 13941-1 replaced (statics-en13941)
+        plugin.cur.execute("INSERT INTO public.statics_parameters (key, value) VALUES ('lateral_slip_m', 0.02);")
         upgradeVersionDB(plugin.cur, plugin.config)
         for table in statics_db.RESULT_TABLES:
             assert count(plugin, table) == 0
         old = one(plugin, 'SELECT * FROM "{}".statics_sections WHERE cover_m = 0.7;'.format(v))  # nosec B608
         assert old['design_temperature_c'] is None and 'prestressed_legs' in old
         params, sources = statics_db.readParameters(plugin.cur, with_sources=True)
-        assert params['friction_max'] == 0.4 and params['stress_range_allow_n7mm2'] is None
-        assert sources['friction_min'].startswith('to be confirmed') and sources['kink_max_deg']
+        assert params['friction_max'] == 0.4 and params['gamma_pressure'] == 1.25 and params['sand_dense_upper'] == 1
+        assert sources['friction_min'].startswith('EN 13941-1:2019+A1:2021') and sources['kink_max_deg']
+        assert one(plugin, "SELECT count(*) AS n FROM public.statics_parameters WHERE key = ANY(%s);",
+                   (list(sc.OBSOLETE_PARAMETERS),))['n'] == 0
         plugin.cur.execute('DELETE FROM "{}".statics_sections WHERE cover_m = 0.7;'.format(v))  # nosec B608
 
     def test_refused_without_model(self, solve):
@@ -85,15 +89,19 @@ class TestStaticsSolve:
         assert count(plugin, 'statics_result_elements') == summary['elements']
         assert count(plugin, 'statics_result_nodes') > 0
         run = ssd.lastRun(plugin.cur, v)
-        assert run['status'] == 'ok' and run['parameters']['sigma_ax_allow_n7mm2']['source'] == 'isoplus PHB 12/4'
+        assert run['status'] == 'ok' and run['parameters']['gamma_m']['source'].startswith('EN 13941-1:2019+A1:2021')
+        assert summary['standard'] == 'EN 13941-1:2019+A1:2021'
+        assert sum(len(v) for v in summary['project_classes'].values()) > 0
         assert ssd.resultState(plugin.cur, v) == statics_db.STATE_CURRENT
-        #both friction cases and the three load steps; utilisation on the upper friction
+        #three runs (lower characteristic, upper factored, upper characteristic) and three load steps; the EN
+        #checks on the factored run, the manufacturer check (isoplus DRE/DRD) on the characteristic one
         cases = one(plugin, """SELECT count(DISTINCT friction_case) AS c, count(DISTINCT load_step) AS s,
-            count(utilisation) FILTER (WHERE friction_case = 'mu_max') AS u FROM "{}".statics_result_elements;""".format(v))  # nosec B608
-        assert (cases['c'], cases['s']) == (2, 3) and cases['u'] > 0
-        #the template at 120 degC design: restrained straight pipe above 190 N/mm2 is reported with its source
+            count(utilisation) FILTER (WHERE friction_case = 'mu_max_design') AS u,
+            count(utilisation) FILTER (WHERE friction_case = 'mu_max') AS p FROM "{}".statics_result_elements;""".format(v))  # nosec B608
+        assert (cases['c'], cases['s']) == (3, 3) and cases['u'] > 0 and cases['p'] > 0
         rules = summary['findings_by_rule']
         assert all(isinstance(n, int) for n in rules.values())
+        solve.rules = dict(rules)
         solve.elements = summary['elements']
 
     def test_out_of_date_and_refused(self, solve):
@@ -153,7 +161,8 @@ class TestStaticsSolve:
         errors.check()
         assert ssd.lastRun(plugin.cur, v)['run_at'] > before
         assert plugin.dlg_staticsCalcReport.isVisible()
-        assert 'Fatigue' in plugin.dlg_staticsCalcReport.text() or 'Ermüdung' in plugin.dlg_staticsCalcReport.text()
+        text = plugin.dlg_staticsCalcReport.text().lower()
+        assert 'fatigue' in text or 'ermüdung' in text
         plugin.dlg_staticsCalcReport.close()
 
     def test_child_version(self, solve):

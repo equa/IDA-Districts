@@ -258,10 +258,15 @@ def ensureStaticsParameters(cur):
         cur.execute("""ALTER TABLE public.statics_parameters ADD COLUMN IF NOT EXISTS source text;""")
     if columns.get('value') == 'NO':
         cur.execute("""ALTER TABLE public.statics_parameters ALTER COLUMN value DROP NOT NULL;""")
+    cur.execute("""DELETE FROM public.statics_parameters WHERE key = ANY(%s);""", (list(sc.OBSOLETE_PARAMETERS),))
     for key, (value, unit, description, source) in parameterDefaults().items():
         cur.execute("""INSERT INTO public.statics_parameters (key, value, unit, description, source) VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (key) DO NOTHING;""", (key, value, unit, description, source))
         cur.execute("""UPDATE public.statics_parameters SET source = %s WHERE key = %s AND source IS NULL;""", (source, key))
+        #a default of an earlier plugin version that the user never changed takes the new default and source
+        for old_value, old_source in sc.REPLACED_DEFAULTS.get(key, ()):
+            cur.execute("""UPDATE public.statics_parameters SET value = %s, source = %s, description = %s
+                WHERE key = %s AND value = %s AND source = %s;""", (value, source, description, key, old_value, old_source))
 
 
 def readParameters(cur, with_sources=False):

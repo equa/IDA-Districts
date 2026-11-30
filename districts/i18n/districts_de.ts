@@ -13601,5 +13601,57 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <source>current</source>
             <translation>aktuell</translation>
         </message>
+        <message>
+            <source>{}: membrane stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).</source>
+            <translation>{}: Membranspannung {:.0f} N/mm2 über {:.0f} N/mm2 ({}).</translation>
+        </message>
+        <message>
+            <source>{}: resulting equivalent stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).</source>
+            <translation>{}: resultierende Vergleichsspannung {:.0f} N/mm2 über {:.0f} N/mm2 ({}).</translation>
+        </message>
+        <message>
+            <source>{}: axial strain {:.5f} above the ratcheting limit {:.5f} ({}).</source>
+            <translation>{}: Axialdehnung {:.5f} über der Ratcheting-Grenze {:.5f} ({}).</translation>
+        </message>
+        <message>
+            <source>{}: axial strain {:.5f} above the local buckling limit {:.5f} ({}).</source>
+            <translation>{}: Axialdehnung {:.5f} über der Grenze für lokales Beulen {:.5f} ({}).</translation>
+        </message>
+        <message>
+            <source>{}: axial strain range {:.5f} above the local buckling limit {:.5f} ({}).</source>
+            <translation>{}: Axialdehnungsschwingbreite {:.5f} über der Grenze für lokales Beulen {:.5f} ({}).</translation>
+        </message>
+        <message>
+            <source>{}: compressive force {:.0f} kN above the critical force {:.0f} kN, upheaval buckling ({}).</source>
+            <translation>{}: Druckkraft {:.0f} kN über der kritischen Kraft {:.0f} kN, Ausknicken nach oben ({}).</translation>
+        </message>
+        <message>
+            <source>{}: PUR compressive stress {:.3f} N/mm2 above {:.3f} N/mm2 ({}).</source>
+            <translation>{}: PUR-Druckspannung {:.3f} N/mm2 über {:.3f} N/mm2 ({}).</translation>
+        </message>
+        <message>
+            <source>{}: expansion cushion stress {:.0f} kPa above {:.0f} kPa ({}).</source>
+            <translation>{}: Spannung im Dehnungspolster {:.0f} kPa über {:.0f} kPa ({}).</translation>
+        </message>
+        <message>
+            <source>{}: angular deviation {:.1f} deg above {:.1f} deg ({}).</source>
+            <translation>{}: Richtungsänderung {:.1f}° über {:.1f}° ({}).</translation>
+        </message>
+        <message>
+            <source>{}: axial stress {:.0f} N/mm2 above the manufacturer value {:.0f} N/mm2 ({}).</source>
+            <translation>{}: Axialspannung {:.0f} N/mm2 über dem Herstellerwert {:.0f} N/mm2 ({}).</translation>
+        </message>
+        <message>
+            <source>Checks after {}; fatigue not checked.</source>
+            <translation>Nachweise nach {}; Ermüdung nicht nachgewiesen.</translation>
+        </message>
+        <message>
+            <source>Project classes (EN 13941-1 Figure 1)</source>
+            <translation>Projektklassen (EN 13941-1 Bild 1)</translation>
+        </message>
+        <message>
+            <source>Thermal stresses of bends and tees are checked by fatigue (B1), not yet.</source>
+            <translation>Thermische Spannungen in Bögen und Abzweigen werden über die Ermüdung (B1) nachgewiesen, noch nicht.</translation>
+        </message>
     </context>
 </TS>

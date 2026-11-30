@@ -283,7 +283,7 @@ COPY public.liquids (id, liquid) FROM stdin;
 --
 
 COPY public.materials (id, name, thermal_conductivity_w7mkelvin, specific_heat_j7kgkelvin, density_kg7m3, youngs_modulus_n7mm2, thermal_expansion_17kelvin, yield_strength_n7mm2, poissons_ratio) FROM stdin;
-1	P235TR1	55.2	460	7850	211800	0.0000113	235	0.3
+1	P235GH	55.2	460	7850	211800	0.0000113	235	0.3
 2	Polyurethan foam	0.027	130	60	\N	\N	\N	\N
 3	PEHD	0.4	1900	950	1000	0.00018	23	\N
 4	PE-Xa	0.38	2300	938	600	0.00015	17	\N
@@ -367,45 +367,45 @@ COPY public.pipe_bundle_types (id, description) FROM stdin;
 --
 
 COPY public.pipe_constructions (id, name) FROM stdin;
-1	DRE-20 Standard: 26.9 x 2.6 mm P235TR1, 28.55 mm Polyurethan foam, 90 x 3 mm PEHD
-2	DRE-25 Standard: 33.7 x 3.2 mm P235TR1, 25.15 mm Polyurethan foam, 90 x 3 mm PEHD
-3	DRE-32 Standard: 42.4 x 3.2 mm P235TR1, 30.8 mm Polyurethan foam, 110 x 3 mm PEHD
-4	DRE-40 Standard: 48.3 x 3.2 mm P235TR1, 27.85 mm Polyurethan foam, 110 x 3 mm PEHD
-5	DRE-50 Standard: 60.3 x 3.2 mm P235TR1, 29.35 mm Polyurethan foam, 125 x 3 mm PEHD
-6	DRE-65 Standard: 76.1 x 3.2 mm P235TR1, 28.95 mm Polyurethan foam, 140 x 3 mm PEHD
-7	DRE-80 Standard: 88.9 x 3.2 mm P235TR1, 32.55 mm Polyurethan foam, 160 x 3 mm PEHD
-8	DRE-100 Standard: 114.3 x 3.6 mm P235TR1, 39.65 mm Polyurethan foam, 200 x 3.2 mm PEHD
-9	DRE-125 Standard: 139.7 x 3.6 mm P235TR1, 39.25 mm Polyurethan foam, 225 x 3.4 mm PEHD
-10	DRE-150 Standard: 168.3 x 4 mm P235TR1, 37.25 mm Polyurethan foam, 250 x 3.6 mm PEHD
-11	DRE-175 Standard: 193.7 x 4.5 mm P235TR1, 39.25 mm Polyurethan foam, 280 x 3.9 mm PEHD
-12	DRE-200 Standard: 219.1 x 4.5 mm P235TR1, 43.85 mm Polyurethan foam, 315 x 4.1 mm PEHD
-13	DRE-225 Standard: 244.5 x 5 mm P235TR1, 50.75 mm Polyurethan foam, 355 x 4.5 mm PEHD
-14	DRE-250 Standard: 273 x 5 mm P235TR1, 58.7 mm Polyurethan foam, 400 x 4.8 mm PEHD
-15	DRE-300 Standard: 323.9 x 5.6 mm P235TR1, 57.85 mm Polyurethan foam, 450 x 5.2 mm PEHD
-16	DRE-350 Standard: 355.6 x 5.6 mm P235TR1, 66.6 mm Polyurethan foam, 500 x 5.6 mm PEHD
-17	DRE-400 Standard: 406.4 x 6.3 mm P235TR1, 70.8 mm Polyurethan foam, 560 x 6 mm PEHD
-18	DRE-450 Standard: 457 x 6.3 mm P235TR1, 79.9 mm Polyurethan foam, 630 x 6.6 mm PEHD
-19	DRE-500 Standard: 508 x 6.3 mm P235TR1, 94.1 mm Polyurethan foam, 710 x 6.9 mm PEHD
-20	DRE-550 Standard: 558.8 x 6.3 mm P235TR1, 68.4 mm Polyurethan foam, 710 x 7.2 mm PEHD
-21	DRE-600 Standard: 610 x 7.1 mm P235TR1, 87.1 mm Polyurethan foam, 800 x 7.9 mm PEHD
-22	DRE-650 Standard: 660 x 7.1 mm P235TR1, 111.3 mm Polyurethan foam, 900 x 8.7 mm PEHD
-23	DRE-700 Standard: 711 x 8 mm P235TR1, 85.8 mm Polyurethan foam, 900 x 8.7 mm PEHD
-24	DRE-750 Standard: 762 x 8 mm P235TR1, 109.6 mm Polyurethan foam, 1000 x 9.4 mm PEHD
-25	DRE-800 Standard: 813 x 8.8 mm P235TR1, 84.1 mm Polyurethan foam, 1000 x 9.4 mm PEHD
-26	DRE-850 Standard: 864 x 8.8 mm P235TR1, 107.8 mm Polyurethan foam, 1100 x 10.2 mm PEHD
-27	DRE-900 Standard: 914 x 10 mm P235TR1, 82.8 mm Polyurethan foam, 1100 x 10.2 mm PEHD
-28	DRE-1000 Standard: 1016 x 11 mm P235TR1, 81 mm Polyurethan foam, 1200 x 11 mm PEHD
-29	DRD-20 twin pipe carrier: 26.9 x 2.6 mm P235TR1
-30	DRD-25 twin pipe carrier: 33.7 x 3.2 mm P235TR1
-31	DRD-32 twin pipe carrier: 42.4 x 3.2 mm P235TR1
-32	DRD-40 twin pipe carrier: 48.3 x 3.2 mm P235TR1
-33	DRD-50 twin pipe carrier: 60.3 x 3.2 mm P235TR1
-34	DRD-65 twin pipe carrier: 76.1 x 3.2 mm P235TR1
-35	DRD-80 twin pipe carrier: 88.9 x 3.2 mm P235TR1
-36	DRD-100 twin pipe carrier: 114.3 x 3.6 mm P235TR1
-37	DRD-125 twin pipe carrier: 139.7 x 3.6 mm P235TR1
-38	DRD-150 twin pipe carrier: 168.3 x 4 mm P235TR1
-39	DRD-200 twin pipe carrier: 219.1 x 4.5 mm P235TR1
+1	DRE-20 Standard: 26.9 x 2.6 mm P235GH, 28.55 mm Polyurethan foam, 90 x 3 mm PEHD
+2	DRE-25 Standard: 33.7 x 3.2 mm P235GH, 25.15 mm Polyurethan foam, 90 x 3 mm PEHD
+3	DRE-32 Standard: 42.4 x 3.2 mm P235GH, 30.8 mm Polyurethan foam, 110 x 3 mm PEHD
+4	DRE-40 Standard: 48.3 x 3.2 mm P235GH, 27.85 mm Polyurethan foam, 110 x 3 mm PEHD
+5	DRE-50 Standard: 60.3 x 3.2 mm P235GH, 29.35 mm Polyurethan foam, 125 x 3 mm PEHD
+6	DRE-65 Standard: 76.1 x 3.2 mm P235GH, 28.95 mm Polyurethan foam, 140 x 3 mm PEHD
+7	DRE-80 Standard: 88.9 x 3.2 mm P235GH, 32.55 mm Polyurethan foam, 160 x 3 mm PEHD
+8	DRE-100 Standard: 114.3 x 3.6 mm P235GH, 39.65 mm Polyurethan foam, 200 x 3.2 mm PEHD
+9	DRE-125 Standard: 139.7 x 3.6 mm P235GH, 39.25 mm Polyurethan foam, 225 x 3.4 mm PEHD
+10	DRE-150 Standard: 168.3 x 4 mm P235GH, 37.25 mm Polyurethan foam, 250 x 3.6 mm PEHD
+11	DRE-175 Standard: 193.7 x 4.5 mm P235GH, 39.25 mm Polyurethan foam, 280 x 3.9 mm PEHD
+12	DRE-200 Standard: 219.1 x 4.5 mm P235GH, 43.85 mm Polyurethan foam, 315 x 4.1 mm PEHD
+13	DRE-225 Standard: 244.5 x 5 mm P235GH, 50.75 mm Polyurethan foam, 355 x 4.5 mm PEHD
+14	DRE-250 Standard: 273 x 5 mm P235GH, 58.7 mm Polyurethan foam, 400 x 4.8 mm PEHD
+15	DRE-300 Standard: 323.9 x 5.6 mm P235GH, 57.85 mm Polyurethan foam, 450 x 5.2 mm PEHD
+16	DRE-350 Standard: 355.6 x 5.6 mm P235GH, 66.6 mm Polyurethan foam, 500 x 5.6 mm PEHD
+17	DRE-400 Standard: 406.4 x 6.3 mm P235GH, 70.8 mm Polyurethan foam, 560 x 6 mm PEHD
+18	DRE-450 Standard: 457 x 6.3 mm P235GH, 79.9 mm Polyurethan foam, 630 x 6.6 mm PEHD
+19	DRE-500 Standard: 508 x 6.3 mm P235GH, 94.1 mm Polyurethan foam, 710 x 6.9 mm PEHD
+20	DRE-550 Standard: 558.8 x 6.3 mm P235GH, 68.4 mm Polyurethan foam, 710 x 7.2 mm PEHD
+21	DRE-600 Standard: 610 x 7.1 mm P235GH, 87.1 mm Polyurethan foam, 800 x 7.9 mm PEHD
+22	DRE-650 Standard: 660 x 7.1 mm P235GH, 111.3 mm Polyurethan foam, 900 x 8.7 mm PEHD
+23	DRE-700 Standard: 711 x 8 mm P235GH, 85.8 mm Polyurethan foam, 900 x 8.7 mm PEHD
+24	DRE-750 Standard: 762 x 8 mm P235GH, 109.6 mm Polyurethan foam, 1000 x 9.4 mm PEHD
+25	DRE-800 Standard: 813 x 8.8 mm P235GH, 84.1 mm Polyurethan foam, 1000 x 9.4 mm PEHD
+26	DRE-850 Standard: 864 x 8.8 mm P235GH, 107.8 mm Polyurethan foam, 1100 x 10.2 mm PEHD
+27	DRE-900 Standard: 914 x 10 mm P235GH, 82.8 mm Polyurethan foam, 1100 x 10.2 mm PEHD
+28	DRE-1000 Standard: 1016 x 11 mm P235GH, 81 mm Polyurethan foam, 1200 x 11 mm PEHD
+29	DRD-20 twin pipe carrier: 26.9 x 2.6 mm P235GH
+30	DRD-25 twin pipe carrier: 33.7 x 3.2 mm P235GH
+31	DRD-32 twin pipe carrier: 42.4 x 3.2 mm P235GH
+32	DRD-40 twin pipe carrier: 48.3 x 3.2 mm P235GH
+33	DRD-50 twin pipe carrier: 60.3 x 3.2 mm P235GH
+34	DRD-65 twin pipe carrier: 76.1 x 3.2 mm P235GH
+35	DRD-80 twin pipe carrier: 88.9 x 3.2 mm P235GH
+36	DRD-100 twin pipe carrier: 114.3 x 3.6 mm P235GH
+37	DRD-125 twin pipe carrier: 139.7 x 3.6 mm P235GH
+38	DRD-150 twin pipe carrier: 168.3 x 4 mm P235GH
+39	DRD-200 twin pipe carrier: 219.1 x 4.5 mm P235GH
 40	DRD-20 Standard twin pipe casing: Polyurethan foam (radius 59.5 mm), 125 x 3 mm PEHD
 41	DRD-25 Standard twin pipe casing: Polyurethan foam (radius 67 mm), 140 x 3 mm PEHD
 42	DRD-32 Standard twin pipe casing: Polyurethan foam (radius 77 mm), 160 x 3 mm PEHD

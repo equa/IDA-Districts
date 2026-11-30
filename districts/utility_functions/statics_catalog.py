@@ -33,6 +33,63 @@ _COVER_TWIN = {'SLW 12': (0.40, 0.40, 0.40, 0.40, 0.40),
 TRAFFIC_CLASSES = (('SLW 12', 6.7), ('SLW 30', 16.7), ('SLW 60', 33.3))
 
 
+# ---------------------------------------------------------------- EN 13941-1:2019+A1:2021
+EN = 'EN 13941-1:2019+A1:2021'
+SOURCE_KQ = EN + ' Figure 10 (read from the chart, about 10 %)'
+SOURCE_VU = EN + ' Table 12'
+SOURCE_RP02 = 'EN 10216-2/10217-2 P235GH (t <= 16 mm), to be checked against the material standard'
+SOURCE_TABLE7 = EN + ' Table 7'
+
+#K_q by phi' (deg) and Z/D = (H + D/2)/D, Figure 10 (p. 51)
+KQ_Z = (0.0, 2.0, 5.0, 10.0, 15.0, 20.0)
+KQ = {15: (1.6, 2.0, 2.5, 2.9, 3.0, 3.1), 20: (2.3, 3.1, 4.0, 4.7, 5.0, 5.0), 25: (3.5, 4.8, 6.5, 7.5, 7.8, 8.0),
+      30: (4.8, 7.3, 9.7, 12.2, 13.2, 13.6), 35: (7.0, 10.5, 15.0, 19.0, 22.0, 24.0), 40: (11.0, 16.0, 25.0, 33.0, 38.0, 42.0),
+      45: (18.0, 25.0, 37.0, 52.0, 65.0, 78.0)}
+#v_u in % of Z by casing diameter (mm), Table 12 (p. 52)
+VU_DC = (75.0, 120.0, 300.0)
+VU_LOOSE = (4.5, 3.0, 2.0)
+VU_DENSE = (2.7, 2.0, 1.5)
+#R_p0.2 of P235GH (degC, N/mm2); up to 50 degC the value at 20 degC (EN 13941-1 5.2.3.1)
+RP02_P235GH = ((20.0, 235.0), (50.0, 235.0), (100.0, 198.0), (150.0, 187.0), (200.0, 170.0), (250.0, 150.0))
+#largest small angular deviation 2 theta (deg) by axial stress E alpha dT (N/mm2), Table 7 (p. 33)
+TABLE7 = ((150.0, 4.0), (228.0, 2.0), (252.0, 1.0), (280.0, 0.5))
+
+
+def _interp(x, xs, ys):
+    if x <= xs[0]:
+        return ys[0]
+    for x0, x1, y0, y1 in zip(xs, xs[1:], ys, ys[1:]):
+        if x <= x1:
+            return y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return ys[-1]
+
+
+def soilPressureCoefficient(phi_deg, z_over_d):
+    """K_q of Figure 10, linear in phi' and Z/D, clamped to the chart."""
+    phis = sorted(KQ)
+    rows = [_interp(z_over_d, KQ_Z, KQ[p]) for p in phis]
+    return _interp(phi_deg, [float(p) for p in phis], rows)
+
+
+def ultimateLateralDisplacement(z, casing_d, dense):
+    """v_u (m) of Table 12: % of Z by casing diameter, linear between the rows."""
+    pct = _interp(casing_d * 1000.0, VU_DC, VU_DENSE if dense else VU_LOOSE)
+    return pct / 100.0 * z
+
+
+def proofStrengthP235GH(t_c):
+    """R_p0.2(T) of P235GH, N/mm2."""
+    return _interp(t_c, [p[0] for p in RP02_P235GH], [p[1] for p in RP02_P235GH])
+
+
+def maxAngularDeviation(delta_sigma):
+    """Largest small angular deviation (deg) for this axial stress range; above the last row 0."""
+    for stress, angle in TABLE7:
+        if delta_sigma <= stress:
+            return angle
+    return 0.0
+
+
 def nominalDiameter(d_outer_m):
     """DN of the rigid isoplus pipe with this steel outer diameter (nearest within 2 mm), else None."""
     d = d_outer_m * 1000.0
