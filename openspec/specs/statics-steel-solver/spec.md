@@ -1,7 +1,7 @@
 # statics-steel-solver Specification
 
 ## Purpose
-Statics of rigid steel pipes (single and twin) on the statics model under EN 13941 / AGFW FW 401: loads, FE model on non-linear soil springs, laying methods, one-time compensators, load steps with two friction coefficients, expansion pads, checks with limits that name their source, result tables and report. Created by archiving change statics-steel-solver.
+Statics of rigid steel pipes (single and twin) on the statics model after EN 13941-1:2019+A1:2021: loads, FE model on non-linear soil springs, laying methods, one-time compensators, load steps in three runs (lower friction, upper friction factored and characteristic), expansion pads, checks with limits that name their source (including fatigue B1, spec statics-fatigue), result tables and report. Created by archiving change statics-steel-solver, updated by statics-en13941 and statics-fatigue.
 ## Requirements
 ### Requirement: Calculate statics
 "Calculate statics" SHALL calculate the rigid steel pipes (single and twin) of the loaded version's statics model. It SHALL refuse a model whose state is not current and name the reason. The calculation SHALL run as a background task with progress and cancel on its own DB connection, and SHALL write its results in one transaction at the end. A cancelled or failed calculation SHALL leave the previous results unchanged. Pipes that are not rigid steel (flexible, bare plastic) SHALL be skipped and listed; a rigid pipe that meets a skipped pipe at a junction SHALL get a free end there and a finding.
@@ -112,15 +112,15 @@ The calculation SHALL place pads where the lateral soil reaction per metre in th
 - **THEN** a finding says to prestress the legs or lengthen the leg
 
 ### Requirement: Checks and limits
-The EN checks SHALL use the factored run and γ_m = `gamma_m` (EN 13941-1 Table 17): A1 membrane σ_j,m ≤ σ_d from the force-controlled actions only (temperature differences are not included, 7.2.2.2); A2 ratcheting (eq. 79); C1 local buckling (uniform strain and strain range); C2 global buckling N ≤ N_cr (eq. 37, 38, γ_s = `gamma_s`); PUR compressive stress ≤ `pur_compression_max_n7mm2` (7.3.1) and PUR axial shear ≤ `tau_pur_max_n7mm2` (7.3.2); cushion stress ≤ `cushion_stress_max_kpa`; kink angle ≤ Table 7. The manufacturer check SHALL compare the axial stress of the characteristic upper-friction run with the series' allowed axial stress, only for pipes whose series gives one. Minimum cover, pad thickness, cold laying, leg movement and pressure SHALL be checked as before. Each check SHALL give a verdict only when its limit has a value and a source not marked "to be confirmed", and SHALL report its clause.
+The EN checks SHALL use the factored run and γ_m = `gamma_m` (EN 13941-1 Table 17): A1 membrane σ_j,m ≤ σ_d from the force-controlled actions only (temperature differences are not included, 7.2.2.2); A2 ratcheting (eq. 79); C1 local buckling (uniform strain and strain range); C2 global buckling N ≤ N_cr (eq. 37, 38, γ_s = `gamma_s`); PUR compressive stress ≤ `pur_compression_max_n7mm2` (7.3.1) and PUR axial shear ≤ `tau_pur_max_n7mm2` (7.3.2); cushion stress ≤ `cushion_stress_max_kpa`; kink angle ≤ Table 7. The thermal stresses of bends, T-pieces and small angular deviations SHALL be checked by fatigue B1 on the characteristic runs (capability `statics-fatigue`). The manufacturer check SHALL compare the axial stress of the characteristic upper-friction run with the series' allowed axial stress, only for pipes whose series gives one. Minimum cover, pad thickness, cold laying, leg movement and pressure SHALL be checked as before. Each check SHALL give a verdict only when its limit has a value and a source not marked "to be confirmed", and SHALL report its clause.
 
 #### Scenario: A1 membrane from pressure
 - **WHEN** a P235GH pipe at 130 °C has a factored hoop stress of 180 N/mm²
 - **THEN** the A1 check fails against σ_d ≈ 174 N/mm² and names EN 13941-1 Table 17
 
-#### Scenario: Thermal bend stress not in A1
+#### Scenario: Thermal bend stress in B1, not in A1
 - **WHEN** a bend carries a high pseudo-elastic thermal stress and a small pressure stress
-- **THEN** A1 passes and the report says the thermal stresses of bends and tees are left to fatigue (B1)
+- **THEN** A1 passes and the bend's thermal stress range is checked by B1
 
 #### Scenario: Local buckling
 - **WHEN** a DN 100 pipe (r_m/t ≈ 15) has an axial strain range of 0.18 %
@@ -150,11 +150,11 @@ A calculation SHALL store `statics_result_run` (time, model fingerprint, paramet
 - **THEN** the four result tables exist afterwards and are empty
 
 ### Requirement: Statics report
-After a calculation the plugin SHALL show a report with the edition of EN 13941-1, the parameters used and their sources, the counts of pipes, elements and parts, the project class per section (Figure 1), the skipped lines, the parts not converged, the findings by rule with their clause, the pads, and the note "fatigue not checked". Report texts SHALL be translated (de/en).
+After a calculation the plugin SHALL show a report with the edition of EN 13941-1, the parameters used and their sources, the counts of pipes, elements and parts, the project class per section (Figure 1, and the applied class where an override raises it), the skipped lines, the parts not converged, the findings by rule with their clause, the pads, and the fatigue section of capability `statics-fatigue`. Report texts SHALL be translated (de/en).
 
 #### Scenario: Report after a run
 - **WHEN** a calculation finishes with two findings
-- **THEN** the report lists both with their limits and clauses, names EN 13941-1:2019+A1:2021 and says fatigue was not checked
+- **THEN** the report lists both with their limits and clauses, names EN 13941-1:2019+A1:2021 and has the section "Fatigue (B1)" instead of the note "fatigue not checked"
 
 ### Requirement: Steel properties
 For steels the calculation SHALL use E(T) = (21.4 − T/175)·10⁴ N/mm² and α(T) = (11.4 + T/129)·10⁻⁶ /K (EN 13941-1 eq. 2, 3). The design stress SHALL be σ_d = R_p0.2(T)/γ_m with γ_m = `gamma_m`: R_p0.2(T) from the P235GH table (R_e(20) up to 50 °C, linear between the tabulated temperatures) for a material named P235GH, otherwise R_m·(720 − T)/1400 (eq. 1) with R_m = `steel_rm_n7mm2`, never above the material's yield strength.
