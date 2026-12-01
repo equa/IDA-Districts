@@ -34,6 +34,11 @@ def count(plugin, table, version=None):
     return one(plugin, 'SELECT count(*) AS n FROM "{}".{};'.format(version or plugin.config['versionName'], table))['n']  # nosec B608
 
 
+def rows(plugin, sql, args=None):
+    plugin.cur.execute(sql, args)
+    return plugin.cur.fetchall()
+
+
 def calculate(state, **kw):
     result = ssd.calculate(state.plugin.cur, state.plugin.config['versionName'], **kw)
     if result is not None:
@@ -54,7 +59,7 @@ class TestStaticsSolve:
         for table in statics_db.RESULT_TABLES:
             plugin.cur.execute('DROP TABLE IF EXISTS "{}".{};'.format(v, table))  # nosec B608
         for table, columns in statics_db.ADDED_COLUMNS.items():
-            plugin.cur.execute('ALTER TABLE "{}".{} {};'.format(v, table, ', '.join('DROP COLUMN IF EXISTS ' + c for c in columns)))  # nosec B608
+            plugin.cur.execute('ALTER TABLE IF EXISTS "{}".{} {};'.format(v, table, ', '.join('DROP COLUMN IF EXISTS ' + c for c in columns)))  # nosec B608
         plugin.cur.execute("INSERT INTO \"{}\".statics_sections (geom, cover_m) VALUES (NULL, 0.7);".format(v))  # nosec B608
         plugin.cur.execute("DELETE FROM public.statics_parameters WHERE key NOT IN ('bend_ignore_deg', 'kink_max_deg', "
                            "'bend_radius_factor', 'elastic_radius_factor', 'merge_distance_m', 'snap_tolerance_m');")
@@ -72,7 +77,16 @@ class TestStaticsSolve:
         assert sources['friction_min'].startswith('EN 13941-1:2019+A1:2021') and sources['kink_max_deg']
         assert one(plugin, "SELECT count(*) AS n FROM public.statics_parameters WHERE key = ANY(%s);",
                    (list(sc.OBSOLETE_PARAMETERS),))['n'] == 0
+        assert params['fatigue_service_life_a'] == 30 and 'Table 14' in sources['fatigue_service_life_a']
+        assert 'project_class' in old
         plugin.cur.execute('DELETE FROM "{}".statics_sections WHERE cover_m = 0.7;'.format(v))  # nosec B608
+        #result tables of statics-en13941: the fatigue columns are added at load (statics-fatigue)
+        fatigue_columns = statics_db.ADDED_COLUMNS['statics_result_elements']
+        plugin.cur.execute('ALTER TABLE "{}".statics_result_elements {};'.format(v, ', '.join('DROP COLUMN ' + c for c in fatigue_columns)))  # nosec B608
+        upgradeVersionDB(plugin.cur, plugin.config)
+        cols = {r['column_name'] for r in rows(plugin, """SELECT column_name FROM information_schema.columns
+            WHERE table_schema = %s AND table_name = 'statics_result_elements';""", (v,))}
+        assert set(fatigue_columns) <= cols
 
     def test_refused_without_model(self, solve):
         with pytest.raises(ssd.Refused):
@@ -85,7 +99,19 @@ class TestStaticsSolve:
         result = calculate(solve)
         summary = result['summary']
         assert summary['members'] > 0 and summary['elements'] > 0 and not summary['not_converged']
-        assert summary['fatigue_checked'] is False
+        assert summary['fatigue_checked'] is True
+        timing = summary['timing']
+        print('statics timing', timing)
+        assert timing['fatigue_s'] < 0.1 * timing['total_s']
+        #no simulation results in the template: every line takes the upper end of Table 14 (statics-fatigue F2)
+        assert summary['fatigue']['lines'] and all(f['source'] == 'table14_upper' for f in summary['fatigue']['lines'].values())
+        fat = one(plugin, """SELECT count(*) FILTER (WHERE friction_case IN ('mu_min', 'mu_max')) AS chars,
+            count(fatigue_utilisation) FILTER (WHERE friction_case IN ('mu_min', 'mu_max')) AS filled,
+            count(fatigue_utilisation) FILTER (WHERE friction_case = 'mu_max_design') AS design,
+            count(*) FILTER (WHERE fatigue_curve = 'butt_weld') AS butt FROM "{}".statics_result_elements;""".format(v))  # nosec B608
+        assert fat['filled'] == fat['chars'] > 0 and fat['design'] == 0 and fat['butt'] > 0
+        details = ssd.formatReport(summary, result['findings'])[1]
+        assert 'B1' in details and 'Table 14' in details
         assert count(plugin, 'statics_result_elements') == summary['elements']
         assert count(plugin, 'statics_result_nodes') > 0
         run = ssd.lastRun(plugin.cur, v)
@@ -103,6 +129,25 @@ class TestStaticsSolve:
         assert all(isinstance(n, int) for n in rules.values())
         solve.rules = dict(rules)
         solve.elements = summary['elements']
+
+    def test_simulated_cycles(self, solve):
+        """statics-fatigue F1: the rainflow count of a temperature table, scaled to a year; as a period week with
+        the weight of periods.json. Sequence 9 belongs to no pipe, so the other results stay as they are."""
+        plugin, v = solve.plugin, solve.version
+        plugin.cur.execute("""CREATE TABLE "{0}"."line_s_temp$9" (id serial, fid integer, time timestamp, segment integer, "$temp" numeric);
+            INSERT INTO "{0}"."line_s_temp$9" (fid, time, segment, "$temp")
+            SELECT 1, timestamp '2026-01-01' + h * interval '1 hour', s, CASE WHEN h % 24 < 12 THEN 90 ELSE 50 + 10 * s END
+            FROM generate_series(0, 239) h, generate_series(1, 2) s;""".format(v))  # nosec B608
+        try:
+            #ten days of a daily cycle: segment 1 swings 30 K (90/60) and governs, segment 2 20 K (90/70); 240 samples
+            #stand for 240 h
+            per_year = ssd.simulatedCycles(plugin.cur, v)[(1, 9)]
+            assert per_year == pytest.approx(9.5 * (30 / 110) ** 4 * 8760 / 240, rel=0.01)
+            plugin.cur.execute('ALTER TABLE "{0}"."line_s_temp$9" RENAME TO "line_s_temp$9_period1";'.format(v))  # nosec B608
+            weighted = ssd.simulatedCycles(plugin.cur, v, {'hours': [[1, h, 10.0] for h in range(240)]})[(1, 9)]
+            assert weighted == pytest.approx(9.5 * (30 / 110) ** 4 * 2400 / 240, rel=0.01)
+        finally:
+            plugin.cur.execute('DROP TABLE IF EXISTS "{0}"."line_s_temp$9", "{0}"."line_s_temp$9_period1";'.format(v))  # nosec B608
 
     def test_out_of_date_and_refused(self, solve):
         plugin, v = solve.plugin, solve.version

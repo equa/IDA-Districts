@@ -12,16 +12,17 @@ class StaticsTask(QgsTask):
     """Calculates the version on conn (opened in the main thread, used only here) and writes the results.
     on_done(ok, payload): payload is the result dict, or the refusal / error text, or None when cancelled."""
 
-    def __init__(self, description, conn, schema, on_done):
+    def __init__(self, description, conn, schema, on_done, periods=None):
         #the default flags include cancel (no enum access, same on QGIS 3.44 and 4.2)
         super().__init__(description)
-        self.conn, self.schema, self.on_done = conn, schema, on_done
+        #periods: versions/<version>/periods.json, read in the main thread (the week weights of a period run)
+        self.conn, self.schema, self.on_done, self.periods = conn, schema, on_done, periods
         self.result, self.error, self.refused = None, None, None
 
     def run(self):
         cur = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         try:
-            result = ssd.calculate(cur, self.schema, progress=self.setProgress, cancelled=self.isCanceled)
+            result = ssd.calculate(cur, self.schema, progress=self.setProgress, cancelled=self.isCanceled, periods=self.periods)
             if result is None or self.isCanceled():
                 return False
             ssd.writeResults(cur, self.schema, result)

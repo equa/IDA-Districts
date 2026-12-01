@@ -10,19 +10,24 @@ POINT_KINDS = ('fixed_point', 'compensator', 'one_time_compensator', 'valve', 'b
 SECTION_OVERRIDE_COLUMNS = ['cover_m', 'soil_unit_weight_kn_m3', 'friction_angle_deg', 'friction_coefficient',
                             'groundwater_depth_m', 'traffic_load_kn_m2', 'laying_temperature_c', 'laying_method',
                             'friction_coefficient_min', 'design_temperature_c', 'design_pressure_bar',
-                            'preheat_temperature_c', 'prestressed_legs']
+                            'preheat_temperature_c', 'prestressed_legs', 'project_class']
 POINT_OVERRIDE_COLUMNS = ['max_travel_mm', 'spring_rate_n_mm', 'bellows_area_cm2']
-#columns added by statics-steel-solver, for versions created before it
+#columns added by statics-steel-solver and statics-fatigue, for versions created before them
 ADDED_COLUMNS = {
     'statics_sections': {'friction_coefficient_min': 'numeric CHECK (friction_coefficient_min >= 0)',
                          'design_temperature_c': 'numeric', 'design_pressure_bar': 'numeric CHECK (design_pressure_bar >= 0)',
-                         'preheat_temperature_c': 'numeric', 'prestressed_legs': 'boolean'},
+                         'preheat_temperature_c': 'numeric', 'prestressed_legs': 'boolean',
+                         'project_class': "text CHECK (project_class IN ('A','B','C'))"},
     'statics_model_sections': {'friction_coefficient_min': 'numeric', 'design_temperature_c': 'numeric',
                                'design_pressure_bar': 'numeric', 'preheat_temperature_c': 'numeric',
-                               'prestressed_legs': 'boolean'},
+                               'prestressed_legs': 'boolean', 'project_class': 'text'},
     'statics_points': {'max_travel_mm': 'numeric CHECK (max_travel_mm > 0)', 'spring_rate_n_mm': 'numeric CHECK (spring_rate_n_mm > 0)',
                        'bellows_area_cm2': 'numeric CHECK (bellows_area_cm2 > 0)'},
     'statics_model_nodes': {'max_travel_mm': 'numeric', 'spring_rate_n_mm': 'numeric', 'bellows_area_cm2': 'numeric'},
+    'statics_result_elements': {'fatigue_s_thermal_n7mm2': 'numeric', 'fatigue_s_pressure_n7mm2': 'numeric',
+                                'fatigue_dt_model_k': 'numeric', 'fatigue_cycles': 'numeric', 'fatigue_cycles_source': 'text',
+                                'fatigue_curve': 'text', 'gamma_fat': 'numeric', 'fatigue_damage': 'numeric',
+                                'fatigue_utilisation': 'numeric'},
 }
 MODEL_TABLES = ('statics_model_nodes', 'statics_model_sections', 'statics_model_pipes')
 RESULT_TABLES = ('statics_result_run', 'statics_result_elements', 'statics_result_nodes', 'statics_result_findings')
@@ -74,6 +79,7 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_sections
   design_pressure_bar numeric,
   preheat_temperature_c numeric,
   prestressed_legs boolean,
+  project_class text,
   CONSTRAINT statics_model_sections_pkey PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_pipes
@@ -135,6 +141,7 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_sections
   design_pressure_bar numeric CHECK (design_pressure_bar >= 0),
   preheat_temperature_c numeric,
   prestressed_legs boolean,
+  project_class text CHECK (project_class IN ('A','B','C')),
   note text,
   CONSTRAINT statics_sections_pkey PRIMARY KEY (id)
 );
@@ -166,6 +173,15 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_elements
   stress_range_n7mm2 numeric,
   utilisation numeric,
   governing_check text,
+  fatigue_s_thermal_n7mm2 numeric,
+  fatigue_s_pressure_n7mm2 numeric,
+  fatigue_dt_model_k numeric,
+  fatigue_cycles numeric,
+  fatigue_cycles_source text,
+  fatigue_curve text,
+  gamma_fat numeric,
+  fatigue_damage numeric,
+  fatigue_utilisation numeric,
   CONSTRAINT statics_result_elements_pkey PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_nodes

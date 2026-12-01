@@ -24,6 +24,7 @@ SOLVER_PARAMETERS = {
     'gamma_s': (1.1, '-', 'safety factor against global (upheaval) buckling', EN + ' 6.5.9.2.2'),
     'gamma_pressure': (1.25, '-', 'load factor of the operating pressure', EN + ' Table 9 (LC2-4)'),
     'gamma_temperature': (1.2, '-', 'load factor of start-up/shut-down temperature cycles', EN + ' Table 9 (LC3)'),
+    'fatigue_service_life_a': (30.0, 'a', 'service life of the fatigue check (Table 14: 30 or 50 years)', EN + ' 4.2, Table 14'),
     'steel_rm_n7mm2': (360.0, 'N/mm2', 'tensile strength of steels without elevated values, eq. (1)', 'P235GH minimum, EN 10216-2/10217-2'),
     'tau_pur_max_n7mm2': (0.04, 'N/mm2', 'allowed axial shear stress of the PUR foam at the steel pipe', EN + ' 7.3.2 (EN 253, 140 degC aged, gamma_m 2); isoplus PHB 9/12'),
     'pur_compression_max_n7mm2': (0.15, 'N/mm2', 'allowed compressive stress of the PUR foam at the steel pipe', EN + ' 7.3.1'),

@@ -3,6 +3,7 @@
 import json
 import math
 import re
+import time
 from collections import OrderedDict
 from typing import Any, Optional
 
@@ -11,6 +12,7 @@ import numpy as np
 from . import statics_catalog as cat
 from . import statics_checks as sc
 from . import statics_db as sdb
+from . import statics_fatigue as sf
 from . import statics_fe as fe
 from . import statics_model as sm
 
@@ -22,28 +24,83 @@ class Refused(Exception):
 
 
 # ---------------------------------------------------------------- inputs
-def simulatedMaxima(cur, schema, var):
-    """{(line id, sequence): maximum} over all times and segments of line_s_<var>$<seq>, including the tables of a
-    period run (<table>_period<k>); temperature as is, pressure as absolute value."""
+def simulatedMaxima(cur, schema, var, minimum=False):
+    """{(line id, sequence): maximum (or minimum)} over all times and segments of line_s_<var>$<seq>, including the
+    tables of a period run (<table>_period<k>); temperature as is, pressure as absolute value."""
     cur.execute("""SELECT table_name FROM information_schema.tables WHERE table_schema = %s AND table_name LIKE %s;""",
                 (schema, 'line\\_s\\_{}$%'.format(var)))
     out = {}
+    pick = min if minimum else max
     for row in cur.fetchall():
         m = re.match(r'line_s_{}\$(\d+)(_period\d+)?$'.format(var), row['table_name'])
         if not m:
             continue
         seq = int(m.group(1))
-        agg = 'max("${}")'.format(var) if var == 'temp' else 'max(abs("${}"))'.format(var)
+        value = '"${}"'.format(var) if var == 'temp' else 'abs("${}")'.format(var)
+        agg = '{}({})'.format('min' if minimum else 'max', value)
         cur.execute('SELECT fid, {} AS v FROM "{}"."{}" GROUP BY fid;'.format(agg, schema, row['table_name']))  # nosec B608
         for r in cur.fetchall():
             if r['v'] is not None:
                 key = (r['fid'], seq)
-                out[key] = max(out.get(key, float('-inf')), float(r['v']))
+                out[key] = pick(out[key], float(r['v'])) if key in out else float(r['v'])
     return out
 
 
-def readInputs(cur, schema):
-    """Everything the calculation needs, as plain dicts. Raises Refused when the model is not current."""
+def _seriesCycles(cur, schema, table):
+    """{(line id, segment): (equivalent full cycles at 110 K, simulated hours)} of one temperature table."""
+    cur.execute("""SELECT fid, segment, array_agg("$temp" ORDER BY time) AS v,
+        extract(epoch FROM max(time) - min(time)) / 3600.0 AS span, count(*) AS n
+        FROM "{}"."{}" GROUP BY fid, segment;""".format(schema, table))  # nosec B608
+    out = {}
+    for r in cur.fetchall():
+        n = int(r['n'])
+        if n < 2 or not r['span']:
+            continue
+        #n samples cover n steps of span/(n-1) hours
+        out[(r['fid'], r['segment'])] = (sf.equivalentCycles([float(x) for x in r['v'] if x is not None]),
+                                         float(r['span']) * n / (n - 1))
+    return out
+
+
+def simulatedCycles(cur, schema, periods=None):
+    """{(line id, sequence): equivalent full cycles per year} from line_s_temp$<seq> (EN 13941-1 eq. 70): the annual
+    tables when they exist, else the period weeks (<table>_period<k>) weighted by periods.json (equal weights
+    without it); the segment with the most cycles governs."""
+    cur.execute("""SELECT table_name FROM information_schema.tables WHERE table_schema = %s AND table_name LIKE %s;""",
+                (schema, 'line\\_s\\_temp$%'))
+    annual, weekly = {}, {}
+    for row in cur.fetchall():
+        m = re.match(r'line_s_temp\$(\d+)(?:_period(\d+))?$', row['table_name'])
+        if not m:
+            continue
+        if m.group(2) is None:
+            annual[int(m.group(1))] = row['table_name']
+        else:
+            weekly.setdefault(int(m.group(1)), {})[int(m.group(2))] = row['table_name']
+    week_weight = {}
+    for k, _h, w in (periods or {}).get('hours') or []:
+        week_weight[int(k)] = week_weight.get(int(k), 0.0) + float(w)
+    out = {}
+    for seq in set(annual) | set(weekly):
+        per_segment: dict = {}
+        if seq in annual:
+            for key, (n0, hours) in _seriesCycles(cur, schema, annual[seq]).items():
+                per_segment.setdefault(key, []).append((n0, hours, 8760.0))
+        else:
+            weeks = weekly[seq]
+            for k, table in weeks.items():
+                for key, (n0, hours) in _seriesCycles(cur, schema, table).items():
+                    weight = week_weight.get(k, 8760.0 / len(weeks))
+                    per_segment.setdefault(key, []).append((n0, hours, weight))
+        for (fid, _seg), counts in per_segment.items():
+            key = (fid, seq)
+            out[key] = max(out.get(key, 0.0), sf.cyclesPerYear(counts))
+    return out
+
+
+def readInputs(cur, schema, periods=None):
+    """Everything the calculation needs, as plain dicts. Raises Refused when the model is not current. periods: the
+    content of periods.json (week weights of a period run) or None."""
     state = sdb.modelState(cur, schema)
     if state != sdb.STATE_CURRENT:
         raise Refused(state)
@@ -69,9 +126,15 @@ def readInputs(cur, schema):
     cur.execute("""SELECT l.id AS lid, bp.sequence, bp.x, bp.y FROM "{}".lines l
         JOIN public.bundle_pipes bp ON bp.pipe_bundle_type_id = l.pipe_bundle_type_id;""".format(schema))  # nosec B608
     positions = {(r['lid'], r['sequence']): (float(r['x'] or 0), float(r['y'] or 0)) for r in cur.fetchall()}
+    cur.execute("""SELECT id, type FROM public.line_types;""")
+    line_types = {r['id']: r['type'] for r in cur.fetchall()}
+    start = time.perf_counter()
+    cycles = simulatedCycles(cur, schema, periods)
     return {'params': params, 'sources': sources, 'nodes': nodes, 'sections': sections, 'pipes': pipes,
             'materials': materials, 'series': series, 'positions': positions,
-            'sim_temp': simulatedMaxima(cur, schema, 'temp'), 'sim_p': simulatedMaxima(cur, schema, 'p')}
+            'sim_temp': simulatedMaxima(cur, schema, 'temp'), 'sim_p': simulatedMaxima(cur, schema, 'p'),
+            'sim_p_min': simulatedMaxima(cur, schema, 'p', minimum=True), 'sim_cycles': cycles,
+            'line_types': line_types, 'cycles_s': time.perf_counter() - start}
 
 
 # ---------------------------------------------------------------- problem
@@ -103,6 +166,18 @@ def groupPoints(pipes, nodes_of):
             for pid in ids:
                 key[(pid, n)] = (n, rep)
     return key
+
+
+def fatigueInputs(params, data, pipe, loads, line_type):
+    """N0 for the service life with its source (EN 13941-1 6.7.2, Table 14; a twin pipe takes the larger count of its
+    carriers) and the pressure range in Pa (simulated maximum minus minimum, else the design pressure from 0)."""
+    life = params.get('fatigue_service_life_a') or 30.0
+    keys = [(pipe['line_id'], s) for s in pipe['sequences']]
+    counted = [data['sim_cycles'][k] for k in keys if k in data['sim_cycles']]
+    cycles, source = sf.serviceCycles(max(counted) if counted else None, life, line_type)
+    ranges = [data['sim_p'][k] - data['sim_p_min'][k] for k in keys if k in data['sim_p'] and k in data['sim_p_min']]
+    return {'cycles': cycles, 'source': source, 'line_type': line_type,
+            'dp': max(ranges) if ranges else loads['pressure'], 'dp_simulated': bool(ranges)}
 
 
 def buildProblem(data):
@@ -162,6 +237,8 @@ def buildProblem(data):
             'loads': loads, 't_lay': t_lay, 't0': t0, 'method': method, 'prestressed_legs': bool(sec.get('prestressed_legs')),
             't_preheat': t0 if method in ('thermal_prestress', 'one_time_compensator') else None,
             'sigma_allow': (float(sigma_allow) * 1e6, 'pipe series (manufacturer, e.g. isoplus PHB 12/4)') if sigma_allow is not None else None,
+            'class_override': sec.get('project_class'),
+            'fatigue': fatigueInputs(params, data, p, loads, data['line_types'].get(sec.get('line_type'))),
         })
         rigid_keys.update([members[-1]['from'], members[-1]['to']])
     points = {}
@@ -402,6 +479,36 @@ def stressRange(problem, m):
     return delta, rp, (c['d_o'] - c['wall']) / 2.0 / c['wall']
 
 
+def memberClass(problem, m):
+    """(class of Figure 1, applied class, override ignored), cached on the member (EN 13941-1 4.4, Table 15)."""
+    if 'class' not in m:
+        delta, rp, r_t = stressRange(problem, m)
+        computed = sc.projectClass(delta, rp, r_t)
+        applied, ignored = sf.appliedClass(computed, m.get('class_override'))
+        m['class'] = (computed, applied, ignored)
+    return m['class']
+
+
+def elementFatigue(problem, m, mesh, e, ci, carrier, cold, hot):
+    """B1 of one element and carrier (EN 13941-1 6.7, 7.2.3): the Tresca range of the cooling -> reheat cycle scaled
+    to 110 K, the pressure range added in phase, the S-N curve (curve 2 next to a one-time compensator, closed by a
+    fillet weld), Miner's sum with gamma_fat of the applied class."""
+    start = time.perf_counter()
+    dt = max(m['loads']['temps'][ci] - m['t_lay'], 0.0)
+    scale = sf.DT_REF / dt if dt > 1e-6 else 0.0
+    d_hoop = fe.hoopStress(m['fatigue']['dp'], carrier)
+    s_t = fe.cycleRange(cold, hot, scale)
+    s = fe.cycleRange(cold, hot, scale, d_hoop, carrier.get('nu') or 0.3)
+    points = problem['points']
+    fillet = any((points.get(mesh.node_point[nd]) or {}).get('override_kind') == 'one_time_compensator'
+                 for nd in mesh.el_nodes[e])
+    curve = 'fillet_weld' if fillet else 'butt_weld'
+    _computed, applied, _ignored = memberClass(problem, m)
+    chk = sf.fatigueCheck(s / 1e6, m['fatigue']['cycles'], curve, applied)
+    problem['fatigue_s'] = problem.get('fatigue_s', 0.0) + time.perf_counter() - start
+    return {'s_t': s_t / 1e6, 's_p': (s - s_t) / 1e6, 'dt': dt, 'curve': curve, 'class': applied, 'chk': chk}
+
+
 def walk(problem, start_key, first_member):
     """Length along the route from a point through straight points until a bend, tee, fixed point, compensator or
     free end; returns (length, stop kind)."""
@@ -451,12 +558,13 @@ def compensatorChecks(problem, key, restrained):
 
 
 # ---------------------------------------------------------------- calculation
-def calculate(cur, schema, progress=None, cancelled=None):
+def calculate(cur, schema, progress=None, cancelled=None, periods=None):
     """Calculates the version and writes the results; returns the summary. Raises Refused when the model is not
     current. A cancelled or failed calculation writes nothing. Three runs per part (EN 13941-1 Table 9): lower
     friction characteristic (displacements, pads), upper friction factored (EN checks), upper friction
     characteristic (manufacturer check)."""
-    data = readInputs(cur, schema)
+    started = time.perf_counter()
+    data = readInputs(cur, schema, periods)
     problem = buildProblem(data)
     problem['params'], problem['sources'] = data['params'], data['sources']
     params = data['params']
@@ -511,15 +619,23 @@ def calculate(cur, schema, progress=None, cancelled=None):
         if progress is not None:
             progress(100.0 * (pi + 1) / total)
     classes = OrderedDict((c, []) for c in ('A', 'B', 'C'))
+    raised: list = []
+    ignored_overrides: list = []
+    lines_fatigue: dict = {}
     for m in problem['members']:
         for chk in memberChecks(problem, m):
             if chk['verdict'] == 'fail':
                 findings.append({'rule': chk['rule'], 'severity': 'error', 'model_pipe_id': m['model_pipe_id'],
                                  'line_id': m['line_id'], 'values': _values(chk)})
-        delta, rp, r_t = stressRange(problem, m)
-        cls = sc.projectClass(delta, rp, r_t)
+        cls, applied, ignored = memberClass(problem, m)
         if m['line_id'] not in classes[cls]:
             classes[cls].append(m['line_id'])
+        if applied != cls or ignored:
+            entry = {'line_id': m['line_id'], 'computed': cls, 'override': m['class_override'], 'applied': applied}
+            if entry not in raised + ignored_overrides:
+                (ignored_overrides if ignored else raised).append(entry)
+        lines_fatigue.setdefault(m['line_id'], {'cycles': m['fatigue']['cycles'], 'source': m['fatigue']['source'],
+                                               'line_type': m['fatigue']['line_type']})
     #small angular deviations against Table 7 with the axial stress of the adjacent pipe
     for key, pt in problem['points'].items():
         bend = pt.get('bend') or {}
@@ -529,6 +645,18 @@ def calculate(cur, schema, progress=None, cancelled=None):
         chk = sc.kinkAngleCheck(bend.get('angle') or 0.0, delta)
         if chk['verdict'] == 'fail':
             findings.append({'rule': 'kink_angle', 'severity': 'error', 'model_node_id': key[0], 'values': _values(chk)})
+    #B1: the worst element per pipe over both characteristic runs
+    fatigue = sorted(problem.get('fatigue', {}).values(), key=lambda f: -f['utilisation'])
+    seen_pipes = set()
+    for f in fatigue:
+        if f['chk']['verdict'] != 'fail' or f['model_pipe_id'] in seen_pipes:
+            continue
+        seen_pipes.add(f['model_pipe_id'])
+        findings.append({'rule': 'b1_fatigue', 'severity': 'error', 'model_pipe_id': f['model_pipe_id'], 'line_id': f['line_id'],
+                         'values': dict(_values(f['chk']), s=f['s'], cycles=f['cycles'], cycles_source=f['cycles_source'],
+                                        curve=f['curve'], gamma_fat=f['chk']['gamma_fat'], project_class=f['class'])})
+    fatigue_worst = [{k: f[k] for k in ('model_pipe_id', 'line_id', 'kind', 's', 's_t', 's_p', 'curve', 'class', 'cycles',
+                                        'cycles_source', 'utilisation')} for f in fatigue[:5]]
     #a line in several classes counts in the highest
     seen = set()
     for c in ('C', 'B', 'A'):
@@ -537,7 +665,12 @@ def calculate(cur, schema, progress=None, cancelled=None):
     summary = {'standard': EN, 'parts': len(parts), 'members': len(problem['members']), 'elements': len(element_rows),
                'skipped_lines': [{'line_id': k, 'reason': v} for k, v in problem['skipped'].items()],
                'not_converged': not_converged, 'pads': pad_list, 'project_classes': classes,
-               'findings_by_rule': _countRules(findings), 'fatigue_checked': False,
+               'findings_by_rule': _countRules(findings), 'fatigue_checked': True,
+               #seconds; statics-fatigue keeps its part below a tenth of the calculation
+               'timing': {'total_s': time.perf_counter() - started, 'fatigue_s': data['cycles_s'] + problem.get('fatigue_s', 0.0)},
+               'fatigue': {'service_life_a': params.get('fatigue_service_life_a') or 30.0,
+                           'lines': {str(k): v for k, v in lines_fatigue.items()}, 'worst': fatigue_worst,
+                           'raised_classes': raised, 'ignored_overrides': ignored_overrides},
                'twin_without_results': any(m['twin'] and not m['loads']['simulated'] for m in problem['members']),
                'parameters': {k: {'value': v, 'source': data['sources'].get(k)} for k, v in params.items()}}
     return {'summary': summary, 'element_rows': element_rows, 'node_rows': node_rows, 'findings': findings,
@@ -564,6 +697,17 @@ def _worst(worst, chk, m):
             worst[key] = dict(chk, line_id=m['line_id'])
 
 
+def _worstFatigue(problem, m, key, fat, kind):
+    """The larger B1 utilisation of an element over the two characteristic runs (same mesh, same element keys)."""
+    store = problem.setdefault('fatigue', {})
+    old = store.get(key)
+    if old is None or fat['chk']['utilisation'] > old['utilisation']:
+        store[key] = {'utilisation': fat['chk']['utilisation'], 'model_pipe_id': m['model_pipe_id'], 'line_id': m['line_id'],
+                      'kind': kind, 's': fat['s_t'] + fat['s_p'], 's_t': fat['s_t'], 's_p': fat['s_p'], 'curve': fat['curve'],
+                      'class': fat['class'], 'cycles': m['fatigue']['cycles'], 'cycles_source': m['fatigue']['source'],
+                      'chk': fat['chk']}
+
+
 def _collect(problem, part, model, res, case, pads, element_rows, node_rows, findings):
     """Result rows of one part and run, and the findings of its checks (worst per member and rule)."""
     mesh = model.mesh
@@ -583,23 +727,34 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
             e1, e2 = heat['elements'][e]['carriers'][ci]['strain_fibres'], cool['elements'][e]['carriers'][ci]['strain_fibres']
             strain_range = max(abs(x - y) for x, y in zip(e1, e2))
             props = fe.carrierProps(carrier)
+            #fatigue B1 on the characteristic runs (gamma_a = gamma_m = 1.0, 7.2.3.1): the repeating cycle cooling -> reheat
+            fat = None
+            if case in (CASE_MIN, CASE_MAX):
+                fat = elementFatigue(problem, m, mesh, e, ci, carrier, cool['elements'][e]['carriers'][ci],
+                                     res['states'][2]['elements'][e]['carriers'][ci])
+                _worstFatigue(problem, m, (m['model_pipe_id'], e, ci), fat, kind)
+            fat_cols = (fat['s_t'], fat['s_p'], fat['dt'], m['fatigue']['cycles'], m['fatigue']['source'], fat['curve'],
+                        fat['chk']['gamma_fat'], fat['chk']['damage'], fat['chk']['utilisation']) if fat else (None,) * 9
             for step, st in zip(fe.STEP_NAMES, res['states']):
                 c_res = st['elements'][e]['carriers'][ci]
-                checks = []
+                checks = [fat['chk']] if fat else []
                 if case == CASE_DESIGN:
-                    checks = elementChecks(problem, m, kind, carrier, c_res, strain_range)
+                    checks += elementChecks(problem, m, kind, carrier, c_res, strain_range)
                     #EN 13941-1 eq. (39): wall force minus the pressure on the bore
                     p_d = (params['gamma_pressure'] or 1.0) * m['loads']['pressure']
                     n_eff[step] += props['A'] * c_res['sigma_m'] - p_d * props['Ai']
                 elif case == CASE_MAX and kind == 'pipe':
                     chk = productCheck(m, c_res)
-                    checks = [chk] if chk else []
+                    checks += [chk] if chk else []
                 util, rule, verdict = governing(checks)
                 element_rows.append((mesh.xyz[a], mesh.xyz[b], m['model_pipe_id'], ci + 1, step, case, kind,
                                      mesh.el_i[e], c_res['sigma_ax'] / 1e6, c_res['sigma_b'] / 1e6,
-                                     c_res['sigma_hoop'] / 1e6, c_res['sigma_eq'] / 1e6, stress_range / 1e6, util, rule))
+                                     c_res['sigma_hoop'] / 1e6, c_res['sigma_eq'] / 1e6, stress_range / 1e6, util, rule)
+                                    + fat_cols)
                 for chk in checks:
-                    _worst(worst, chk, m)
+                    #B1: one finding per pipe over both characteristic runs, written by calculate
+                    if chk['rule'] != 'b1_fatigue':
+                        _worst(worst, chk, m)
         if case == CASE_DESIGN and kind == 'pipe':
             compression[part[k]] = max(compression.get(part[k], 0.0), max(-n for n in n_eff.values()))
     #C2 global (upheaval) buckling per member, EN 13941-1 6.5.9.2.2 eq. (37), (38)
@@ -686,9 +841,10 @@ def writeResults(cur, schema, result):
             cur.execute('TRUNCATE "{}".{} RESTART IDENTITY;'.format(schema, table))  # nosec B608
         execute_values(cur, """INSERT INTO "{}".statics_result_elements (geom, model_pipe_id, carrier, load_step, friction_case,
             kind, sif, sigma_ax_n7mm2, sigma_bend_n7mm2, sigma_hoop_n7mm2, sigma_eq_n7mm2, stress_range_n7mm2, utilisation,
-            governing_check) VALUES %s;""".format(schema),  # nosec B608
+            governing_check, fatigue_s_thermal_n7mm2, fatigue_s_pressure_n7mm2, fatigue_dt_model_k, fatigue_cycles,
+            fatigue_cycles_source, fatigue_curve, gamma_fat, fatigue_damage, fatigue_utilisation) VALUES %s;""".format(schema),  # nosec B608
             [(lz(r[0], r[1]),) + tuple(_py(v) for v in r[2:]) for r in result['element_rows']],
-            template='(ST_GeomFromEWKT(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)', page_size=2000)
+            template='(ST_GeomFromEWKT(%s)' + ', %s' * 22 + ')', page_size=2000)
         execute_values(cur, """INSERT INTO "{}".statics_result_nodes (geom, model_node_id, model_pipe_id, load_step, friction_case,
             ux_mm, uy_mm, uz_mm, axial_mm, lateral_mm, axial_friction_n, pad_thickness_mm, pad_length_m) VALUES %s;""".format(schema),  # nosec B608
             [(pz(r[0]),) + tuple(_py(v) for v in r[1:]) for r in result['node_rows']],
@@ -756,6 +912,10 @@ def findingText(f):
     }
     if rule in texts:
         return texts[rule].format(where, v.get('value') or 0, v.get('limit') or 0, v.get('source') or '')
+    if rule == 'b1_fatigue':
+        return tr_msg('{}: fatigue utilisation {:.2f}, Miner sum {:.3f} above 1/gamma_fat {:.3f}; stress range {:.0f} N/mm2, {:.0f} cycles ({}), {}, class {} ({}).').format(
+            where, v.get('utilisation') or 0, v.get('value') or 0, v.get('limit') or 0, v.get('s') or 0, v.get('cycles') or 0,
+            cyclesSourceText(v.get('cycles_source')), curveText(v.get('curve')), v.get('project_class'), v.get('source') or '')
     other = {
         'pad_too_thick': tr_msg('{}: pad of {:.0f} mm needed, more than {:.0f} mm; prestress the legs or lengthen the leg.'),
         'cold_laying_too_hot': tr_msg('{}: cold laying at {:.0f} degC above {:.0f} degC.'),
@@ -778,18 +938,51 @@ def findingText(f):
     return plain.get(rule, '{}: {}'.format(where, rule))
 
 
+def cyclesSourceText(source):
+    from .translations import tr_msg
+    return {sf.SOURCE_SIMULATION: tr_msg('simulation'), sf.SOURCE_LOWER: tr_msg('Table 14 lower end'),
+            sf.SOURCE_UPPER: tr_msg('Table 14 upper end, no simulation results')}.get(source, source or '')
+
+
+def curveText(curve):
+    from .translations import tr_msg
+    return {'butt_weld': tr_msg('curve 1 (butt weld)'), 'fillet_weld': tr_msg('curve 2 (fillet weld)')}.get(curve, curve or '')
+
+
+def fatigueReport(fatigue):
+    """Lines of the section 'Fatigue (B1)' of the report."""
+    from .translations import tr_msg
+    lines = ['', tr_msg('Fatigue (B1, EN 13941-1 6.7, 7.2.3), service life {:g} years').format(fatigue['service_life_a'])]
+    lines.append(tr_msg('Equivalent full cycles at 110 K per line:'))
+    lines.extend('  ' + tr_msg('line {}: {:.0f} ({}; Table 14 row {})').format(
+        lid, v['cycles'], cyclesSourceText(v['source']), sf.table14Row(v['line_type'])) for lid, v in fatigue['lines'].items())
+    if fatigue['worst']:
+        lines.append(tr_msg('Highest utilisations:'))
+        lines.extend('  ' + tr_msg('line {}, pipe row {} ({}): stress range {:.0f} N/mm2 (pressure part {:.0f}), {:.0f} cycles, {}, class {}: {:.2f}').format(
+            w['line_id'], w['model_pipe_id'], w['kind'], w['s'], w['s_p'], w['cycles'], curveText(w['curve']), w['class'],
+            w['utilisation']) for w in fatigue['worst'])
+    lines.extend('  ' + tr_msg('line {}: project class {} raised to {} by the section override').format(
+        r['line_id'], r['computed'], r['applied']) for r in fatigue['raised_classes'])
+    lines.extend('  ' + tr_msg('line {}: override class {} below the computed class {}, ignored').format(
+        r['line_id'], r['override'], r['computed']) for r in fatigue['ignored_overrides'])
+    lines.append(tr_msg('Stress ranges are pseudo-elastic and scaled in proportion to the temperature range (EN 13941-1 eq. 70).'))
+    lines.append(tr_msg('Not checked: fixing bars of twin pipes (Annex E) and high cycle fatigue (B2).'))
+    return lines
+
+
 def formatReport(summary, findings):
     """(summary text, details) of a calculation for the user."""
     from .translations import tr_msg
     by_rule = summary['findings_by_rule']
     text = tr_msg('Statics calculated: {} parts, {} pipe rows, {} element results, {} findings.').format(
         summary['parts'], summary['members'], summary['elements'], sum(by_rule.values()))
-    text += '\n' + tr_msg('Checks after {}; fatigue not checked.').format(summary.get('standard', EN))
-    text += '\n' + tr_msg('Thermal stresses of bends and tees are checked by fatigue (B1), not yet.')
+    text += '\n' + tr_msg('Checks after {}, including fatigue (B1).').format(summary.get('standard', EN))
     classes = summary.get('project_classes') or {}
     lines = [tr_msg('Project classes (EN 13941-1 Figure 1)') + ': ' + ', '.join(
         '{} {}'.format(c, len(v)) for c, v in classes.items())]
     lines.extend('  {}: {}'.format(c, ', '.join(str(x) for x in v[:50])) for c, v in classes.items() if v)
+    if summary.get('fatigue'):
+        lines.extend(fatigueReport(summary['fatigue']))
     lines.append('')
     lines.append(tr_msg('Parameters') + ':')
     lines.extend('  {} = {} ({})'.format(k, '' if v['value'] is None else '{:g}'.format(v['value']), v['source'] or '')

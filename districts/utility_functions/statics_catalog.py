@@ -53,6 +53,18 @@ VU_DENSE = (2.7, 2.0, 1.5)
 RP02_P235GH = ((20.0, 235.0), (50.0, 235.0), (100.0, 198.0), (150.0, 187.0), (200.0, 170.0), (250.0, 150.0))
 #largest small angular deviation 2 theta (deg) by axial stress E alpha dT (N/mm2), Table 7 (p. 33)
 TABLE7 = ((150.0, 4.0), (228.0, 2.0), (252.0, 1.0), (280.0, 0.5))
+#equivalent full cycles at m = 4 and 110 K, (lower, upper) for 30 and 50 years of operation, Table 14 (p. 77)
+SOURCE_TABLE14 = EN + ' Table 14'
+TABLE14 = {'transmission': ((100.0, 250.0), (170.0, 420.0)), 'distribution': ((250.0, 500.0), (420.0, 840.0)),
+           'house_connection': ((1000.0, 2500.0), (1700.0, 4200.0))}
+#partial safety factor for fatigue by project class, Table 15 (p. 78)
+GAMMA_FAT = {'A': 5.0, 'B': 6.67, 'C': 10.0}
+SOURCE_TABLE15 = EN + ' Table 15'
+#S-N curves S = k N^(-1/m) (MPa): curve 1 eq. (81); curve 2 has no formula in the standard. Traced from the scanned
+#Figure 29 it is flatter (about 3090 N^(-1/4.58)); m = 4 keeps eq. (70) and Table 14 valid, k is the lower envelope
+#between N = 100 and 10 000 (touches at N = 100, up to 14 % below at 10 000)
+SN_CURVES = {'butt_weld': (5000.0, 4.0, EN + ' 7.2.3.2 eq. (81), Figure 29 curve 1'),
+             'fillet_weld': (3570.0, 4.0, EN + ' Figure 29 curve 2 (p. 85), traced, lower envelope with m = 4')}
 
 
 def _interp(x, xs, ys):

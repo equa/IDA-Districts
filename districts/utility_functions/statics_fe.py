@@ -711,12 +711,15 @@ class Model:
                 hoop = hoopStress(pr, c)
                 strain_free = alphaAt(c, Tc) * (Tc - T0) + pressureStrain(pr, c)
                 best: Any = None
+                ends = []
                 for kze, kye in zip(kz_ends, ky_ends):
                     mech = ex - oy * kze - oz * kye - strain_free
                     sigma_m = c['E'] * mech + hoop / 2.0
                     #the carrier bends with the section; on a bend with flexibility k_b the moment is EI/k_b
                     kap = math.hypot(kze - kz[e], kye - ky[e])
                     sigma_bend = c['E'] / kf * kap * p['ro']
+                    #signed values: a stress range between two states needs the curvature vector, not its size
+                    ends.append((sigma_m, kze - kz[e], kye - ky[e]))
                     cand = (abs(sigma_m) + sigma_bend, sigma_m, sigma_bend, mech)
                     if best is None or cand[0] > best[0]:
                         best = cand
@@ -728,7 +731,8 @@ class Model:
                 carriers.append({'sigma_ax': fac['a1'] * sigma_m, 'sigma_m': sigma_m, 'sigma_b': fac['a2'] * sigma_bend,
                                  'sigma_t': max(abs(y) for y in st), 'sigma_hoop': hoop, 'sigma_eq': sigma_eq,
                                  'sigma_jm': fac['ap'] * abs(hoop), 'strain': mech, 'fibres': sa,
-                                 'strain_fibres': ((sigma_m + sigma_bend) / c['E'], (sigma_m - sigma_bend) / c['E'])})
+                                 'strain_fibres': ((sigma_m + sigma_bend) / c['E'], (sigma_m - sigma_bend) / c['E']),
+                                 'ends': ends, 'bend_scale': c['E'] / kf * p['ro'], 'fac': fac})
             elements.append({'N': N, 'carriers': carriers})
         fs, _ = self.springs.evaluate(u.reshape(-1, 6)[:, :3])
         loc = np.einsum('nij,nj->ni', self.node_frames, u.reshape(-1, 6)[:, :3])
@@ -739,6 +743,24 @@ class Model:
     def reactions(self, u):
         """Forces at the fixed degrees of freedom (global)."""
         return (self.K @ u)[self.fixed]
+
+
+def cycleRange(cold, hot, scale=1.0, d_hoop=0.0, nu=0.3):
+    """Hot-spot Tresca range (Pa) of one carrier of one element between two states (EN 13941-1 6.7.1, eq. 58, 59):
+    the thermal part times `scale`, then a hoop range d_hoop with its axial part nu d_hoop (restrained pipe) added in
+    phase with the sign that gives the larger range. The bending and ovalisation signs are combined like sigma_eq."""
+    fac = hot['fac']
+    best = 0.0
+    for (m0, z0, y0), (m1, z1, y1) in zip(cold['ends'], hot['ends']):
+        dm = (m1 - m0) * scale
+        db = hot['bend_scale'] * math.hypot(z1 - z0, y1 - y0) * scale
+        for sp in (1.0, -1.0):
+            for sa in (1.0, -1.0):
+                for st in (1.0, -1.0):
+                    da = fac['a1'] * (dm + sp * nu * d_hoop) + sa * fac['a2'] * db
+                    dt = fac['ap'] * sp * d_hoop + st * fac['a5'] * db
+                    best = max(best, abs(da), abs(dt), abs(da - dt))
+    return best
 
 
 def parts(mesh):

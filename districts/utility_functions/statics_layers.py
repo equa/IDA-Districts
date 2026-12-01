@@ -1,7 +1,7 @@
 """Layer group 'statics model' (change statics-model): the stored model tables of the version and the editable override
 layers statics_points / statics_sections, loaded from the DB (no copies), replaced at every build."""
 from qgis.core import (
-    Qgis, QgsApplication, QgsAuthMethodConfig, QgsCategorizedSymbolRenderer, QgsDataSourceUri, QgsProject,
+    Qgis, QgsApplication, QgsAuthMethodConfig, QgsCategorizedSymbolRenderer, QgsDataSourceUri, QgsEditorWidgetSetup, QgsProject,
     QgsRendererCategory, QgsSymbol, QgsVectorLayer,
 )
 from qgis.PyQt.QtGui import QColor
@@ -53,6 +53,15 @@ def bendRenderer():
     return QgsCategorizedSymbolRenderer('bend_class', categories)
 
 
+def projectClassWidget(layer):
+    """Value map A / B / C for the section override project_class (EN 13941-1 4.4); empty keeps the computed class."""
+    idx = layer.fields().indexOf('project_class')
+    if idx >= 0:
+        #QGIS's value-map marker for NULL, so an override can leave the class empty
+        null = '{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}'
+        layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup('ValueMap', {'map': [{'': null}, {'A': 'A'}, {'B': 'B'}, {'C': 'C'}]}))
+
+
 def loadStaticsLayers(config, username=None, password=None):
     """Loads (or reloads) the layer group of the loaded version; returns {table: layer}."""
     if username is None or password is None:
@@ -72,6 +81,8 @@ def loadStaticsLayers(config, username=None, password=None):
         layer.setCustomProperty(STATICS_PROPERTY, table)
         if table == 'statics_model_nodes':
             layer.setRenderer(bendRenderer())
+        if table == 'statics_sections':
+            projectClassWidget(layer)
         if table.startswith('statics_model'):
             #generated rows: a build replaces them, edits would be lost
             layer.setReadOnly(True)

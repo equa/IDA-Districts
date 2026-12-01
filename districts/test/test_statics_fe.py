@@ -65,6 +65,38 @@ def test_fully_restrained():
     assert maxAxial(res) == pytest.approx(E * ALPHA * 75 / 1e6, rel=0.005)
 
 
+def cycle(T, t_cold=10.0):
+    return lambda n: [heat(n, T), heat(n, t_cold), heat(n, T)]
+
+
+def middle(res, state):
+    els = res['states'][state]['elements']
+    return els[len(els) // 2]['carriers'][0]
+
+
+@pytest.mark.parametrize('T, scale', [(120.0, 1.0), (65.0, 2.0)])
+def test_fatigue_range_restrained(T, scale):
+    """statics-fatigue F3: the cooling -> reheat range of a restrained pipe is E alpha dT; a 55 K cycle scaled to
+    110 K gives the same range as a 110 K cycle."""
+    pts, mem = straight(600.0, 3)
+    model, res, sec, soil = run(pts, mem, [steel(*DN100[:2])], DN100[2], states=cycle(T))
+    s = fe.cycleRange(middle(res, 1), middle(res, 2), scale)
+    assert s / 1e6 == pytest.approx(E * ALPHA * 110 / 1e6, rel=0.02)
+
+
+def test_fatigue_pressure_in_phase():
+    """statics-fatigue F4: 6 bar on DN 100 gives a hoop range of 9.5 N/mm2; on a restrained pipe the Tresca range grows
+    by (1 - nu) of it."""
+    pts, mem = straight(600.0, 3)
+    model, res, sec, soil = run(pts, mem, [steel(*DN100[:2])], DN100[2], states=cycle(120.0))
+    c = steel(*DN100[:2])
+    d_hoop = fe.hoopStress(0.6e6, c)
+    assert d_hoop / 1e6 == pytest.approx(0.6 * 114.3 / (2 * 3.6), rel=1e-6)
+    s_t = fe.cycleRange(middle(res, 1), middle(res, 2))
+    s = fe.cycleRange(middle(res, 1), middle(res, 2), 1.0, d_hoop, 0.3)
+    assert (s - s_t) / 1e6 == pytest.approx(0.7 * d_hoop / 1e6, rel=0.02)
+
+
 def test_restrained_with_pressure():
     """Closed pipe, restrained: sigma_ax = nu * sigma_hoop - E alpha dT."""
     pts, mem = straight(600.0, 3)

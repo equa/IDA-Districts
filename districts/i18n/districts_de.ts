@@ -13659,16 +13659,71 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <translation>{}: Axialspannung {:.0f} N/mm2 über dem Herstellerwert {:.0f} N/mm2 ({}).</translation>
         </message>
         <message>
-            <source>Checks after {}; fatigue not checked.</source>
-            <translation>Nachweise nach {}; Ermüdung nicht nachgewiesen.</translation>
+            <source>Checks after {}, including fatigue (B1).</source>
+            <translation>Nachweise nach {}, einschliesslich Ermüdung (B1).</translation>
         </message>
         <message>
+            <source>{}: fatigue utilisation {:.2f}, Miner sum {:.3f} above 1/gamma_fat {:.3f}; stress range {:.0f} N/mm2, {:.0f} cycles ({}), {}, class {} ({}).</source>
+            <translation>{}: Ermüdungsausnutzung {:.2f}, Miner-Summe {:.3f} über 1/gamma_fat {:.3f}; Spannungsschwingbreite {:.0f} N/mm2, {:.0f} Lastwechsel ({}), {}, Klasse {} ({}).</translation>
+        </message>
+        <message>
+            <source>simulation</source>
+            <translation>Simulation</translation>
+        </message>
+        <message>
+            <source>Table 14 lower end</source>
+            <translation>Tabelle 14 unterer Wert</translation>
+        </message>
+        <message>
+            <source>Table 14 upper end, no simulation results</source>
+            <translation>Tabelle 14 oberer Wert, keine Simulationsergebnisse</translation>
+        </message>
+        <message>
+            <source>curve 1 (butt weld)</source>
+            <translation>Kurve 1 (Stumpfnaht)</translation>
+        </message>
+        <message>
+            <source>curve 2 (fillet weld)</source>
+            <translation>Kurve 2 (Kehlnaht)</translation>
+        </message>
+        <message>
+            <source>Fatigue (B1, EN 13941-1 6.7, 7.2.3), service life {:g} years</source>
+            <translation>Ermüdung (B1, EN 13941-1 6.7, 7.2.3), Nutzungsdauer {:g} Jahre</translation>
+        </message>
+        <message>
+            <source>Equivalent full cycles at 110 K per line:</source>
+            <translation>Äquivalente Vollastwechsel bei 110 K je Leitung:</translation>
+        </message>
+        <message>
+            <source>line {}: {:.0f} ({}; Table 14 row {})</source>
+            <translation>Leitung {}: {:.0f} ({}; Tabelle 14 Zeile {})</translation>
+        </message>
+        <message>
+            <source>Highest utilisations:</source>
+            <translation>Höchste Ausnutzungen:</translation>
+        </message>
+        <message>
+            <source>line {}, pipe row {} ({}): stress range {:.0f} N/mm2 (pressure part {:.0f}), {:.0f} cycles, {}, class {}: {:.2f}</source>
+            <translation>Leitung {}, Rohrzeile {} ({}): Spannungsschwingbreite {:.0f} N/mm2 (Druckanteil {:.0f}), {:.0f} Lastwechsel, {}, Klasse {}: {:.2f}</translation>
+        </message>
+        <message>
+            <source>line {}: project class {} raised to {} by the section override</source>
+            <translation>Leitung {}: Projektklasse {} durch die Abschnittsvorgabe auf {} erhöht</translation>
+        </message>
+        <message>
+            <source>line {}: override class {} below the computed class {}, ignored</source>
+            <translation>Leitung {}: Vorgabeklasse {} unter der berechneten Klasse {}, nicht berücksichtigt</translation>
+        </message>
+        <message>
+            <source>Stress ranges are pseudo-elastic and scaled in proportion to the temperature range (EN 13941-1 eq. 70).</source>
+            <translation>Spannungsschwingbreiten sind pseudo-elastisch und proportional zur Temperaturschwingbreite skaliert (EN 13941-1 Gl. 70).</translation>
+        </message>
+        <message>
+            <source>Not checked: fixing bars of twin pipes (Annex E) and high cycle fatigue (B2).</source>
+            <translation>Nicht nachgewiesen: Verbindungsbleche der Doppelrohre (Anhang E) und hochzyklische Ermüdung (B2).</translation>
+        </message>        <message>
             <source>Project classes (EN 13941-1 Figure 1)</source>
             <translation>Projektklassen (EN 13941-1 Bild 1)</translation>
-        </message>
-        <message>
-            <source>Thermal stresses of bends and tees are checked by fatigue (B1), not yet.</source>
-            <translation>Thermische Spannungen in Bögen und Abzweigen werden über die Ermüdung (B1) nachgewiesen, noch nicht.</translation>
         </message>
         <message>
             <source>ChatGPT in the browser cannot start a server on this computer: use the desktop app or Codex.</source>

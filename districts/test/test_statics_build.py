@@ -183,6 +183,23 @@ class TestStaticsModel:
         build(statics)
         assert statics_db.modelState(plugin.cur, v) == statics_db.STATE_CURRENT
 
+    def test_project_class_override(self, statics):
+        """statics-fatigue: the section override project_class is stored in the model; other values are refused."""
+        import psycopg2
+        plugin, v = statics.plugin, statics.version
+        line = statics.bent_line + 10000
+        plugin.cur.execute("""INSERT INTO "{0}".statics_sections (geom, project_class) SELECT ST_Force2D(geom), 'C'
+            FROM "{0}".lines WHERE id = %s RETURNING id;""".format(v), (line,))  # nosec B608
+        oid = plugin.cur.fetchone()['id']
+        assert statics_db.modelState(plugin.cur, v) == statics_db.STATE_OUT_OF_DATE
+        build(statics)
+        classes = {r['project_class'] for r in rows(plugin, 'SELECT project_class FROM "{}".statics_model_sections WHERE line_id = %s;'.format(v), (line,))}  # nosec B608
+        assert classes == {'C'}
+        with pytest.raises(psycopg2.errors.CheckViolation):
+            plugin.cur.execute('UPDATE "{}".statics_sections SET project_class = %s WHERE id = %s;'.format(v), ('D', oid))  # nosec B608
+        plugin.cur.execute('DELETE FROM "{}".statics_sections WHERE id = %s;'.format(v), (oid,))  # nosec B608
+        build(statics)
+
     def test_child_version(self, statics):
         from districts.utility_functions.hydraulic_balancing import createChildVersion
         plugin, v = statics.plugin, statics.version
@@ -208,5 +225,8 @@ class TestStaticsModel:
         assert len(layers) == 4 and all(layer.isValid() for layer in layers)
         nodes = [layer for layer in layers if layer.customProperty('districts_statics_model') == 'statics_model_nodes'][0]
         assert isinstance(nodes.renderer(), QgsCategorizedSymbolRenderer) and nodes.renderer().classAttribute() == 'bend_class'
+        sections = [layer for layer in layers if layer.customProperty('districts_statics_model') == 'statics_sections'][0]
+        widget = sections.editorWidgetSetup(sections.fields().indexOf('project_class'))
+        assert widget.type() == 'ValueMap' and {'A': 'A'} in widget.config()['map']
         from districts.utility_functions.statics_layers import removeStaticsLayers
         removeStaticsLayers()

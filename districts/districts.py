@@ -110,6 +110,7 @@ from .utility_functions.statics_db import buildModel as buildStaticsModelTables,
 from .utility_functions.statics_layers import loadStaticsLayers
 from .utility_functions import statics_solve_db
 from .utility_functions.statics_task import StaticsTask
+from .utility_functions.periods import loadPeriods
 from .utility_functions.reports import fillScenarioCombo, networkReport
 from .utility_functions.show_on_map import dropResultVisTables
 from .utility_functions.topology import getLayerAttributesName
@@ -1056,7 +1057,7 @@ class Districts:
             else:
                 QgsMessageLog.logMessage(payload[1],"Districts",MessageCritical)
                 self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('The statics calculation failed; the previous results are kept. See the message log.'), level=MessageCritical)
-        self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done)
+        self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done,periods=loadPeriods(self.config))
         QgsApplication.taskManager().addTask(self.statics_task)
 
     def manageEconomicScenarios(self):

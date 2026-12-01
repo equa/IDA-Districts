@@ -303,6 +303,7 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_sections
   design_pressure_bar numeric,
   preheat_temperature_c numeric,
   prestressed_legs boolean,
+  project_class text,
   CONSTRAINT statics_model_sections_pkey PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_pipes
@@ -364,6 +365,7 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_sections
   design_pressure_bar numeric CHECK (design_pressure_bar >= 0),
   preheat_temperature_c numeric,
   prestressed_legs boolean,
+  project_class text CHECK (project_class IN ('A','B','C')),
   note text,
   CONSTRAINT statics_sections_pkey PRIMARY KEY (id)
 );
@@ -395,6 +397,15 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_elements
   stress_range_n7mm2 numeric,
   utilisation numeric,
   governing_check text,
+  fatigue_s_thermal_n7mm2 numeric,
+  fatigue_s_pressure_n7mm2 numeric,
+  fatigue_dt_model_k numeric,
+  fatigue_cycles numeric,
+  fatigue_cycles_source text,
+  fatigue_curve text,
+  gamma_fat numeric,
+  fatigue_damage numeric,
+  fatigue_utilisation numeric,
   CONSTRAINT statics_result_elements_pkey PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_nodes
