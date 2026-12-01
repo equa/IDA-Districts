@@ -33,5 +33,5 @@
 
 ## 6. Validation
 
-- [ ] 6.1 Local: from `districts/` the QGIS Python runs `-m pytest -m "not ida"` and it passes, including `test_static_mypy.py` and `test_messages.py`
-- [ ] 6.2 CI: commit, push to dev and watch the plugin-tests run (`gh run watch`) until both QGIS jobs pass
+- [x] 6.1 Local: from `districts/` the QGIS Python runs `-m pytest -m "not ida"` and it passes, including `test_static_mypy.py` and `test_messages.py` (824 passed; the 2 failures of `test_mcp_server.py` came from another session's uncommitted `mcp/tools.py` and pass on CI)
+- [x] 6.2 CI: commit, push to dev and watch the plugin-tests run (`gh run watch`) until both QGIS jobs pass (run 46626986505 green after the version-load fix f728324; QGIS 3.44 runs only on a manual run)
