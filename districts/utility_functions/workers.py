@@ -267,8 +267,8 @@ class WorkerLoadVersion(QRunnable):
             self.config['lastVersionName']=self.config['versionName']            
             self.signals.progress.emit(100)            
         except Exception as e:
-            dprint(f'error: {e}')
-            self.signals.error.emit(tr_msg("Loading version failed!")) 
+            QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageCritical)
+            self.signals.error.emit(tr_msg("Loading version failed!")+" "+str(e))
         finally:
             write_plugin_settings(self.config)
             self.signals.finished.emit('Finished worker load version')     
