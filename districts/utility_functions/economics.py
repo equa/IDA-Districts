@@ -150,7 +150,7 @@ def npvTerms(scenario, investments, yearly, by_carrier=None, operating=None):
         start = int(item.get('start') or 0)
         if start >= period:
             continue
-        info = {k: item[k] for k in ('kind', 'name', 'length', 'power_kw') if k in item}
+        info = {k: item[k] for k in ('kind', 'name', 'length', 'power_kw', 'component_type', 'count') if k in item}
         buys = [start + int(t) for t in purchaseYears(lifetime, period - start)]
         first = cost * presentValueFactor(scenario, 'investment', buys[:1])
         terms.append(dict(info, group='investment', base=cost, factor=presentValueFactor(scenario, 'investment', buys), years=buys, lifetime=lifetime,

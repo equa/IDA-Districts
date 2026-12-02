@@ -157,7 +157,7 @@ class PlotLoadProfilesDialog(QDialog):
         self.listWidget_ids= QListWidget()
         self.listWidget_ids.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         
-        #synchronization with temporal controler checkbox
+        #synchronization with temporal controller checkbox
         self.sync_temporalControler=QCheckBox(tr('@default','sync_temporal_controler'))
         
         #buttons     

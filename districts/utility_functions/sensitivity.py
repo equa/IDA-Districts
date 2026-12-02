@@ -43,7 +43,8 @@ def parameterRows(scenario, parms):
         if g in groups:
             rows.append({'key': 'escalation:' + g, 'label': tr_msg('Escalation {}').format(tr_msg(g)), 'unit': '%/a',
                          'base': float(groups[g].get('escalation_pct') or 0)})
-    for key, label in (('factor:pipe', 'Pipe costs (factor)'), ('factor:trench', 'Trench costs (factor)'), ('factor:pumps', 'Pump costs (factor)')):
+    for key, label in (('factor:pipe', 'Pipe costs (factor)'), ('factor:trench', 'Trench costs (factor)'), ('factor:pumps', 'Pump costs (factor)'),
+                       ('factor:components', 'Component costs (factor)')):
         rows.append({'key': key, 'label': tr_msg(label), 'unit': '×', 'base': 1.0})
     for key, label, unit in (('price_kh', 'Penalty per degree hour', '€/Kh'), ('price_kwh', 'Penalty per unmet kWh', '€/kWh'),
                              ('dp_spez_max', 'Limit specific pressure loss', 'Pa/m'), ('v_max', 'Limit velocity', 'm/s')):
@@ -131,6 +132,9 @@ def applyOverrides(scenario, overrides):
                 result['components']['pumps'] = dict(pumps, a_eur=pumps['a_eur'] * value, b_eur=pumps['b_eur'] * value)
         elif key == 'factor:pipe':
             result.setdefault('cost_factors', {})['pipe'] = value
+        elif key == 'factor:components':
+            # read where the component items are costed (component-costs D3)
+            result.setdefault('cost_factors', {})['components'] = value
         else:
             raise KeyError(key)
     return result

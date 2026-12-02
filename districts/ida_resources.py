@@ -1462,8 +1462,10 @@ def writeDefaultsToDB(dlg,table,cur,config,plugin_dir,main):
         try:
             value=dlg.input[input].currentText()
         except Exception:
-            if dlg.input[input].text().isnumeric():
-                value=dlg.input[input].text()
+            # the value goes unquoted into SET DEFAULT: only a finite number passes, also negative or decimal
+            text=dlg.input[input].text().strip()
+            if re.fullmatch(r'[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?',text):
+                value=text
         try:
             value=value.split(':')[0]
         except Exception:

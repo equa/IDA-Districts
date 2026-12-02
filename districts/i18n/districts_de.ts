@@ -3021,7 +3021,7 @@
         <message>
             <location filename="../utility_functions/translations.py" line="244" />
             <source>dp_specific</source>
-            <translation type="unfinished">Spezifischer Druckverlust, m Rohr</translation>
+            <translation type="unfinished">Spezifischer Druckverlust, Pa/m</translation>
         </message>
         <message>
             <location filename="../ida_pp_dialog.py" line="1046" />
@@ -5157,7 +5157,7 @@ li.checked::marker { content: "\2612"; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;"&gt;
 &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;description_geopackage&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
             <translation type="unfinished">&lt;div align="justify"&gt;
-&lt;p&gt;&lt;strong&gt;Linien-&lt;/strong&gt; und &lt;strong&gt;Punkt-Features&lt;/strong&gt; können für &lt;strong&gt;Leitungen&lt;/strong&gt;, &lt;strong&gt;Anlagen&lt;/strong&gt; oder &lt;strong&gt;Kunden&lt;/strong&gt; aus &lt;strong&gt;.shp&lt;/strong&gt;- und &lt;strong&gt;.gkp&lt;/strong&gt;-Dateien importiert werden.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Linien-&lt;/strong&gt; und &lt;strong&gt;Punkt-Features&lt;/strong&gt; können für &lt;strong&gt;Leitungen&lt;/strong&gt;, &lt;strong&gt;Anlagen&lt;/strong&gt; oder &lt;strong&gt;Kunden&lt;/strong&gt; aus &lt;strong&gt;.shp&lt;/strong&gt;- und &lt;strong&gt;.gpkg&lt;/strong&gt;-Dateien importiert werden.&lt;/p&gt;
 &lt;/div&gt;</translation>
         </message>
         <message>
@@ -14201,6 +14201,166 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
         <message>
             <source>no example value: included in the substation and plant prices; enter costs only for a separately costed unit</source>
             <translation>kein Beispielwert: in den Preisen der Hausstationen und Zentralen enthalten; Kosten nur für eine separat bewertete Einheit eintragen</translation>
+        </message>
+        <message>
+            <source>Component list</source>
+            <translation>Komponentenliste</translation>
+        </message>
+        <message>
+            <source>&lt;b&gt;Costed components&lt;/b&gt; of the plant and customer templates, the same for every version. Each entry is costed for every feature using its template, with the cost of its type in the scenario (dialog Components). The size comes from a template parameter, a formula of parameters (e.g. pi*rTank^2*hTank, units converted in the formula), the simulated peak of the plant (heat or cold) or a count. Grows in steps: a later stage buys the increase; sized for all stages: bought once for the largest size. Valves and expansion vessels are not proposed: the substation and plant prices include them.</source>
+            <translation>&lt;b&gt;Bewertete Komponenten&lt;/b&gt; der Zentralen- und Abnehmervorlagen, für alle Versionen gleich. Jeder Eintrag wird für jedes Objekt mit seiner Vorlage bewertet, mit den Kosten seines Typs im Szenario (Dialog Komponenten). Die Grösse kommt aus einem Vorlagenparameter, einer Formel aus Parametern (z.B. pi*rTank^2*hTank, Einheiten in der Formel umgerechnet), der simulierten Spitze der Zentrale (Wärme oder Kälte) oder einer Anzahl. Wächst in Stufen: eine spätere Etappe kauft den Zuwachs; für alle Etappen bemessen: einmal für die grösste Grösse gekauft. Ventile und Ausdehnungsgefässe werden nicht vorgeschlagen: die Preise der Hausstationen und Zentralen enthalten sie.</translation>
+        </message>
+        <message>
+            <source>Add a costed component</source>
+            <translation>Bewertete Komponente hinzufügen</translation>
+        </message>
+        <message>
+            <source>parameter name, formula, heat / cold, or a number</source>
+            <translation>Parametername, Formel, heat / cold oder eine Zahl</translation>
+        </message>
+        <message>
+            <source>Type</source>
+            <translation>Typ</translation>
+        </message>
+        <message>
+            <source>Size from</source>
+            <translation>Grösse aus</translation>
+        </message>
+        <message>
+            <source>Parameter, formula or peak</source>
+            <translation>Parameter, Formel oder Spitze</translation>
+        </message>
+        <message>
+            <source>Every entry needs its own name: overrides of single components refer to it.</source>
+            <translation>Jeder Eintrag braucht einen eigenen Namen: die Kosten einzelner Komponenten beziehen sich darauf.</translation>
+        </message>
+        <message>
+            <source>The component no longer exists in the template; it is not costed.</source>
+            <translation>Die Komponente gibt es in der Vorlage nicht mehr; sie wird nicht bewertet.</translation>
+        </message>
+        <message>
+            <source>Component {}: {} features without size (parameter missing or formula not computable); costed at 0.</source>
+            <translation>Komponente {}: {} Objekte ohne Grösse (Parameter fehlt oder Formel nicht berechenbar); mit 0 bewertet.</translation>
+        </message>
+        <message>
+            <source>Component {}: the type {} has no costs in the scenario; costed at 0.</source>
+            <translation>Komponente {}: der Typ {} hat im Szenario keine Kosten; mit 0 bewertet.</translation>
+        </message>
+        <message>
+            <source>Component {}: {} sizes outside the validity range of its cost data; the nearest breakpoint is used.</source>
+            <translation>Komponente {}: {} Grössen ausserhalb des Gültigkeitsbereichs ihrer Kostendaten; der nächste Stützpunkt wird verwendet.</translation>
+        </message>
+        <message>
+            <source>Costs of single components: replace the cost of the type for the named component, for one feature or all; an empty field takes the type's value.</source>
+            <translation>Kosten einzelner Komponenten: ersetzen die Kosten des Typs für die benannte Komponente, für ein Objekt oder alle; ein leeres Feld übernimmt den Wert des Typs.</translation>
+        </message>
+        <message>
+            <source>Component list…</source>
+            <translation>Komponentenliste…</translation>
+        </message>
+        <message>
+            <source>The costed components of the templates with their type, size and stage rule</source>
+            <translation>Die bewerteten Komponenten der Vorlagen mit Typ, Grösse und Etappenregel</translation>
+        </message>
+        <message>
+            <source>&lt;b&gt;Component costs of scenario {}&lt;/b&gt;&lt;br&gt;Investment of one component: its size times the specific investment interpolated between its breakpoints, or a + b · size^n; outside the validity range the cost is kept at the nearest point and the reports name the component. Price year, scope, VAT, source, licence and confidence tell what the values stand for.&lt;br&gt;&lt;b&gt;Costs of a single component&lt;/b&gt;: a component can get its own costs by its name in the component list (e.g. the heat exchanger of one customer template, optionally of one customer), which replace the function of its type for it (table at the bottom). The component list says which components of the templates are costed and how they are sized.</source>
+            <translation>&lt;b&gt;Komponentenkosten des Szenarios {}&lt;/b&gt;&lt;br&gt;Investition einer Komponente: ihre Grösse mal die zwischen ihren Stützpunkten interpolierte spezifische Investition, oder a + b · Grösse^n; ausserhalb des Gültigkeitsbereichs bleibt der Wert des nächsten Punkts, und die Berichte nennen die Komponente. Preisjahr, Umfang, MwSt., Quelle, Lizenz und Belastbarkeit sagen, wofür die Werte stehen.&lt;br&gt;&lt;b&gt;Kosten einer einzelnen Komponente&lt;/b&gt;: eine Komponente kann über ihren Namen in der Komponentenliste eigene Kosten erhalten (z.B. der Wärmeübertrager einer Abnehmervorlage, wahlweise eines einzelnen Abnehmers), die für sie die Funktion ihres Typs ersetzen (Tabelle unten). Die Komponentenliste sagt, welche Komponenten der Vorlagen bewertet werden und wie sie bemessen sind.</translation>
+        </message>
+        <message>
+            <source>parameter</source>
+            <translation>Parameter</translation>
+        </message>
+        <message>
+            <source>formula</source>
+            <translation>Formel</translation>
+        </message>
+        <message>
+            <source>simulated peak</source>
+            <translation>simulierte Spitze</translation>
+        </message>
+        <message>
+            <source>count</source>
+            <translation>Anzahl</translation>
+        </message>
+        <message>
+            <source>Investment of year 0 per entry, summed over its features (before replacements and discounting).</source>
+            <translation>Investition des Jahres 0 je Eintrag, summiert über seine Objekte (vor Ersatz und Abzinsung).</translation>
+        </message>
+        <message>
+            <source>Investment of year 0 per entry, summed over its features (before replacements and discounting). A size from the simulated peak is the largest value of the simulated steps; with representative weeks, of those weeks: {}.</source>
+            <translation>Investition des Jahres 0 je Eintrag, summiert über seine Objekte (vor Ersatz und Abzinsung). Eine Grösse aus der simulierten Spitze ist der grösste Wert der simulierten Schritte; bei repräsentativen Wochen der Wert dieser Wochen: {}.</translation>
+        </message>
+        <message>
+            <source>Components, iteration {}</source>
+            <translation>Komponenten, Iteration {}</translation>
+        </message>
+        <message>
+            <source>type without costs</source>
+            <translation>Typ ohne Kosten</translation>
+        </message>
+        <message>
+            <source>Entry</source>
+            <translation>Eintrag</translation>
+        </message>
+        <message>
+            <source>Features</source>
+            <translation>Objekte</translation>
+        </message>
+        <message>
+            <source>Remarks</source>
+            <translation>Bemerkungen</translation>
+        </message>
+        <message>
+            <source>{} with own costs</source>
+            <translation>{} mit eigenen Kosten</translation>
+        </message>
+        <message>
+            <source>{} without size</source>
+            <translation>{} ohne Grösse</translation>
+        </message>
+        <message>
+            <source>{} outside the validity range</source>
+            <translation>{} ausserhalb des Gültigkeitsbereichs</translation>
+        </message>
+        <message>
+            <source>{} features without size</source>
+            <translation>{} Objekte ohne Grösse</translation>
+        </message>
+        <message>
+            <source>type {} without costs</source>
+            <translation>Typ {} ohne Kosten</translation>
+        </message>
+        <message>
+            <source>{} sizes outside the validity range</source>
+            <translation>{} Grössen ausserhalb des Gültigkeitsbereichs</translation>
+        </message>
+        <message>
+            <source>Component {}</source>
+            <translation>Komponente {}</translation>
+        </message>
+        <message>
+            <source>Investment {} ({}, {} features)</source>
+            <translation>Investition {} ({}, {} Objekte)</translation>
+        </message>
+        <message>
+            <source>grows in steps</source>
+            <translation>wächst in Stufen</translation>
+        </message>
+        <message>
+            <source>sized for all stages</source>
+            <translation>für alle Etappen bemessen</translation>
+        </message>
+        <message>
+            <source>Component (name in the component list)</source>
+            <translation>Komponente (Name in der Komponentenliste)</translation>
+        </message>
+        <message>
+            <source>Feature ID (empty: all)</source>
+            <translation>Objekt-ID (leer: alle)</translation>
+        </message>
+        <message>
+            <source>Component costs (factor)</source>
+            <translation>Komponentenkosten (Faktor)</translation>
         </message>
     </context>
 </TS>

@@ -2502,7 +2502,7 @@
         <message>
             <location filename="../utility_functions/translations.py" line="315" />
             <source>description_pipe_bundle_editor</source>
-            <translation type="unfinished">Info: Durch Doppelklick auf ein Feld kann es dem ausgewählten Feldelement zugewiesen werden. Zulässige Operatoren sind: +, -, *, / und . Zulässige Funktionen sind: str(), int(), float() und round().</translation>
+            <translation type="unfinished">Info: Double-click a field to assign it to the selected field element. Allowed operators: +, -, *, / and **. Allowed functions: str(), int(), float() and round().</translation>
         </message>
         <message>
             <location filename="../utility_functions/translations.py" line="316" />
@@ -2924,7 +2924,7 @@
         <message>
             <location filename="../utility_functions/translations.py" line="267" />
             <source>minimum_cooling_load</source>
-            <translation type="unfinished">Minimum cooling load,</translation>
+            <translation type="unfinished">Minimum cooling load</translation>
         </message>
         <message>
             <location filename="../utility_functions/translations.py" line="268" />
@@ -2984,7 +2984,7 @@
         <message>
             <location filename="../utility_functions/translations.py" line="274" />
             <source>heat_loss</source>
-            <translation type="unfinished">Heat loos to ambient, kWh/(m route a)</translation>
+            <translation type="unfinished">Heat loss to ambient, kWh/(m route a)</translation>
         </message>
         <message>
             <location filename="../utility_functions/translations.py" line="279" />
@@ -3044,7 +3044,7 @@
         <message>
             <location filename="../utility_functions/translations.py" line="244" />
             <source>dp_specific</source>
-            <translation type="unfinished">Specific pressure drop, m pipe</translation>
+            <translation type="unfinished">Specific pressure drop, Pa/m</translation>
         </message>
         <message>
             <location filename="../ida_pp_dialog.py" line="1046" />
@@ -3791,7 +3791,7 @@
         <message>
             <location filename="../utility_functions/translations.py" line="249" />
             <source>sync_temporal_controler</source>
-            <translation type="unfinished">Synchronization with temporal controler</translation>
+            <translation type="unfinished">Synchronization with temporal controller</translation>
         </message>
         <message>
             <location filename="../utility_functions/translations.py" line="250" />
@@ -5224,7 +5224,7 @@ li.checked::marker { content: "\2612"; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;"&gt;
 &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;description_geopackage&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
             <translation type="unfinished">&lt;div align="justify"&gt;
-&lt;p&gt;&lt;strong&gt;Line&lt;/strong&gt; and &lt;strong&gt;point features&lt;/strong&gt; can be imported for &lt;strong&gt;lines&lt;/strong&gt;, &lt;strong&gt;plants&lt;/strong&gt;, or &lt;strong&gt;customers&lt;/strong&gt; from &lt;strong&gt;.shp&lt;/strong&gt; and &lt;strong&gt;.gkp&lt;/strong&gt; files.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Line&lt;/strong&gt; and &lt;strong&gt;point features&lt;/strong&gt; can be imported for &lt;strong&gt;lines&lt;/strong&gt;, &lt;strong&gt;plants&lt;/strong&gt;, or &lt;strong&gt;customers&lt;/strong&gt; from &lt;strong&gt;.shp&lt;/strong&gt; and &lt;strong&gt;.gpkg&lt;/strong&gt; files.&lt;/p&gt;
 &lt;/div&gt;</translation>
         </message>
         <message>
@@ -5735,7 +5735,7 @@ p, li { white-space: pre-wrap; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'MS Shell Dlg 2'; font-size:8.14286pt; font-weight:400; font-style:normal;"&gt;
 &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;&lt;span style=" font-family:'Segoe UI'; font-size:9pt;"&gt;description_geopackage&lt;/span&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
             <translation type="obsolete">&lt;div align="justify"&gt;
-&lt;p&gt;&lt;strong&gt;Line&lt;/strong&gt; and &lt;strong&gt;point features&lt;/strong&gt; can be imported for &lt;strong&gt;lines&lt;/strong&gt;, &lt;strong&gt;plants&lt;/strong&gt;, or &lt;strong&gt;customers&lt;/strong&gt; from &lt;strong&gt;.shp&lt;/strong&gt; and &lt;strong&gt;.gkp&lt;/strong&gt; files.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Line&lt;/strong&gt; and &lt;strong&gt;point features&lt;/strong&gt; can be imported for &lt;strong&gt;lines&lt;/strong&gt;, &lt;strong&gt;plants&lt;/strong&gt;, or &lt;strong&gt;customers&lt;/strong&gt; from &lt;strong&gt;.shp&lt;/strong&gt; and &lt;strong&gt;.gpkg&lt;/strong&gt; files.&lt;/p&gt;
 &lt;/div&gt;</translation>
         </message>
         <message>
@@ -6668,7 +6668,7 @@ li.checked::marker { content: "\2612"; }
         <message>
             <location filename="../ida_mosim_dialog.py" line="1149" />
             <source>ambient_temperatur_settings</source>
-            <translation type="unfinished">Ambient temperatur settings</translation>
+            <translation type="unfinished">Ambient temperature settings</translation>
         </message>
         <message>
             <location filename="../ida_mosim_dialog.py" line="1163" />
@@ -6713,7 +6713,7 @@ li.checked::marker { content: "\2612"; }
         <message>
             <location filename="../ida_mosim_dialog.py" line="1183" />
             <source>ground_temperatur_timeseries</source>
-            <translation type="unfinished">Ground temperatur timeseries</translation>
+            <translation type="unfinished">Ground temperature timeseries</translation>
         </message>
         <message>
             <location filename="../ida_mosim_dialog.py" line="1187" />
@@ -6728,7 +6728,7 @@ li.checked::marker { content: "\2612"; }
         <message>
             <location filename="../ida_mosim_dialog.py" line="1240" />
             <source>duct_temperatur_timeseries</source>
-            <translation type="unfinished">Duct temperatur timeseries</translation>
+            <translation type="unfinished">Duct temperature timeseries</translation>
         </message>
         <message>
             <location filename="../ida_mosim_dialog.py" line="1243" />
@@ -7892,7 +7892,7 @@ li.checked::marker { content: "\2612"; }
         <message>
             <location filename="../ida_rv_dialog.py" line="369" />
             <source>symbol_size_max</source>
-            <translation type="unfinished">Maxiaml symbol size</translation>
+            <translation type="unfinished">Maximum symbol size</translation>
         </message>
         <message>
             <location filename="../ida_rv_dialog.py" line="372" />

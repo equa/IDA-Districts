@@ -26,6 +26,7 @@ import tempfile
 import os 
 import math 
 import traceback
+from datetime import datetime
 from .debug_log import dprint, debug_enabled
 
 
@@ -175,6 +176,16 @@ def economicsRows(evaluation):
         if key[0]=='collector':
             rows.append([tr_msg('Investment ground collector {} ({:,.0f} m trench, {:,.0f} m loop)').format(item['name'],item['length'],item['loop_m']).replace(',',"'"),
                          _money(item['cost'])])
+    # the equipment of plants and substations per entry of the component list (component-costs D8)
+    from .economic_data import COMPONENT_LABELS
+    from .component_costs import componentNotes
+    for c in evaluation.get('components') or []:
+        if c['investment']:
+            rows.append([tr_msg('Investment {} ({}, {} features)').format(tr_msg(COMPONENT_LABELS.get(c['type'],c['type'])),c['name'],c['features']),
+                         _money(c['investment'])])
+    for kind,name,detail in componentNotes(evaluation.get('components') or []):
+        text={'no_size':tr_msg('{} features without size'),'no_costs':tr_msg('type {} without costs'),'outside':tr_msg('{} sizes outside the validity range')}[kind]
+        rows.append([tr_msg('Component {}').format(name),text.format(detail if kind!='no_costs' else tr_msg(COMPONENT_LABELS.get(detail,detail)))])
     rows+=[[tr_msg('Investment pumps ({:.1f} kW peak)').format(evaluation['pump_kw']),_money(evaluation['pump_item']['cost'])],
            [tr_msg('Pump energy per year'),'{:,.0f} kWh, {}'.format(energy['pump_kwh'],_money(costs['pump_energy'])).replace(',',"'")],
            [tr_msg('Heat losses per year'),'{:,.0f} kWh, {}'.format(energy['heat_kwh'],_money(costs['heat_losses'])).replace(',',"'")],
@@ -810,7 +821,8 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     export_path=districtsModelerTempDir()
     dprint(export_path)
     if os.path.exists(export_path):
-        export_path+='network_report.pdf'
+        # one file per run: an open PDF viewer locks the file, and an earlier report stays readable
+        export_path+='network_report_{}_{}_{}.pdf'.format(config['projectName'],config['versionName'],datetime.now().strftime('%Y%m%d_%H%M%S'))
         dprint(export_path)
         export = QgsLayoutExporter(layout)
         export.exportToPdf(export_path, QgsLayoutExporter.PdfExportSettings())

@@ -532,6 +532,9 @@ class TestStagedRun:
             row = json.load(f)
         assert [s['version'] for s in row['stages']] == [staged_run.stage1 + '_co', staged_run.stage2 + '_co']
         assert row['npv'] == pytest.approx(sum(s['npv'] for s in row['stages']))
+        # component-costs: the substations and the plant's boiler (sized by its simulated peak) are costed per stage
+        components = {c['type']: c for c in row['stages'][0]['economics']['components']}
+        assert components['heat_exchanger']['investment'] > 0 and components['boiler']['sizes'] and components['boiler']['investment'] > 0
         # both stages carry the pipes of the best iteration; the stage versions themselves are unchanged
         assert bundles(plugin, staged_run.stage1 + '_co') == bundles(plugin, staged_run.stage2 + '_co')
         assert os.path.exists(iterationPath(plugin.config, 1))
@@ -597,7 +600,7 @@ class TestStagedRun:
         assert group is not None and [child.name() for child in group.children()] == analysis['basis']['versions']
         with open(writeReport(plugin.cur, plugin.config, 'cost'), encoding='utf-8') as f:
             page = f.read()
-        assert 'Sensitivity analysis' in page and 'Tornado chart' in page
+        assert 'Sensitivity analysis' in page and 'Tornado chart' in page and 'Components, iteration' in page
 
     def test_sensitivity_validation(self, staged_run, errors, monkeypatch):
         """sensitivity-validation D2–D6: the step of variant 'interest_pct +' (one line one size smaller, set here so the

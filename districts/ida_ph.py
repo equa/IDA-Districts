@@ -36,7 +36,7 @@ from .utility_functions.utility import (
 )
 from .utility_functions.workers import (
     closeConnectionOnFinish,
-    APISignals, WorkerExportProject, WorkerImportProject, WorkerLoadVersion, startWorkers,
+    APISignals, WorkerCopyProject, WorkerExportProject, WorkerImportProject, WorkerLoadVersion, startWorkers,
 )
 
 import datetime
@@ -709,6 +709,10 @@ def treeItem_rename(level,mdlIdx,main,dlg):
             newVersionName=checkIfVersionIsNew(main.cur,versionName)
             item = main.model.itemFromIndex(mdlIdx)
             oldSchemaName=item.text()
+            # keeping the name only edits the description; another version's name must not take this description
+            if not newVersionName and versionName!=oldSchemaName:
+                iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Version {} does already exist!").format(versionName), level=MessageCritical)
+                return
             if newVersionName:
                 dprint(oldSchemaName)
                 newSchemaName=versionName
@@ -721,11 +725,7 @@ def treeItem_rename(level,mdlIdx,main,dlg):
                 dprint(sql)
                 main.cur.execute(sql)
                 os.rename(main.config['pathProjects']+'{}\\versions\\'.format(main.config['projectName'])+oldSchemaName, main.config['pathProjects']+'{}\\versions\\'.format(main.config['projectName'])+newSchemaName)
-            else:
-                iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Version {} does already exist!").format(versionName), level=MessageCritical)
-            sql = 'UPDATE public.versionhandling SET description = \''+description+'\' WHERE name= \''+versionName+'\';'# nosec B608
-            dprint(sql)
-            main.cur.execute(sql)
+            main.cur.execute('UPDATE public.versionhandling SET description = %s WHERE name = %s;',(description,versionName))
             data=getVersionData(main.cur)
             importData(main.model,data)
             if oldSchemaName==main.config['versionName']:
@@ -1117,7 +1117,7 @@ def finishedImportProject(dlg=None,main=None,projectName=''):
         main.process_running=False
     if dlg is None:
         main.config['versionName']=''
-        
+
     write_plugin_settings(main.config)
     
     if dlg:
@@ -1247,6 +1247,58 @@ def createNewProject(dlg,main):
     main.worker_newProject.signals.finished.connect(lambda: finishedImportProject(dlg=dlg,main=main))                
     QThreadPool.globalInstance().start(main.worker_newProject)    
     
+def saveProjectAs(dlg,main):
+    """Copy the active project (database and project folder) under the name of the dialog; the copy is loaded with the
+    same version when it is done"""
+    if dlg.process_running:
+        return
+    source=main.config['projectName']
+    target=dlg.project_name.text().strip()
+    if not source:
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_project_selected'), level=MessageInfo)
+        return
+    if not main.cur_postgres or main.dlg.projectNames is None:
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+        return
+    if not (checkString(target) and checkDBName(target,main.dlg.projectNames)):
+        return
+    dlg.process_running=True
+    dlg.btn_ok.setEnabled(False)
+    auth_cfg = QgsAuthMethodConfig()
+    QgsApplication.authManager().loadAuthenticationConfig(main.config["auth_id"], auth_cfg, True)
+    main.worker_saveProjectAs = WorkerCopyProject(main.config,source,target,auth_cfg.config("username"),auth_cfg.config("password"))
+    main.worker_saveProjectAs.signals.progress.connect(dlg.update_progress)
+    main.worker_saveProjectAs.signals.error.connect(dlg.show_error_message)
+    main.worker_saveProjectAs.signals.failed.connect(lambda: _failedSaveProjectAs(dlg))
+    main.worker_saveProjectAs.signals.finished.connect(lambda: finishedSaveProjectAs(dlg,main,source,target))
+    QThreadPool.globalInstance().start(main.worker_saveProjectAs)
+
+def _failedSaveProjectAs(dlg):
+    dlg.process_running=False
+    dlg.btn_ok.setEnabled(True)
+    dlg.update_progress(0)
+
+def finishedSaveProjectAs(dlg,main,source,target):
+    versionName=main.config['versionName']
+    main.dlg.projectNames.append(target)
+    # without the signal the selection would load the copy without its version
+    main.dlg.selectProject.blockSignals(True)
+    main.dlg.selectProject.addItem(target)
+    main.dlg.selectProject.setCurrentText(target)
+    main.dlg.selectProject.blockSignals(False)
+    main.config['projectName']=target
+    write_plugin_settings(main.config)
+    removeLayers()
+    main.loadProject()
+    if versionName and get_item_by_text(versionName,main):
+        loadVersion(main=main)
+    else:
+        main.config['versionName']=''
+        write_plugin_settings(main.config)
+    dlg.process_running=False
+    closeDialog(dlg)
+    main.dlg.statusMessage.setText(tr_msg("Project {} saved as {}").format(source,target))
+
 def exportProject(config=None,plugin_dir=None,filename=None,dlg=None,exportPrn=None,exportInvokedFeatures=None,exportDBResults=None,main_dlg=None,autosave=None):
     """Export the DB to a sql file and write the data center and modelling files to the folders + dDB description file --> zip"""
     dprint("Export project")

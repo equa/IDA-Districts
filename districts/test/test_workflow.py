@@ -1282,14 +1282,16 @@ GROUP BY l.id ORDER BY l.id;""".format(v=v))  # nosec B608
             ['report_line_temperature_min', 'report_customer_power_max']
         assert [plot['name'] for plot in report.data] == ['report_customer_power_max', 'report_line_temperature_min']
 
-        pdf = os.path.join(districtsModelerTempDir(), 'network_report.pdf')
-        if os.path.exists(pdf):
-            os.remove(pdf)
         report.btn_ok.click()
         wait(500)
         errors.check()
+        # one file per run, named after project, version and time
+        assert len(opened) == 1
+        pdf = opened[0]
+        assert os.path.dirname(os.path.normpath(pdf)) == os.path.normpath(districtsModelerTempDir())
+        assert os.path.basename(pdf).startswith('network_report_{}_{}_'.format(
+            plugin.config['projectName'], plugin.config['versionName']))
         assert os.path.exists(pdf) and os.path.getsize(pdf) > 0, "no report PDF: " + pdf
-        assert opened == [pdf]
         layouts = [layout.name() for layout in QgsProject.instance().layoutManager().printLayouts()]
         assert 'Network Report' in layouts
         # the plot layers stay in the project: the layout 'Network Report' shows them

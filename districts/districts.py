@@ -57,11 +57,12 @@ from .ida_mosim_dialog import (
 )
 from .ida_ph import (
     addBaseVersion, createNewProject, deleteProject, exportProject, finishedImportProject, getDescription,
-    getVersionData, importData, loadVersion, saveProjectConfigSettings, showProjectConfigData, treeItem_add,
+    getVersionData, importData, loadVersion, saveProjectAs, saveProjectConfigSettings, showProjectConfigData, treeItem_add,
     treeItem_delete, treeItem_load, treeItem_rename, treeItem_saveAs,
 )
 from .ida_ph_dialog import (
     ApproveDialog, ExportProjectDialog, IDA_Districts_NameDialog, NewProjectDlg, ProjectConfigDialog,
+    ProjectSaveAsDialog,
 )
 from .ida_pp_dialog import MapFeaturesDialog, NetworkTopologyDialog, PipeLayingDialog, PipeSizingDlg
 from .ida_resources import (
@@ -774,6 +775,21 @@ class Districts:
                 iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_project_selected'), level=MessageInfo)
         else:
             iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+
+    def showSaveProjectAs(self):
+        """Save the active project under a new name (copy of its database and project folder)"""
+        if not self.cur_postgres or self.dlg.projectNames is None:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['projectName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_project_selected'), level=MessageInfo)
+            return
+        if not checkPostgresqlInstallation(self.config, self.dlg):
+            return
+        self.dlg_saveProjectAs=ProjectSaveAsDialog(self.config['projectName'])
+        self.dlg_saveProjectAs.btn_ok.clicked.connect(lambda: saveProjectAs(self.dlg_saveProjectAs,self))
+        self.dlg_saveProjectAs.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_saveProjectAs))
+        self.dlg_saveProjectAs.show()
 
     def importPointLayer(self):
         dprint('Import plant or customer from point layer')
@@ -1739,6 +1755,7 @@ class Districts:
             #project handling connections
             self.dlg.btn_createProject.clicked.connect(self.showCreateNewProject)
             self.dlg.btn_deleteProject.clicked.connect(self.deleteProjectDialog)
+            self.dlg.btn_saveAsProject.clicked.connect(self.showSaveProjectAs)
             
             try: 
                 self.dlg.btn_sridProject.setText('EPSG: '+str(self.projectConfig['srid']))

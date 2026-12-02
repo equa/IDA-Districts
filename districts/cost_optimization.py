@@ -159,7 +159,7 @@ def npvRecord(evaluation, yearly_penalty, penalty_npv, stage=None):
             'energy': evaluation['energy'], 'yearly_penalty': yearly_penalty, 'energy_basis': energy_basis, 'operating': list(operating),
             'penalties': penalty_npv, 'factors': factors, 'interest_pct': float(sc.get('interest_pct') or 0), 'period_a': period,
             'residual_value': bool(sc.get('residual_value')), 'el_price': float((scenario.get('groups', {}).get('electricity') or {}).get('start_price') or 0),
-            'modes': evaluation.get('modes') or {}}
+            'modes': evaluation.get('modes') or {}, 'components': evaluation.get('components') or []}
 
 
 def runScenario(cur, parms):
@@ -184,6 +184,24 @@ def carrierPriceNotes(cur, config, parms):
         return []
     return [tr_msg('Warning: the scenario has no price for {}, which the plants (or customers) buy: the pipe losses are priced with the price '
                    'curves instead of the bought energy. Enter the price in the economic scenario.').format(', '.join(missing))]
+
+
+def componentStartNotes(cur, config, parms):
+    """the components of the loaded version without size (from parameters; a simulated peak is known after the run), of a
+    type without costs or outside the type's validity range (component-costs D3)"""
+    from .utility_functions.component_costs import componentItems, componentNotes
+    from .utility_functions.economic_data import COMPONENT_LABELS
+    try:
+        _, summary = componentItems(cur, config, runScenario(cur, parms), lambda table: [table], [])
+    except Exception:
+        QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
+        return []
+    peak = {s['name'] for s in summary if s.get('size_source') == 'peak'}
+    texts = {'no_size': tr_msg('Component {}: {} features without size (parameter missing or formula not computable); costed at 0.'),
+             'no_costs': tr_msg('Component {}: the type {} has no costs in the scenario; costed at 0.'),
+             'outside': tr_msg('Component {}: {} sizes outside the validity range of its cost data; the nearest breakpoint is used.')}
+    return [texts[kind].format(name, tr_msg(COMPONENT_LABELS.get(detail, detail)) if kind == 'no_costs' else detail)
+            for kind, name, detail in componentNotes(summary) if not (kind == 'no_size' and name in peak)]
 
 
 def evaluateResults(cur, config, parms, settings, prices, required, stages=None):
@@ -785,7 +803,7 @@ class CostOptimizationDialog(QDialog):
             QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
             return [], [tr_msg('The input data could not be checked: ') + traceback.format_exc().splitlines()[-1]]
         errors, notes = inputDataMessages(result)
-        return errors, notes + self.carrierPriceNotes(p)
+        return errors, notes + self.carrierPriceNotes(p) + componentStartNotes(self.main.cur, self.main.config, p)
 
     def carrierPriceNotes(self, p):
         return carrierPriceNotes(self.main.cur, self.main.config, p)

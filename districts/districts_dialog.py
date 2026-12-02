@@ -148,6 +148,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_createProject.setIcon(QIcon(":/images/themes/default/symbologyAdd.svg"))
         self.btn_addVersion.setIcon(QIcon(":/images/themes/default/symbologyAdd.svg"))
         self.btn_deleteProject.setIcon(QIcon(":/images/themes/default/symbologyRemove.svg"))
+        # the icon of "save as" in the table dialogs (materials, pipes, ...)
+        self.btn_saveAsProject.setIcon(QIcon(":/images/themes/default/mActionEditCopy.svg"))
         self.btn_deleteVersion.setIcon(QIcon(":/images/themes/default/symbologyRemove.svg"))
         self.btn_sridProject.setIcon(QIcon(":/images/themes/default/mActionCustomProjection.svg"))
         self.btn_importProject.setIcon(QIcon(":/images/themes/default/mActionSharingImport.svg"))

@@ -54,6 +54,36 @@ class IDA_Districts_NameDialog(QDialog):
         
         self.setLayout(layout_win)
         
+class ProjectSaveAsDialog(QDialog):
+    def __init__(self,projectName):
+        """Name of the copy of the active project"""
+        super().__init__()
+        self.setWindowTitle(tr_msg("Save project as"))
+        self.process_running=False
+        layout_win = QVBoxLayout()
+        layout_win.addWidget(QLabel(tr_msg("Copy of the project '{}' (database and project folder), loaded afterwards:").format(projectName)))
+        layout_name = QHBoxLayout()
+        layout_name.addWidget(QLabel(tr('@default',"project_name")))
+        self.project_name = QLineEdit(projectName+'_copy')
+        layout_name.addWidget(self.project_name)
+        layout_win.addLayout(layout_name)
+        self.progressBar = QProgressBar()
+        self.progressBar.setValue(0)
+        layout_win.addWidget(self.progressBar)
+        layout_buttons = QHBoxLayout()
+        self.btn_ok=QPushButton(tr('@default',"ok"))
+        layout_buttons.addWidget(self.btn_ok)
+        self.btn_cancel=QPushButton(tr('@default',"cancel"))
+        layout_buttons.addWidget(self.btn_cancel)
+        layout_win.addLayout(layout_buttons)
+        self.setLayout(layout_win)
+
+    def update_progress(self, value):
+        self.progressBar.setValue(int(value))
+
+    def show_error_message(self, message):
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
+
 class ExportProjectDialog(QDialog):
     def __init__(self):
         """Constructor ExportProjectDialog"""

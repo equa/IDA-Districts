@@ -38,6 +38,9 @@ COMPONENT_COLUMNS = [('component', 'Component', 'label'), ('size_variable', 'Siz
                      ('confidence', 'Confidence', CONFIDENCES), ('source', 'Source', 'text'), ('license', 'Licence', 'text'),
                      ('description', 'Description', 'text_tr')]
 POINT_COLUMNS = [('size', 'Size', 'number'), ('eur_per_unit', 'Specific investment [€ per unit]', 'number')]
+OVERRIDE_COLUMNS = [('component_name', 'Component (name in the component list)', 'text'), ('feature_id', 'Feature ID (empty: all)', 'int'),
+                    ('investment_eur', 'Investment [€]', 'number'), ('maintenance_pct', 'Maintenance [%/a]', 'number'),
+                    ('lifetime_a', 'Lifetime [a]', 'number'), ('description', 'Description', 'text')]
 # '' = automatic: the whole system when a customer template has an electricity entry in the energy-use list
 SYSTEM_BOUNDARIES = (('', 'automatic'), ('operator', 'network operator'), ('system', 'whole system'))
 
@@ -220,8 +223,8 @@ class ComponentsDialog(QDialog):
                             'nearest point and the reports name the component. Price year, scope, VAT, source, licence and confidence tell '
                             'what the values stand for.<br><b>Costs of a single component</b>: a component '
                             'can get its own costs by its name in the component list (e.g. the heat exchanger of one customer template, '
-                            'optionally of one customer), which replace the function of its type for it. This table of the scenario comes '
-                            'with change component-costs.').format(scenario_name))
+                            'optionally of one customer), which replace the function of its type for it (table at the bottom). The '
+                            'component list says which components of the templates are costed and how they are sized.').format(scenario_name))
         info.setMaximumHeight(130)
         layout.addWidget(info)
         self.scenario_id = scenario_id
@@ -234,20 +237,31 @@ class ComponentsDialog(QDialog):
         layout.addWidget(self.label_points)
         self.points = ScenarioTable(main.cur, 'component_cost_points', POINT_COLUMNS)
         layout.addWidget(self.points, 1)
+        label = QLabel(tr_msg('Costs of single components: replace the cost of the type for the named component, for one feature or all; an '
+                              "empty field takes the type's value."))
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        self.overrides = ScenarioTable(main.cur, 'component_cost_overrides', OVERRIDE_COLUMNS)
+        self.overrides.load(scenario_id)
+        layout.addWidget(self.overrides, 1)
         self.points_component = None
         self.components.table.itemSelectionChanged.connect(self.onTypeSelected)
         if self.components.table.rowCount():
             self.components.table.selectRow(0)
         buttons = QHBoxLayout()
+        self.btn_list = QPushButton(tr_msg('Component list…'))
+        self.btn_list.setToolTip(tr_msg('The costed components of the templates with their type, size and stage rule'))
         self.btn_save = QPushButton(tr_msg('Save'))
         self.btn_close = QPushButton(tr_msg('Close'))
+        buttons.addWidget(self.btn_list)
         buttons.addStretch()
         buttons.addWidget(self.btn_save)
         buttons.addWidget(self.btn_close)
         layout.addLayout(buttons)
+        self.btn_list.clicked.connect(self.componentList)
         self.btn_save.clicked.connect(self.save)
         self.btn_close.clicked.connect(self.close)
-        self.resize(1100, 640)
+        self.resize(1100, 780)
 
     def selectedComponent(self):
         rows = {index.row() for index in self.components.table.selectedIndexes()}
@@ -273,17 +287,23 @@ class ComponentsDialog(QDialog):
                                          'its cost form is "breakpoints". Outside the first and the last point the nearest value holds.').format(
             tr_msg(COMPONENT_LABELS.get(component, component or ''))))
 
+    def componentList(self):
+        from .component_list_dialog import ComponentListDialog
+        self.dlg_list = ComponentListDialog(self.main.config, self.main.cur, self)
+        self.dlg_list.exec()
+
     def save(self):
         try:
             self.components.save()
             self.points.save()
+            self.overrides.save()
         except ValueError as error:
             QMessageBox.warning(self, self.windowTitle(), str(error))
             return False
         return True
 
     def closeEvent(self, event):
-        if self.components.dirty or self.points.dirty:
+        if self.components.dirty or self.points.dirty or self.overrides.dirty:
             answer = QMessageBox.question(self, self.windowTitle(), tr_msg('Save the changes?'),
                                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel)
             if answer == QMessageBox.StandardButton.Cancel or (answer == QMessageBox.StandardButton.Yes and not self.save()):

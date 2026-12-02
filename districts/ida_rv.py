@@ -2,6 +2,7 @@ from qgis.utils import iface
 from qgis.PyQt.QtCore import Qt,QThreadPool
 from qgis.PyQt.QtWidgets import QListWidgetItem,QFileDialog
 
+import math
 import os
 import numpy as np
 from qgis.PyQt.QtWidgets import QTableWidgetItem
@@ -97,6 +98,22 @@ def checkImportData(dlg,source,cur,config,feature_type):
         
     return True
 
+def limitValue(text):
+    """a min/max limit of the dialog, or None without one; decimals and negative values count"""
+    text=text.strip().replace(',','.')
+    try:
+        value=float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+def clampValue(value,min_value,max_value):
+    if min_value is not None:
+        value=max(value,min_value)
+    if max_value is not None:
+        value=min(value,max_value)
+    return value
+
 def interpolationHours(start_h,end_h,dt_s):
     """time axis [h] of the interpolated measurement data: steps of dt_s seconds (the unit of the dialog, as in
     load results) on full multiples of the step, covering start_h..end_h"""
@@ -112,8 +129,8 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
     var_dict=[{'var':dlg.tableVars.item(i,0).text(),
                 'colmn':i+2,
                 'alias':(dlg.tableVars.item(i,1).text() if dlg.tableVars.item(i,1).text() else dlg.tableVars.item(i,0).text()),
-                'min': float(dlg.tableVars.item(i,2).text()) if dlg.tableVars.item(i,2).text().isnumeric() else False,
-                'max': float(dlg.tableVars.item(i,3).text()) if dlg.tableVars.item(i,3).text().isnumeric() else False} 
+                'min': limitValue(dlg.tableVars.item(i,2).text()),
+                'max': limitValue(dlg.tableVars.item(i,3).text())} 
                 for i in range(dlg.tableVars.rowCount()) if dlg.tableVars.item(i,0).checkState() == checkState()]
     dprint(var_dict)
     
@@ -162,7 +179,7 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
                 data=line.strip().split()
                 for colmn,max_value,min_value in [[i['colmn'],i['max'],i['min']] for i in var_dict]:
                     time=base_time+timedelta(hours=float(data[0]))
-                    vars_data[colmn].append([time,min(max(float(data[colmn]),min_value),max_value) if max_value and min_value else ((min(float(data[colmn]),max_value) if max_value else max(float(data[colmn]),min_value)) if max_value or min_value else float(data[colmn]))])
+                    vars_data[colmn].append([time,clampValue(float(data[colmn]),min_value,max_value)])
                     
 
         vars_data_np={i:np.array(vars_data[i]) for i in vars_data} 

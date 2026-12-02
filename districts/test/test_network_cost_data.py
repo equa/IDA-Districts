@@ -360,6 +360,50 @@ INSERT INTO "{v}".energy_plant_s_energy (fid, component, carrier, time, "$energy
         # the other tests of the class use the scenario 'base'
         cur.execute("UPDATE public.economic_scenarios SET name = 'base' WHERE id = %s;", (copy,))
 
+    def test_component_items_and_overrides(self, cost):
+        """component-costs D1-D3: the component list detected from the project's templates; two customers with the default
+        substation (QRat 10 kW: 500 €/kW of the KWW breakpoints) are 2 x 5000 €; an override of one customer replaces its
+        cost; the ideal boiler has no size without simulated results; the component list dialog shows the entries"""
+        from districts.component_list_dialog import ComponentListDialog
+        from districts.utility_functions.component_costs import componentItems
+        from districts.utility_functions.component_list import loadComponentList
+        plugin = cost.plugin
+        cur, v = plugin.cur, plugin.config['versionName']
+        srid = loadProjectConfig(plugin.config)['srid']
+        cur.execute('DELETE FROM "{v}".customers; DELETE FROM "{v}".energy_plants;'.format(v=v))  # nosec B608
+        cur.execute("""INSERT INTO "{v}".customers (geom, template) VALUES (ST_SetSRID(ST_MakePoint(0, 0, 0), {s}), 1), (ST_SetSRID(ST_MakePoint(10, 0, 0), {s}), 1)
+            RETURNING id;""".format(v=v, s=srid))  # nosec B608
+        cids = [row['id'] for row in cur.fetchall()]
+        cur.execute('INSERT INTO "{v}".energy_plants (geom, template) VALUES (ST_SetSRID(ST_MakePoint(5, 5, 0), {s}), 1);'.format(v=v, s=srid))  # nosec B608
+        scenario = loadScenario(cur, base_id(plugin))
+        items, summary = componentItems(cur, plugin.config, scenario, lambda table: [table], [])
+        names = {e['name'] for e in loadComponentList(plugin.config)['entries']}
+        assert 'customer_1_simplified_consumer_hx_substation' in names and 'energy_plant_1_ideal_heat_source_BOIL1CIRC' in names
+        hx = next(s for s in summary if s['name'] == 'customer_1_simplified_consumer_hx_substation')
+        assert hx['features'] == 2 and hx['sizes'] == [10.0, 10.0] and hx['investment'] == pytest.approx(10000.0)
+        assert items[('component', hx['name'])]['feature_costs'] == {str(cids[0]): pytest.approx(5000.0), str(cids[1]): pytest.approx(5000.0)}
+        boiler = next(s for s in summary if s['type'] == 'boiler')
+        assert boiler['no_size'] == 1 and ('component', boiler['name']) not in items
+        cur.execute('INSERT INTO public.component_cost_overrides (scenario_id, component_name, feature_id, investment_eur) VALUES (%s, %s, %s, 10);',
+                    (base_id(plugin), hx['name'], cids[0]))
+        _, summary = componentItems(cur, plugin.config, loadScenario(cur, base_id(plugin)), lambda table: [table], [])
+        hx = next(s for s in summary if s['name'] == hx['name'])
+        assert hx['investment'] == pytest.approx(5010.0) and hx['overridden'] == 1
+        cur.execute('DELETE FROM public.component_cost_overrides;')
+        # the parameter mapping sizes each customer's substation (QRat = id * 1000 W, i.e. id kW)
+        cur.execute("""INSERT INTO public.model_parms (type, parm_name, model_name, mapping_expression, macro_name, mapping_direction)
+            VALUES (1, 'QRat', 'hx_substation', '"id" * 1000', ':FEATURE', '-->') RETURNING id;""")
+        mapping = cur.fetchone()['id']
+        _, summary = componentItems(cur, plugin.config, loadScenario(cur, base_id(plugin)), lambda table: [table], [])
+        cur.execute('DELETE FROM public.model_parms WHERE id = %s;', (mapping,))
+        assert next(s for s in summary if s['name'] == hx['name'])['sizes'] == [float(cid) for cid in cids]
+        dlg = ComponentListDialog(plugin.config, cur)
+        try:
+            assert dlg.table.rowCount() == len(loadComponentList(plugin.config)['entries'])
+        finally:
+            dlg.close()
+        cur.execute('DELETE FROM "{v}".customers; DELETE FROM "{v}".energy_plants;'.format(v=v))  # nosec B608
+
     def test_scenario_dialog(self, cost, monkeypatch):
         """economic-scenario-ui D1, D3, D6: the dialog shows the active scenario; saving a tab changes only the shown
         scenario's rows; the residual value checkbox; a switch with unsaved changes asks (cancel stays, yes saves);

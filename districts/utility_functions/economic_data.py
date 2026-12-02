@@ -154,6 +154,18 @@ CREATE TABLE IF NOT EXISTS public.component_costs
   CONSTRAINT component_costs_pkey PRIMARY KEY (id),
   CONSTRAINT component_costs_scenario_component UNIQUE (scenario_id, component)
 );
+CREATE TABLE IF NOT EXISTS public.component_cost_overrides
+(
+  id serial,
+  scenario_id integer,
+  component_name text, --the name of an entry of the project's component list (components.json)
+  feature_id integer, --one customer or plant; empty: every feature of the entry
+  investment_eur numeric, --replaces the cost of the component type; empty: the type's cost
+  maintenance_pct numeric,
+  lifetime_a numeric,
+  description text,
+  CONSTRAINT component_cost_overrides_pkey PRIMARY KEY (id)
+);
 CREATE TABLE IF NOT EXISTS public.component_cost_points
 (
   id serial,
@@ -283,7 +295,7 @@ def ensureEconomicTables(cur):
     addMissingColumns(cur, 'component_costs', COMPONENT_META_COLUMNS)
     movePumpColumns(cur)
     # rows of a deleted scenario would attach to a new scenario that gets its id again (serial after a table rebuild)
-    for table in ('component_costs', 'component_cost_points'):
+    for table in ('component_costs', 'component_cost_points', 'component_cost_overrides'):
         cur.execute('DELETE FROM public.{} WHERE scenario_id IS NULL OR scenario_id NOT IN (SELECT id FROM public.economic_scenarios);'.format(table))  # nosec B608
     cur.execute('UPDATE public.component_costs SET description = %s WHERE description = ANY(%s);', (MOVED_PUMPS, list(OLD_MOVED_PUMPS)))
     # rows written while this change was developed: the heat pump split into brine and air, the valve sized by its Kvs
@@ -342,7 +354,8 @@ def createScenario(cur, name):
 
 CHILD_TABLES = {'price_groups': 'cost_group,start_price,escalation_pct,description', 'price_levels': 'cost_group,year,factor',
                 'price_curves': 'mode,t_supply,price_eur7kwh', 'trench_costs': 'surface,a_eur7m,b_eur7m_dn,description',
-                'component_costs': ','.join(COMPONENT_COLUMNS), 'component_cost_points': 'component,size,eur_per_unit'}
+                'component_costs': ','.join(COMPONENT_COLUMNS), 'component_cost_points': 'component,size,eur_per_unit',
+                'component_cost_overrides': 'component_name,feature_id,investment_eur,maintenance_pct,lifetime_a,description'}
 
 
 def copyScenario(cur, scenario_id, name):
@@ -483,7 +496,7 @@ def trenchSurfaces(cur, extra=()):
 
 def loadScenario(cur, scenario_id):
     """{'scenario': row, 'groups': {group: row}, 'levels': {group: {year: factor}}, 'curves': {mode: [(t, price)]},
-    'trench': {surface: (a, b)}, 'components': {component: row}} of one scenario."""
+    'trench': {surface: (a, b)}, 'components': {component: row}, 'overrides': [row]} of one scenario."""
     cur.execute('SELECT * FROM public.economic_scenarios WHERE id = %s;', (scenario_id,))
     scenario = cur.fetchone()
     if not scenario:
@@ -515,4 +528,12 @@ def loadScenario(cur, scenario_id):
             for row in cur.fetchall():
                 if row['component'] in components and row['size'] is not None and row['eur_per_unit'] is not None:
                     components[row['component']]['points'].append((float(row['size']), float(row['eur_per_unit'])))
-    return {'scenario': scenario, 'groups': groups, 'levels': levels, 'curves': curves, 'trench': trench, 'components': components}
+    overrides = []
+    cur.execute("SELECT to_regclass('public.component_cost_overrides') IS NOT NULL AS ok;")
+    if cur.fetchone()['ok']:
+        cur.execute('SELECT component_name, feature_id, investment_eur, maintenance_pct, lifetime_a FROM public.component_cost_overrides '
+                    'WHERE scenario_id = %s ORDER BY id;', (scenario_id,))
+        overrides = [{k: (float(v) if k in ('investment_eur', 'maintenance_pct', 'lifetime_a') and v is not None else v) for k, v in row.items()}
+                     for row in cur.fetchall()]
+    return {'scenario': scenario, 'groups': groups, 'levels': levels, 'curves': curves, 'trench': trench, 'components': components,
+            'overrides': overrides}

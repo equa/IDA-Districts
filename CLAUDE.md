@@ -33,8 +33,15 @@ say what each git command does before you run it.
   source, licence; breakpoints in `component_cost_points`, interpolated
   log-log without extrapolation: `specificCost`, `componentCost`,
   `outsideRange`; examples from CC BY data, see README "Data sources"), new
-  scenarios from `createScenario`. Only the pumps enter the NPV until change
-  component-costs.
+  scenarios from `createScenario`. Change component-costs: the costed components
+  per project in `components.json` (`utility_functions/component_list.py`:
+  detection from the templates, parameters incl. a heat pump's model resource
+  and IDA's `dbdata.lsp`, formula parser without eval, sizes per feature with
+  the parameter mapping `public.model_parms` over the template values; dialog
+  `component_list_dialog.py`), the items per entry with their cost per feature
+  (`component_costs.py`, overrides in `public.component_cost_overrides`), in
+  `evaluateVersion`, `stagesNpv` (stage rules), the start check and both
+  reports. The pumps stay one item over their total peak power.
 - Energy use (change plant-energy-costs): the components of the plant and
   customer templates that buy energy, per project in `energyUse.json`
   (`utility_functions/energy_use.py`, dialog `energy_use_dialog.py`), written

@@ -540,6 +540,98 @@ ALTER TABLE "base1".customers ADD COLUMN gfa_m2 NUMERIC;"""
         self.signals.progress.emit(100)
         self.signals.finished.emit(db_info['projectName'])
         
+class WorkerCopyProject(QRunnable):
+    """'Save project as': copy of a project's database and project folder under a new name.
+    pg_dump/psql instead of CREATE DATABASE ... TEMPLATE: a template must have no other connections, the source
+    project stays open (layers, plugin connection) while it is copied."""
+    def __init__(self,config,source,target,username,password):
+        super().__init__()
+        self.signals=APISignals()
+        self.config=dict(config)
+        self.source=source
+        self.target=target
+        self.username=username
+        self.password=password
+
+    @pyqtSlot()
+    def run(self):
+        try:
+            result=self._run()
+        except Exception as e:
+            QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageCritical)
+            self.signals.error.emit(tr_msg("Saving the project as {} failed: ").format(self.target)+str(e))
+            result=False
+        if result:
+            self.signals.finished.emit(self.target)
+        else:
+            self.signals.failed.emit('failed')
+
+    def _run(self):
+        self.signals.progress.emit(1)
+        src_dir=os.path.join(self.config['pathProjects'],self.source)
+        target_dir=os.path.join(self.config['pathProjects'],self.target)
+        if os.path.exists(target_dir):
+            self.signals.error.emit(tr_msg("The project folder {} already exists!").format(target_dir))
+            return False
+        env=os.environ.copy()
+        env["PGPASSWORD"]=self.password
+        sql_file=os.path.join(districtsModelerTempDir(),self.target+'_copy.sql')
+        cmd=[
+            os.path.join(self.config['pathPostgresql'],"bin\\pg_dump"),
+            "--dbname=postgresql://{}@{}:{}/{}".format(self.username,self.config['host'],self.config['port'],self.source),
+            "--encoding=UTF8",
+            "--no-owner",
+            "--no-privileges",
+            "--exclude-table=temp.result_vis_*",  # 'show data on map' results, dropped when a project is loaded
+            "--file="+sql_file,
+        ]
+        result=subprocess.run(cmd,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE) # nosec B603
+        if result.returncode!=0:
+            QgsMessageLog.logMessage("pg_dump {} (exit code {}):\n{}".format(self.source,result.returncode,
+                result.stderr.decode('utf-8',errors='replace').strip()),"Districts",MessageCritical)
+            self.signals.error.emit(tr_msg("The database of the project {} could not be read (see message log 'Districts')").format(self.source))
+            return False
+        self.signals.progress.emit(30)
+        try:
+            # the import creates the schemas and extensions before the dump runs (as the import of a project)
+            with open(sql_file,'r',encoding='utf-8',newline='') as f:
+                filedata=f.read()
+            filedata=_CREATE_SCHEMA.sub('CREATE SCHEMA IF NOT EXISTS ',filedata)
+            with open(sql_file,'w',encoding='utf-8',newline='') as f:
+                f.write(filedata)
+
+            conn_postgres=dbConnectProvidePwdUser(dict(self.config,projectName='postgres'),self.signals.error,self.password,self.username)
+            if not conn_postgres:
+                return False
+            try:
+                conn_postgres.cursor().execute("CREATE DATABASE {};".format(self.target)) # nosec B608
+            finally:
+                conn_postgres.close()
+            conn=dbConnectProvidePwdUser(dict(self.config,projectName=self.target),self.signals.error,self.password,self.username)
+            if not conn:
+                return False
+            try:
+                conn.cursor().execute("""CREATE SCHEMA IF NOT EXISTS temp;
+CREATE SCHEMA IF NOT EXISTS topology;
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pgrouting WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS postgis_raster WITH SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS postgis_topology WITH SCHEMA topology;""")
+            finally:
+                conn.close()
+            self.signals.progress.emit(40)
+            error=runPsqlFile(self.config,self.username,sanitize_pg_identifier(self.target),sql_file,env)
+            if error:
+                self.signals.error.emit(error)
+        finally:
+            if os.path.exists(sql_file):
+                os.remove(sql_file)
+        self.signals.progress.emit(70)
+        copy_tree_filter_extensions_and_folders(src_dir,target_dir,signals=self.signals)
+        self.signals.progress.emit(100)
+        return True
+
 class WorkerExportProject(QRunnable):
     """Worker thread
     Inherits from QRunnable to handle worker thread setup, signals and wrap-up."""

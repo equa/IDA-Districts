@@ -271,6 +271,10 @@ def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None):
     trench = trenchLengths(cur, schema, sc.get('default_surface') or 'paved')
     items, no_costs, example = investments(scenario, lines, trench, collectors)
     no_trench = surfacesWithoutTrenchCosts(scenario, trench)
+    # the equipment of plants and substations (component-costs D3, D4)
+    from .component_costs import componentItems
+    component_items, component_summary = componentItems(cur, config, scenario, sources, times)
+    items.update(component_items)
     _, conn_types = plantModes(cur, schema)
 
     # pump power per time step and the peak per pump
@@ -408,7 +412,7 @@ def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None):
     evaluation = {'scenario': scenario, 'items': items, 'pump_item': pump_item, 'pump_kw': pump_kw, 'no_costs': no_costs, 'no_trench': no_trench,
                   'example': example or bool(sc.get('example')), 'costs': costs, 'energy': energy, 'npv': result,
                   'loss_check': checkLines(calculated, simulated), 'n_lines': len(lines), 'collectors': collectors, 'dt': dt, 'modes': mode_summary,
-                  'npv_yearly': npv_yearly, 'by_carrier': by_carrier, 'energy_basis': basis}
+                  'npv_yearly': npv_yearly, 'by_carrier': by_carrier, 'energy_basis': basis, 'components': component_summary}
     if run:
         periods = run[2]
         evaluation['periods'] = {'weeks': [w['calc_from'][:10] for w in periods['weeks']], 'coverage': periods.get('coverage'),

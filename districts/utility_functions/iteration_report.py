@@ -683,6 +683,7 @@ def costReport(cur, config):
                    '<p class="note">{}</p>'.format(esc(tr_msg('Pipes and trench of all lines in prices of year 0, not discounted; the pumps, the replacements '
                                                               'and the residual value follow as present values in the next table.'))), 3)
     investmentSections(report, rows)
+    componentSection(report, rows)
     names = sorted(set(invest[reference['iteration']][0]) | set(invest[best['iteration']][0]))
     pipe_rows = []
     for name in names:
@@ -1190,11 +1191,49 @@ def partValue(split, group, status):
     return round(split.get(group, 0.0))
 
 
+def componentSection(report, rows):
+    """the costed components of the iteration with the least NPV (or the one view given), per stage: entry, type, features,
+    size and its source, investment, maintenance; overrides, components without size and sizes outside the validity
+    range named (component-costs D8); old runs saved no components and show nothing"""
+    from .economic_data import COMPONENT_LABELS
+    best = min(rows, key=lambda r: r['npv'])
+    views = [v for v in economicsViews([best]) if v['economics'].get('components')]
+    if not views:
+        return
+    source_labels = {'parameter': tr_msg('parameter'), 'formula': tr_msg('formula'), 'peak': tr_msg('simulated peak'), 'count': tr_msg('count')}
+    table_rows, notes = [], []
+    for view in views:
+        for c in view['economics']['components']:
+            sizes = c.get('sizes') or []
+            size = '' if not sizes else ('{:g}'.format(sizes[0]) if len(set(sizes)) == 1 else '{:g}–{:g}'.format(min(sizes), max(sizes)))
+            remarks = []
+            if c.get('overridden'):
+                remarks.append(tr_msg('{} with own costs').format(c['overridden']))
+            if c.get('no_size'):
+                remarks.append(tr_msg('{} without size').format(c['no_size']))
+            if c.get('outside'):
+                remarks.append(tr_msg('{} outside the validity range').format(c['outside']))
+            if not c.get('has_costs') and not c.get('overridden'):
+                remarks.append(tr_msg('type without costs'))
+            table_rows.append([view['label'] if len(views) > 1 else '', c['name'], tr_msg(COMPONENT_LABELS.get(c['type'], c['type'])), c['features'],
+                               '{} {}'.format(size, c.get('unit') or '').strip(), '{} ({})'.format(source_labels.get(c.get('size_source'), c.get('size_source') or ''),
+                                                                                       c.get('size_expr') or ''),
+                               round(c.get('investment') or 0), round(c.get('maintenance_pct') or 0, 2), '; '.join(remarks)])
+            if c.get('size_source') == 'peak':
+                notes.append(c['name'])
+    note = tr_msg('Investment of year 0 per entry, summed over its features (before replacements and discounting). A size from the simulated peak '
+                  'is the largest value of the simulated steps; with representative weeks, of those weeks: {}.').format(', '.join(sorted(set(notes)))) if notes else \
+        tr_msg('Investment of year 0 per entry, summed over its features (before replacements and discounting).')
+    report.section(tr_msg('Components, iteration {}').format(best['iteration']), table(
+        [tr_msg('Stage'), tr_msg('Entry'), tr_msg('Type'), tr_msg('Features'), tr_msg('Size'), tr_msg('Size from'), tr_msg('Investment [€]'),
+         tr_msg('Maintenance [%/a]'), tr_msg('Remarks')], table_rows) + '<p class="note">{}</p>'.format(esc(note)), 3)
+
+
 def investmentSections(report, rows, words=None):
     """present values of the first purchase, the replacements and the residual value per item kind and iteration
     (stages summed); from the saved terms of runs that carry them"""
     column, caption = words or iterationWords()
-    kinds = (('pipe', 'Pipes'), ('trench', 'Trench'), ('pumps', 'Pumps'))
+    kinds = (('pipe', 'Pipes'), ('trench', 'Trench'), ('pumps', 'Pumps'), ('component', 'Components'))
     table_rows: list = []
     for r in rows:
         views = [v for v in economicsViews([r])]
@@ -1228,7 +1267,7 @@ def purchaseSection(report, rows, words=None):
     views = economicsViews([best])
     if not any(t.get('purchases') for v in views for t in v['economics']['terms']):
         return
-    kinds = {'pipe': tr_msg('Pipes'), 'trench': tr_msg('Trench'), 'pumps': tr_msg('Pumps')}
+    kinds = {'pipe': tr_msg('Pipes'), 'trench': tr_msg('Trench'), 'pumps': tr_msg('Pumps'), 'component': tr_msg('Components')}
     per: dict = {}
     for v in views:
         for t in v['economics']['terms']:
@@ -1449,6 +1488,7 @@ def versionNpvReport(cur, config):
                                                               'and the residual value follow as present values in the next table.'))), 3)
     npvCalculation(report, [view], words)
     investmentSections(report, [view], words)
+    componentSection(report, [view])
     deficits = {schema: row['deficits']} if 'deficits' in row else row.get('stage_deficits') or {}
     deficit_rows = [[version, cid, kh, kwh] for version, values in deficits.items() for cid, (kh, kwh) in sorted(values.items(), key=lambda x: int(x[0]))]
     report.section(tr_msg('Comfort violations'), table(

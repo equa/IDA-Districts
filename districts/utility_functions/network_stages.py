@@ -176,8 +176,22 @@ def stagesNpv(scenario, stages, evaluations, yearly_penalties):
     period = int(sc.get('period_a') or 0)
     interest = float(sc.get('interest_pct') or 0)
     staged, previous_items, peak_kw = [], None, 0.0
+    # a component sized for all stages is bought once, at its feature's first appearance, for its largest cost over the
+    # stages (component-costs D6): the largest cost per feature, so a feature new in a later stage stays in that stage;
+    # one growing in steps buys its increase per stage through newItems
+    largest: dict = {}
+    for evaluation in evaluations:
+        for key, item in evaluation['items'].items():
+            if item.get('stage_rule') == 'all_stages':
+                for fid, cost in (item.get('feature_costs') or {}).items():
+                    largest[(key, fid)] = max(largest.get((key, fid), 0.0), float(cost))
+
+    def sizedForAll(key, item):
+        if item.get('stage_rule') != 'all_stages' or not item.get('feature_costs'):
+            return item
+        return dict(item, cost=sum(largest[(key, fid)] for fid in item['feature_costs']))
     for stage, evaluation in zip(stages, evaluations):
-        items = dict(evaluation['items'])
+        items = {key: sizedForAll(key, item) for key, item in evaluation['items'].items()}
         investments = newItems(items, previous_items)
         previous_items = items
         pump = evaluation['pump_item']
