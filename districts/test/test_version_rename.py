@@ -21,6 +21,10 @@ def rename(monkeypatch, old, new, exists):
     monkeypatch.setattr(ida_ph, 'importData', lambda model, data: None)
     monkeypatch.setattr(ida_ph, 'highlight_item', lambda *args: None)
     monkeypatch.setattr(ida_ph, 'get_item_by_text', lambda *args: None)
+    # the real message bar would carry the refusal into the next test's error collector
+    messages = []
+    bar = SimpleNamespace(pushMessage=lambda title, text, **kwargs: messages.append(text))
+    monkeypatch.setattr(ida_ph, 'iface', SimpleNamespace(messageBar=lambda: bar))
     cur = FakeCursor()
     text = lambda value: SimpleNamespace(text=lambda: value)
     main = SimpleNamespace(
@@ -31,17 +35,19 @@ def rename(monkeypatch, old, new, exists):
         dlg=SimpleNamespace(treeViewVersions=SimpleNamespace(expandAll=lambda: None),
                             statusMessage=SimpleNamespace(setText=lambda t: None)))
     ida_ph.treeItem_rename(1, None, main, 'dialog')
-    return cur.statements, closed
+    return cur.statements, closed, messages
 
 
 def test_existing_name_of_another_version_is_refused(monkeypatch):
-    statements, closed = rename(monkeypatch, 'v1', 'v2', exists=True)
+    statements, closed, messages = rename(monkeypatch, 'v1', 'v2', exists=True)
     assert statements == []
     assert closed == []
+    assert len(messages) == 1 and 'v2' in messages[0]
 
 
 def test_same_name_updates_only_the_description(monkeypatch):
-    statements, closed = rename(monkeypatch, 'v1', 'v1', exists=True)
+    statements, closed, messages = rename(monkeypatch, 'v1', 'v1', exists=True)
+    assert messages == []
     assert statements == [('UPDATE public.versionhandling SET description = %s WHERE name = %s;',
                            ('new description', 'v1'))]
     assert closed == ['dialog']
