@@ -4420,14 +4420,14 @@ Vergleichen Sie Versionen, indem Sie jede mit denselben Eingaben berechnen.</tra
             <translation type="unfinished">&lt;b&gt;Wirtschaftlichkeitsszenarien&lt;/b&gt;&lt;br&gt;
 Ein Szenario enthält die wirtschaftlichen Annahmen der Bewertung einer Version (Netzbericht, Abschnitt &lt;i&gt;Wirtschaftlichkeit&lt;/i&gt;) und der Kostenoptimierung. Jedes Projekt hat das Szenario &lt;i&gt;base&lt;/i&gt; mit Beispielwerten aus öffentlichen Quellen (markiert mit &lt;i&gt;Beispielwerte&lt;/i&gt;); passe sie an das Projekt an oder kopiere ein Szenario, um Annahmen zu vergleichen (z.B. einen höheren Strompreis).
 &lt;ul&gt;
-&lt;li&gt;&lt;b&gt;Szenarien&lt;/b&gt;: Zinssatz und Dauer (Amortisationsdauer in Jahren) des Barwerts und der Annuität; &lt;i&gt;Restwert&lt;/i&gt;: Teile mit Restlebensdauer am Ende der Dauer werden linear gutgeschrieben; die Standard-Oberfläche von Trassen, die auf keiner Strasse liegen; das Strompreisprofil; Pumpenkosten (€/kW der Spitzen-Pumpenleistung), ihre Wartung und Lebensdauer.&lt;/li&gt;
+&lt;li&gt;&lt;b&gt;Einstellungen&lt;/b&gt; (das Formular): Zinssatz und Dauer (Amortisationsdauer in Jahren) des Barwerts und der Annuität; &lt;i&gt;Restwert&lt;/i&gt;: Teile mit Restlebensdauer am Ende der Dauer werden linear gutgeschrieben; die Standard-Oberfläche von Trassen, die auf keiner Strasse liegen; das Strompreisprofil; die Systemgrenze; die Schwelle der Grenzzentrale.&lt;/li&gt;
 &lt;li&gt;&lt;b&gt;Preise je Kostengruppe&lt;/b&gt; (Strom, Wärme, Kälte, Wartung, Investition): Startpreis im Jahr 0 und Teuerung pro Jahr. Strom ist der Preis der Pumpenenergie. Wärme und Kälte nehmen ihren Preis aus den Preiskurven, Investition und Wartung ihre Kosten aus den Rohren, dem Graben und den Pumpen; für sie zählt nur die Teuerung.&lt;/li&gt;
 &lt;li&gt;&lt;b&gt;Preisniveaus je Jahr&lt;/b&gt;: ein Faktor je Kostengruppe und Jahr relativ zum Jahr 0; er ersetzt in diesem Jahr die Teuerung (z.B. eine Prognose des Strompreises).&lt;/li&gt;
 &lt;li&gt;&lt;b&gt;Preiskurven Wärme und Kälte&lt;/b&gt;: Preis [€/kWh] über der Vorlauftemperatur, linear zwischen den Punkten und ausserhalb konstant; jede simulierte Stunde verwendet die Vorlauftemperatur der Zentrale. Die Wärmeverluste von Heizrohren werden mit der Wärmekurve bewertet, Wärme, die in Kälterohre eindringt, mit der Kältekurve; Wärme, die ein Heizrohr aus dem Erdreich aufnimmt, zählt als Nutzen.&lt;/li&gt;
 &lt;li&gt;&lt;b&gt;Grabenkosten je Oberfläche&lt;/b&gt;: Tiefbau je Grabenmeter a + b × DN des grössten Rohrs des Bündels, je Oberfläche (z.B. befestigt, unbefestigt). Die Oberfläche einer Trasse ist die der Strasse, auf der sie liegt (Spalte surface der Strassen), sonst die Standard-Oberfläche des Szenarios.&lt;/li&gt;
 &lt;/ul&gt;
 &lt;b&gt;Strompreisprofil&lt;/b&gt;: eine stündliche Datei (8760 oder 8784 Werte, .csv/.prn/.txt, die letzte Zahl jeder Zeile) mit dem Verlauf des Strompreises über das Jahr. Sie wird auf einen Mittelwert von 1 skaliert, der Preis einer Stunde = Startpreis × Niveau des Jahres × Profilwert; ohne Profil ist der Preis in jeder Stunde gleich. Die Datei wird in den Ordner prices des Projekts kopiert.&lt;br&gt;
-&lt;b&gt;Szenario kopieren&lt;/b&gt;: kopiert das gewählte Szenario mit allen Zeilen unter einem neuen Namen.&lt;br&gt;
+&lt;b&gt;Szenario-Auswahl&lt;/b&gt;: das gewählte Szenario ist das aktive Szenario des Projekts; die Kostenoptimierung, der Barwert einer Version und der Netzbericht beginnen damit. &lt;i&gt;+&lt;/i&gt; erstellt ein Szenario mit den Beispielwerten, &lt;i&gt;Speichern unter / kopieren&lt;/i&gt; kopiert das gewählte Szenario mit allen Zeilen, &lt;i&gt;−&lt;/i&gt; löscht es (nie das letzte). Die Reiter zeigen nur die Zeilen des gewählten Szenarios; &lt;i&gt;Speichern&lt;/i&gt; schreibt das Formular und die Reiter dieses Szenarios.&lt;br&gt;&lt;b&gt;Komponenten&lt;/b&gt;: die Investition eines Komponententyps, a + b × Grösse^n, seine Wartung und Lebensdauer; die Pumpen nach ihrer elektrischen Spitzenleistung in kW.&lt;br&gt;
 &lt;b&gt;Rohre&lt;/b&gt;: die Kosten je Meter eines Rohrs (Material und Verlegung), Wartung [%/a], Lebensdauer und max. Druck stehen im Rohrkatalog (&lt;i&gt;Rohre&lt;/i&gt;). Jedes Teil wird am Ende seiner Lebensdauer innerhalb der Dauer ersetzt; seine Wartung pro Jahr ist ein Anteil seiner Investition.</translation>
         </message>
         <message>
@@ -13721,7 +13721,8 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
         <message>
             <source>Not checked: fixing bars of twin pipes (Annex E) and high cycle fatigue (B2).</source>
             <translation>Nicht nachgewiesen: Verbindungsbleche der Doppelrohre (Anhang E) und hochzyklische Ermüdung (B2).</translation>
-        </message>        <message>
+        </message>
+        <message>
             <source>Project classes (EN 13941-1 Figure 1)</source>
             <translation>Projektklassen (EN 13941-1 Bild 1)</translation>
         </message>
@@ -13788,6 +13789,418 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
         <message>
             <source>Allowed AI providers:</source>
             <translation>Erlaubte KI-Anbieter:</translation>
+        </message>
+        <message>
+            <source>Investment of one component: a + b · size^n, with its maintenance per year and its lifetime. The pumps are sized by their peak electric power in kW.</source>
+            <translation>Investition einer Komponente: a + b · Grösse^n, mit ihrer Instandhaltung pro Jahr und ihrer Lebensdauer. Die Pumpen werden nach ihrer elektrischen Spitzenleistung in kW bemessen.</translation>
+        </message>
+        <message>
+            <source>New scenario with the example values</source>
+            <translation>Neues Szenario mit den Beispielwerten</translation>
+        </message>
+        <message>
+            <source>Delete the scenario</source>
+            <translation>Szenario löschen</translation>
+        </message>
+        <message>
+            <source>Save as / copy</source>
+            <translation>Speichern unter / kopieren</translation>
+        </message>
+        <message>
+            <source>The chosen scenario is the active scenario of the project: the cost optimization, the NPV of a version and the network report start on it.</source>
+            <translation>Das gewählte Szenario ist das aktive Szenario des Projekts: die Kostenoptimierung, der Barwert einer Version und der Netzbericht beginnen damit.</translation>
+        </message>
+        <message>
+            <source>linear residual value of the items at the end of the period</source>
+            <translation>linearer Restwert der Posten am Ende des Betrachtungszeitraums</translation>
+        </message>
+        <message>
+            <source>Flat</source>
+            <translation>Konstant</translation>
+        </message>
+        <message>
+            <source>No profile: the same electricity price in every hour</source>
+            <translation>Kein Profil: in jeder Stunde derselbe Strompreis</translation>
+        </message>
+        <message>
+            <source>the values are examples</source>
+            <translation>die Werte sind Beispiele</translation>
+        </message>
+        <message>
+            <source>Components…</source>
+            <translation>Komponenten…</translation>
+        </message>
+        <message>
+            <source>New scenario</source>
+            <translation>Neues Szenario</translation>
+        </message>
+        <message>
+            <source>Name of the new scenario (with the example values)</source>
+            <translation>Name des neuen Szenarios (mit den Beispielwerten)</translation>
+        </message>
+        <message>
+            <source>Add a row</source>
+            <translation>Zeile hinzufügen</translation>
+        </message>
+        <message>
+            <source>Remove the selected rows</source>
+            <translation>Ausgewählte Zeilen entfernen</translation>
+        </message>
+        <message>
+            <source>Save the changes?</source>
+            <translation>Änderungen speichern?</translation>
+        </message>
+        <message>
+            <source>The last scenario cannot be deleted.</source>
+            <translation>Das letzte Szenario kann nicht gelöscht werden.</translation>
+        </message>
+        <message>
+            <source>Enter a name for the scenario.</source>
+            <translation>Einen Namen für das Szenario eingeben.</translation>
+        </message>
+        <message>
+            <source>Components of scenario {}</source>
+            <translation>Komponenten des Szenarios {}</translation>
+        </message>
+        <message>
+            <source>Save the changes of scenario {}?</source>
+            <translation>Änderungen des Szenarios {} speichern?</translation>
+        </message>
+        <message>
+            <source>copy</source>
+            <translation>Kopie</translation>
+        </message>
+        <message>
+            <source>Delete scenario {} with all its prices, curves, trench and component costs?</source>
+            <translation>Szenario {} mit allen Preisen, Kurven, Graben- und Komponentenkosten löschen?</translation>
+        </message>
+        <message>
+            <source>{}: "{}" is not a number</source>
+            <translation>{}: «{}» ist keine Zahl</translation>
+        </message>
+        <message>
+            <source>deleted scenario (ID {})</source>
+            <translation>gelöschtes Szenario (ID {})</translation>
+        </message>
+        <message>
+            <source>The economic scenario of this run was deleted after the run; its inputs cannot be shown. The net present value and its terms below were saved at the run.</source>
+            <translation>Das Wirtschaftlichkeitsszenario dieses Laufs wurde nach dem Lauf gelöscht; seine Eingaben können nicht gezeigt werden. Der Barwert und seine Terme unten wurden beim Lauf gespeichert.</translation>
+        </message>
+        <message>
+            <source>Size</source>
+            <translation>Grösse</translation>
+        </message>
+        <message>
+            <source>a [€]</source>
+            <translation>a [€]</translation>
+        </message>
+        <message>
+            <source>b [€ per unit^n]</source>
+            <translation>b [€ pro Einheit^n]</translation>
+        </message>
+        <message>
+            <source>n</source>
+            <translation>n</translation>
+        </message>
+        <message>
+            <source>Components</source>
+            <translation>Komponenten</translation>
+        </message>
+        <message>
+            <source>&lt;b&gt;Component costs of scenario {}&lt;/b&gt;&lt;br&gt;Investment of one component: a + b · size^n, with its maintenance per year and its lifetime; an empty a or b means no costs yet. The pumps are sized by their peak electric power and are in the net present value already; the other types are costed with change component-costs, which also adds the costs of single named components.</source>
+            <translation>&lt;b&gt;Komponentenkosten des Szenarios {}&lt;/b&gt;&lt;br&gt;Investition einer Komponente: a + b · Grösse^n, mit ihrer Instandhaltung pro Jahr und ihrer Lebensdauer; ein leeres a oder b heisst: noch keine Kosten. Die Pumpen werden nach ihrer elektrischen Spitzenleistung bemessen und sind bereits im Barwert; die übrigen Typen werden mit der Änderung component-costs bewertet, die auch die Kosten einzelner, benannter Komponenten ergänzt.</translation>
+        </message>
+        <message>
+            <source>pumps</source>
+            <translation>Pumpen</translation>
+        </message>
+        <message>
+            <source>heat exchanger</source>
+            <translation>Wärmeübertrager</translation>
+        </message>
+        <message>
+            <source>heat pump</source>
+            <translation>Wärmepumpe</translation>
+        </message>
+        <message>
+            <source>boiler</source>
+            <translation>Kessel</translation>
+        </message>
+        <message>
+            <source>chiller</source>
+            <translation>Kältemaschine</translation>
+        </message>
+        <message>
+            <source>tank</source>
+            <translation>Speicher</translation>
+        </message>
+        <message>
+            <source>expansion vessel</source>
+            <translation>Ausdehnungsgefäss</translation>
+        </message>
+        <message>
+            <source>valve</source>
+            <translation>Ventil</translation>
+        </message>
+        <message>
+            <source>peak electric power</source>
+            <translation>elektrische Spitzenleistung</translation>
+        </message>
+        <message>
+            <source>rated heat transfer (QRat)</source>
+            <translation>Nenn-Wärmeübertragung (QRat)</translation>
+        </message>
+        <message>
+            <source>condenser heat at the dimensioning point</source>
+            <translation>Kondensatorleistung im Auslegungspunkt</translation>
+        </message>
+        <message>
+            <source>maximum heating capacity (QMax)</source>
+            <translation>maximale Heizleistung (QMax)</translation>
+        </message>
+        <message>
+            <source>maximum cooling capacity (QMax)</source>
+            <translation>maximale Kälteleistung (QMax)</translation>
+        </message>
+        <message>
+            <source>volume</source>
+            <translation>Volumen</translation>
+        </message>
+        <message>
+            <source>number</source>
+            <translation>Anzahl</translation>
+        </message>
+        <message>
+            <source>pcs</source>
+            <translation>Stk.</translation>
+        </message>
+        <message>
+            <source>example: 500 €/kW installed (pump, frequency converter, fittings, installation)</source>
+            <translation>Beispiel: 500 €/kW installiert (Pumpe, Frequenzumrichter, Armaturen, Montage)</translation>
+        </message>
+        <message>
+            <source>example: substation of a connection, 7563 € + 152 €/kW peak demand (Energy Transition Model)</source>
+            <translation>Beispiel: Hausstation eines Anschlusses, 7563 € + 152 €/kW Spitzenlast (Energy Transition Model)</translation>
+        </message>
+        <message>
+            <source>example: large air-source heat pumps of the KWW-Technikkatalog 2026, 1163 €/kW at 1.5 MW to 651 €/kW at 20 MW</source>
+            <translation>Beispiel: grosse Luft-Wärmepumpen des KWW-Technikkatalogs 2026, 1163 €/kW bei 1,5 MW bis 651 €/kW bei 20 MW</translation>
+        </message>
+        <message>
+            <source>no example value: enter the costs</source>
+            <translation>kein Beispielwert: Kosten eintragen</translation>
+        </message>
+        <message>
+            <source>pump costs of this scenario: €/kW of the peak electric pump power, taken over from the former scenario settings</source>
+            <translation>Pumpenkosten dieses Szenarios: €/kW der elektrischen Spitzen-Pumpenleistung, übernommen aus den bisherigen Szenario-Einstellungen</translation>
+        </message>
+        <message>
+            <source>&lt;b&gt;Component costs of scenario {}&lt;/b&gt;&lt;br&gt;Investment of one component: a + b · size^n, with its maintenance per year and its lifetime; an empty a or b means no costs yet.&lt;br&gt;&lt;b&gt;Costs of a single component&lt;/b&gt;: a component can get its own costs by its name in the component list (e.g. the heat exchanger of one customer template, optionally of one customer), which replace the function of its type for it. This table of the scenario comes with change component-costs.</source>
+            <translation>&lt;b&gt;Komponentenkosten des Szenarios {}&lt;/b&gt;&lt;br&gt;Investition einer Komponente: a + b · Grösse^n, mit ihrer Instandhaltung pro Jahr und ihrer Lebensdauer; ein leeres a oder b heisst: noch keine Kosten.&lt;br&gt;&lt;b&gt;Kosten einer einzelnen Komponente&lt;/b&gt;: eine Komponente kann über ihren Namen in der Komponentenliste eigene Kosten erhalten (z.B. der Wärmeübertrager einer Abnehmervorlage, wahlweise eines einzelnen Abnehmers), die für sie die Funktion ihres Typs ersetzen. Diese Tabelle des Szenarios kommt mit der Änderung component-costs.</translation>
+        </message>
+        <message>
+            <source>heat pump brine-to-brine</source>
+            <translation>Wärmepumpe Sole-Wasser</translation>
+        </message>
+        <message>
+            <source>heat pump air-source</source>
+            <translation>Wärmepumpe Luft-Wasser</translation>
+        </message>
+        <message>
+            <source>flow factor at full opening (Kvs)</source>
+            <translation>Durchflusskoeffizient bei voller Öffnung (Kvs)</translation>
+        </message>
+        <message>
+            <source>m³/h</source>
+            <translation>m³/h</translation>
+        </message>
+        <message>
+            <source>pump costs of this scenario: €/kW of the peak electric pump power</source>
+            <translation>Pumpenkosten dieses Szenarios: €/kW der elektrischen Spitzen-Pumpenleistung</translation>
+        </message>
+        <message>
+            <source>example: brine-to-brine heat pump of 6 to 15 kW, device without ground loop (German consumer guides); large units about 900 €/kW</source>
+            <translation>Beispiel: Sole-Wasser-Wärmepumpe von 6 bis 15 kW, Gerät ohne Erdwärmekreis (deutsche Ratgeber); grosse Anlagen etwa 900 €/kW</translation>
+        </message>
+        <message>
+            <source>example: gas boiler, about 100 €/kW at 300 kW to 80 €/kW at 50 MW</source>
+            <translation>Beispiel: Gaskessel, etwa 100 €/kW bei 300 kW bis 80 €/kW bei 50 MW</translation>
+        </message>
+        <message>
+            <source>example: compression chiller, device about 330 €/kW at 30 kW to 290 €/kW at 90 kW</source>
+            <translation>Beispiel: Kompressionskältemaschine, Gerät etwa 330 €/kW bei 30 kW bis 290 €/kW bei 90 kW</translation>
+        </message>
+        <message>
+            <source>example: buffer tank of 1 to 2 m³, shop prices</source>
+            <translation>Beispiel: Pufferspeicher von 1 bis 2 m³, Shoppreise</translation>
+        </message>
+        <message>
+            <source>&lt;b&gt;Component costs of scenario {}&lt;/b&gt;&lt;br&gt;Investment of one component: its size times the specific investment interpolated between its breakpoints, or a + b · size^n; outside the validity range the cost is kept at the nearest point and the reports name the component. Price year, scope, VAT, source, licence and confidence tell what the values stand for.&lt;br&gt;&lt;b&gt;Costs of a single component&lt;/b&gt;: a component can get its own costs by its name in the component list (e.g. the heat exchanger of one customer template, optionally of one customer), which replace the function of its type for it. This table of the scenario comes with change component-costs.</source>
+            <translation>&lt;b&gt;Komponentenkosten des Szenarios {}&lt;/b&gt;&lt;br&gt;Investition einer Komponente: ihre Grösse mal die zwischen ihren Stützpunkten interpolierte spezifische Investition, oder a + b · Grösse^n; ausserhalb des Gültigkeitsbereichs bleibt der Wert des nächsten Punkts, und die Berichte nennen die Komponente. Preisjahr, Umfang, MwSt., Quelle, Lizenz und Belastbarkeit sagen, wofür die Werte stehen.&lt;br&gt;&lt;b&gt;Kosten einer einzelnen Komponente&lt;/b&gt;: eine Komponente kann über ihren Namen in der Komponentenliste eigene Kosten erhalten (z.B. der Wärmeübertrager einer Abnehmervorlage, wahlweise eines einzelnen Abnehmers), die für sie die Funktion ihres Typs ersetzen. Diese Tabelle des Szenarios kommt mit der Änderung component-costs.</translation>
+        </message>
+        <message>
+            <source>Breakpoints of {}: size and specific investment, linear between them; used when its cost form is "breakpoints". Outside the first and the last point the nearest value holds.</source>
+            <translation>Stützpunkte von {}: Grösse und spezifische Investition, linear dazwischen; verwendet, wenn die Kostenform «Stützpunkte» ist. Ausserhalb des ersten und des letzten Punkts gilt der nächste Wert.</translation>
+        </message>
+        <message>
+            <source>Cost form</source>
+            <translation>Kostenform</translation>
+        </message>
+        <message>
+            <source>Valid from</source>
+            <translation>Gültig ab</translation>
+        </message>
+        <message>
+            <source>Valid to</source>
+            <translation>Gültig bis</translation>
+        </message>
+        <message>
+            <source>Price year</source>
+            <translation>Preisjahr</translation>
+        </message>
+        <message>
+            <source>Scope</source>
+            <translation>Umfang</translation>
+        </message>
+        <message>
+            <source>VAT</source>
+            <translation>MwSt.</translation>
+        </message>
+        <message>
+            <source>Confidence</source>
+            <translation>Belastbarkeit</translation>
+        </message>
+        <message>
+            <source>Licence</source>
+            <translation>Lizenz</translation>
+        </message>
+        <message>
+            <source>Specific investment [€ per unit]</source>
+            <translation>Spezifische Investition [€ pro Einheit]</translation>
+        </message>
+        <message>
+            <source>breakpoints</source>
+            <translation>Stützpunkte</translation>
+        </message>
+        <message>
+            <source>a + b · size^n</source>
+            <translation>a + b · Grösse^n</translation>
+        </message>
+        <message>
+            <source>installed</source>
+            <translation>installiert</translation>
+        </message>
+        <message>
+            <source>equipment only</source>
+            <translation>nur Gerät</translation>
+        </message>
+        <message>
+            <source>unknown</source>
+            <translation>unbekannt</translation>
+        </message>
+        <message>
+            <source>net</source>
+            <translation>netto</translation>
+        </message>
+        <message>
+            <source>gross</source>
+            <translation>brutto</translation>
+        </message>
+        <message>
+            <source>indicative</source>
+            <translation>Richtwert</translation>
+        </message>
+        <message>
+            <source>quotation</source>
+            <translation>Angebot</translation>
+        </message>
+        <message>
+            <source>heat pump water-source</source>
+            <translation>Wärmepumpe Wasser-Wasser</translation>
+        </message>
+        <message>
+            <source>electric boiler</source>
+            <translation>Elektrokessel</translation>
+        </message>
+        <message>
+            <source>seasonal storage</source>
+            <translation>Saisonspeicher</translation>
+        </message>
+        <message>
+            <source>maximum heating capacity</source>
+            <translation>maximale Heizleistung</translation>
+        </message>
+        <message>
+            <source>example: indirect district heating substation, 3.2 k€ at 12 kW, 15.5 k€ at 160 kW</source>
+            <translation>Beispiel: indirekte Fernwärme-Hausstation, 3,2 k€ bei 12 kW, 15,5 k€ bei 160 kW</translation>
+        </message>
+        <message>
+            <source>example: ground-source heat pump incl. ground loop, 15.1 k€ at 5 kW, 184 k€ at 160 kW</source>
+            <translation>Beispiel: Erdwärmepumpe inkl. Erdwärmekreis, 15,1 k€ bei 5 kW, 184 k€ bei 160 kW</translation>
+        </message>
+        <message>
+            <source>example: air-source heat pump, 2180 €/kW at 5 kW to 1020 €/kW at 10 MW (district heating plants incl. building and air cooler)</source>
+            <translation>Beispiel: Luft-Wärmepumpe, 2180 €/kW bei 5 kW bis 1020 €/kW bei 10 MW (Fernwärmeanlagen inkl. Gebäude und Luftkühler)</translation>
+        </message>
+        <message>
+            <source>example: water-source (waste heat) heat pump for district heating, 1130 €/kW at 1 MW, 950 €/kW at 3 to 10 MW</source>
+            <translation>Beispiel: Wasser-Wärmepumpe (Abwärme) für Fernwärme, 1130 €/kW bei 1 MW, 950 €/kW bei 3 bis 10 MW</translation>
+        </message>
+        <message>
+            <source>example: natural gas boiler, 311 €/kW at 14 kW, 158 €/kW at 160 kW, 64 €/kW for district heating boilers</source>
+            <translation>Beispiel: Erdgaskessel, 311 €/kW bei 14 kW, 158 €/kW bei 160 kW, 64 €/kW für Fernwärmekessel</translation>
+        </message>
+        <message>
+            <source>example: electric boiler for district heating, 155 €/kW at 5 MW, 70 €/kW at 20 MW</source>
+            <translation>Beispiel: Elektrokessel für Fernwärme, 155 €/kW bei 5 MW, 70 €/kW bei 20 MW</translation>
+        </message>
+        <message>
+            <source>example: steel tank for district heating, about 240 €/m³ at 4500 m³ (volume from the energy capacity at 55 K); no small buffer tanks</source>
+            <translation>Beispiel: Stahlspeicher für Fernwärme, etwa 240 €/m³ bei 4500 m³ (Volumen aus der Speicherkapazität bei 55 K); keine kleinen Pufferspeicher</translation>
+        </message>
+        <message>
+            <source>example: pit thermal energy storage, 1.84 M€ + 42 €/m³ (69 €/m³ at 70000 m³)</source>
+            <translation>Beispiel: Erdbecken-Wärmespeicher, 1,84 M€ + 42 €/m³ (69 €/m³ bei 70000 m³)</translation>
+        </message>
+        <message>
+            <source>buffer tank</source>
+            <translation>Pufferspeicher</translation>
+        </message>
+        <message>
+            <source>example: buffer tank, 1000 € at 150 l to 7700 € at 5000 l incl. installation</source>
+            <translation>Beispiel: Pufferspeicher, 1000 € bei 150 l bis 7700 € bei 5000 l inkl. Installation</translation>
+        </message>
+        <message>
+            <source>example: tank (container) thermal storage, 650 €/m³ at 1000 m³ to 500 €/m³ at 20000 m³</source>
+            <translation>Beispiel: Behälter-Wärmespeicher, 650 €/m³ bei 1000 m³ bis 500 €/m³ bei 20000 m³</translation>
+        </message>
+        <message>
+            <source>heat exchanger (substation)</source>
+            <translation>Wärmeübertrager (Hausstation)</translation>
+        </message>
+        <message>
+            <source>heat exchanger station</source>
+            <translation>Wärmeübertragerstation</translation>
+        </message>
+        <message>
+            <source>example: indirect district heating substation incl. control, shut-off valves and expansion vessel, 5 k€ at 10 kW to 30 k€ at 1 MW</source>
+            <translation>Beispiel: indirekte Fernwärme-Hausstation inkl. Regelung, Absperrarmaturen und Ausdehnungsgefäss, 5 k€ bei 10 kW bis 30 k€ bei 1 MW</translation>
+        </message>
+        <message>
+            <source>example: heat exchanger station of a plant or a transmission line, 140 €/kW (range 77 to 168 €/kW)</source>
+            <translation>Beispiel: Wärmeübertragerstation einer Zentrale oder einer Transportleitung, 140 €/kW (Bandbreite 77 bis 168 €/kW)</translation>
+        </message>
+        <message>
+            <source>Breakpoints of {}: size and specific investment, a power law between two points (log-log); used when its cost form is "breakpoints". Outside the first and the last point the nearest value holds.</source>
+            <translation>Stützpunkte von {}: Grösse und spezifische Investition, ein Potenzgesetz zwischen zwei Punkten (log-log); verwendet, wenn die Kostenform «Stützpunkte» ist. Ausserhalb des ersten und des letzten Punkts gilt der nächste Wert.</translation>
+        </message>
+        <message>
+            <source>example: buffer tank 1000 € at 150 l to 7700 € at 5 m³; tank storage 650 €/m³ at 1000 m³ to 500 €/m³ at 20000 m³; 5 to 1000 m³ interpolated</source>
+            <translation>Beispiel: Pufferspeicher 1000 € bei 150 l bis 7700 € bei 5 m³; Behälterspeicher 650 €/m³ bei 1000 m³ bis 500 €/m³ bei 20000 m³; 5 bis 1000 m³ interpoliert</translation>
+        </message>
+        <message>
+            <source>no example value: included in the substation and plant prices; enter costs only for a separately costed unit</source>
+            <translation>kein Beispielwert: in den Preisen der Hausstationen und Zentralen enthalten; Kosten nur für eine separat bewertete Einheit eintragen</translation>
         </message>
     </context>
 </TS>

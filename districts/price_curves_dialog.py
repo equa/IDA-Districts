@@ -1,15 +1,14 @@
 # coding=utf-8
-"""Dialog "Price curves heat and cold" of an economic scenario (OpenSpec change network-cost-data): the points
-(supply temperature, price) of a mode edited in a graph with the mouse or in a table; saved into public.price_curves."""
+"""Price curves heat and cold of an economic scenario (OpenSpec change network-cost-data), a tab of the dialog
+"Economic scenarios" (change economic-scenario-ui D1): the points (supply temperature, price) of a mode edited in a graph
+with the mouse or in a table; saved into public.price_curves."""
 from typing import Any
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtGui import QGuiApplication
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QRadioButton, QTableWidget,
-    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QPushButton, QRadioButton, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout,
+    QWidget,
 )
 
 from .utility_functions.translations import tr_msg
@@ -36,28 +35,25 @@ def saveCurves(cur, scenario_id, curves):
                         (scenario_id, mode, round(t, 2), round(price, 5)))
 
 
-class PriceCurvesDialog(QDialog):
+class PriceCurvesWidget(QWidget):
     def __init__(self, main, scenario_id=None):
         super().__init__()
         self.main = main
         self.curves, self.scenario_id, self.dirty = {}, None, False
         self.drag = None  # index of the point moved with the mouse
         self.ax: Any = None  # the axes of the graph, set by plot
-        self.setWindowTitle(tr_msg('Price curves heat and cold'))
         layout = QVBoxLayout(self)
         info = QLabel(tr_msg('Price of the heat and cold losses over the supply temperature of the plant, linear between the points and '
                              'constant outside. Graph: drag a point, double-click to add one, right-click to remove one.'))
         info.setWordWrap(True)
         layout.addWidget(info)
         row = QHBoxLayout()
-        self.combo_scenario = QComboBox()
-        row.addWidget(QLabel(tr_msg('Scenario')))
-        row.addWidget(self.combo_scenario, 1)
         self.rbtn_heat = QRadioButton(tr_msg('Heating'))
         self.rbtn_cold = QRadioButton(tr_msg('Cooling'))
         self.rbtn_heat.setChecked(True)
         row.addWidget(self.rbtn_heat)
         row.addWidget(self.rbtn_cold)
+        row.addStretch()
         layout.addLayout(row)
         self.tabs = QTabWidget()
         self.figure = Figure(figsize=(6, 3.4))
@@ -83,30 +79,11 @@ class PriceCurvesDialog(QDialog):
         inner.addLayout(buttons)
         self.tabs.addTab(table_tab, tr_msg('Table'))
         layout.addWidget(self.tabs, 1)
-        buttons = QHBoxLayout()
-        self.btn_save = QPushButton(tr_msg('Save'))
-        self.btn_close = QPushButton(tr_msg('Close'))
-        buttons.addStretch()
-        buttons.addWidget(self.btn_save)
-        buttons.addWidget(self.btn_close)
-        layout.addLayout(buttons)
-        screen = QGuiApplication.primaryScreen()
-        available = screen.availableGeometry() if screen else None
-        self.resize(680, min(560, available.height() - 80) if available else 560)
-
-        self.main.cur.execute('SELECT id, name FROM public.economic_scenarios ORDER BY id;')
-        for scenario in self.main.cur.fetchall():
-            self.combo_scenario.addItem(scenario['name'], scenario['id'])
-        index = self.combo_scenario.findData(scenario_id)
-        self.combo_scenario.setCurrentIndex(index if index >= 0 else 0)
-        self.loadScenario()
-        self.combo_scenario.currentIndexChanged.connect(lambda _: self.onScenarioChanged())
+        self.setScenario(scenario_id)
         self.rbtn_heat.toggled.connect(lambda _: self.refresh())
         self.table.itemChanged.connect(self.onTableEdited)
         self.btn_add.clicked.connect(self.addPoint)
         self.btn_remove.clicked.connect(self.removePoints)
-        self.btn_save.clicked.connect(self.save)
-        self.btn_close.clicked.connect(self.close)
         self.canvas.mpl_connect('button_press_event', self.onPress)
         self.canvas.mpl_connect('motion_notify_event', self.onMotion)
         self.canvas.mpl_connect('button_release_event', self.onRelease)
@@ -118,21 +95,12 @@ class PriceCurvesDialog(QDialog):
     def points(self):
         return self.curves.setdefault(self.mode(), [])
 
-    def loadScenario(self):
-        self.scenario_id = self.combo_scenario.currentData()
-        self.curves = loadCurves(self.main.cur, self.scenario_id) if self.scenario_id is not None else {}
+    def setScenario(self, scenario_id):
+        """the curves of a scenario; the scenario dialog asks about unsaved changes before"""
+        self.scenario_id = scenario_id
+        self.curves = loadCurves(self.main.cur, scenario_id) if scenario_id is not None else {}
         self.dirty = False
         self.refresh()
-
-    def onScenarioChanged(self):
-        if self.dirty and self.askSave():
-            saveCurves(self.main.cur, self.scenario_id, self.curves)
-        self.loadScenario()
-
-    def askSave(self):
-        answer = QMessageBox.question(self, self.windowTitle(), tr_msg('Save the changed price curves?'),
-                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        return answer == QMessageBox.StandardButton.Yes
 
     def changed(self):
         self.points().sort()
@@ -144,11 +112,6 @@ class PriceCurvesDialog(QDialog):
             return
         saveCurves(self.main.cur, self.scenario_id, self.curves)
         self.dirty = False
-
-    def closeEvent(self, event):
-        if self.dirty and self.askSave():
-            self.save()
-        super().closeEvent(event)
 
     # ---------------------------------------------------------------- views
     def refresh(self):
@@ -256,9 +219,3 @@ class PriceCurvesDialog(QDialog):
         if self.drag is not None:
             self.drag = None
             self.changed()
-
-    def keyPressEvent(self, event):
-        # Enter in the table must not close the dialog
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            return
-        super().keyPressEvent(event)

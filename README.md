@@ -30,7 +30,7 @@ IDA Districts https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/ is a si
 - Dynamic simulation of district energy systems
 - Coupling of spatial district data with physical models
 - Analysis of thermal networks and energy flows
-- Economic evaluation of a simulated version in the network report: investment of pipes, trench and pumps, pump energy, heat and cold losses, maintenance, net present value and annuity, with cost data in the pipe catalog and named economic scenarios (prices per year, hourly electricity profile, price curves of the supply temperature, trench costs per surface; example values from public sources)
+- Economic evaluation of a simulated version in the network report: investment of pipes, trench and pumps, pump energy, heat and cold losses, maintenance, net present value and annuity, with cost data in the pipe catalog and named economic scenarios (prices per year, hourly electricity profile, price curves of the supply temperature, trench costs per surface, component costs per type as breakpoints (log-log interpolated, no extrapolation) or a + b × size^n; example values from public sources); the dialog "Economic scenarios" shows one scenario at a time (dropdown with +, −, save as / copy; the chosen one is the project's active scenario, where the cost optimization, the NPV of a version and the network report start), its settings as a form and its tables as tabs
 - Cost optimization: pipe sizes with the least net present value over the amortization period (investment, trench, pumps, maintenance, pump energy, heat and cold losses, comfort penalties), one pipe size per line and iteration, each iteration checked by simulation; the needed outputs are switched on at the start, every iteration is shown on the map (diameters, changed lines, customers with a deficit)
 - Net present value of a version (results tab): the NPV of the simulated results of the loaded version with the inputs of the cost optimization (scenario, comfort penalties, deadband, required loads, stages), computed as for an iteration of the cost optimization, without a simulation; the parts in the dialog, saved in `versions/<version>/version_npv.json`, and an HTML report with the inputs, the parts, the equations and the terms
 - Network built in stages: the cost optimization sizes the pipes for several stage versions (child versions with more customers, plants and lines, each from its start year); a line is sized for all stages it exists in, the operating costs of a stage count in its years and an investment from the start of the stage it first appears in
@@ -128,6 +128,28 @@ C:\Users<User>\AppData\Roaming\QGIS\QGIS3\profiles\default\python\plugins
 - Optional: IDA Districts https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/ for simulation features; ground collector routes need its library GroundMo (`lib/Components/GroundMo`, contract version 2)
 
 ---
+
+## 📚 Data sources
+
+The example component costs of a new economic scenario (dialog "Economic scenarios" → "Components") contain data
+from the technology data of the Danish Energy Agency (Energistyrelsen), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+
+- Technology Data for Individual Heating Plants, data sheets April 2026 (https://ens.dk/media/8518/download)
+- Technology Data for Generation of Electricity and District Heating, data sheets August 2026 (https://ens.dk/media/8615/download)
+- Technology Data for Energy Storage, data sheet (https://ens.dk/media/6589/download)
+- Technology Data for Transport of Energy, data sheets (https://ens.dk/media/7681/download)
+
+Changes: the investment per unit converted to a specific investment per kW or m³, the 2025 values taken.
+
+The district heating substations, the buffer tanks and the tank (container) storage come from: Deutsche Energie-Agentur (dena, 2026):
+KWW-Technikkatalog Wärmeplanung. Version 1.1. Berlin
+(https://www.kww-halle.de/angebote/infothek/detail/kww-technikkatalog-waermeplanung-begleitdokument). Rights holder:
+Bundesministerium für Wirtschaft und Energie; licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Changes: the total investment per substation or tank converted to a specific investment per kW or m³.
+
+Neither the Danish Energy Agency nor the dena or the ministry endorses this plugin. The values are examples for
+planning, not quotations.
 
 ## 📦 Releases
 

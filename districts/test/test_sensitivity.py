@@ -14,7 +14,8 @@ def scenario():
     groups = {'electricity': {'cost_group': 'electricity', 'start_price': 0.25, 'escalation_pct': 2.0},
               'investment': {'cost_group': 'investment', 'start_price': None, 'escalation_pct': 2.0},
               'heat': {'cost_group': 'heat', 'start_price': None, 'escalation_pct': 2.0}}
-    return {'scenario': {'interest_pct': 3.0, 'period_a': 40, 'residual_value': True, 'pump_costs_eur7kw': 100.0, 'default_surface': 'paved'},
+    return {'scenario': {'interest_pct': 3.0, 'period_a': 40, 'residual_value': True, 'default_surface': 'paved'},
+            'components': {'pumps': {'a_eur': 0.0, 'b_eur': 100.0, 'n_exp': 1.0, 'maintenance_pct': 2.5, 'lifetime_a': 15.0}},
             'groups': groups, 'levels': {}, 'curves': {'heat': [(70, 0.10), (95, 0.14)]}, 'trench': {'paved': (155.0, 9.4)}}
 
 
@@ -66,7 +67,7 @@ def test_overrides_leave_the_scenario_unchanged():
                                     'escalation:investment': 0.0, 'factor:trench': 1.5, 'factor:pumps': 0.5, 'factor:pipe': 1.2})
     assert base == scenario()
     sc = changed['scenario']
-    assert sc['interest_pct'] == 5.0 and sc['period_a'] == 30 and sc['pump_costs_eur7kw'] == 50.0
+    assert sc['interest_pct'] == 5.0 and sc['period_a'] == 30 and changed['components']['pumps']['b_eur'] == 50.0
     assert changed['groups']['electricity']['start_price'] == 0.3 and changed['groups']['investment']['escalation_pct'] == 0.0
     assert changed['curves']['heat'] == [(70, pytest.approx(0.20)), (95, pytest.approx(0.28))]
     assert changed['trench']['paved'] == (pytest.approx(232.5), pytest.approx(14.1)) and changed['cost_factors']['pipe'] == 1.2

@@ -126,7 +126,9 @@ def applyOverrides(scenario, overrides):
         elif key == 'factor:trench':
             result['trench'] = {surface: (a * value, b * value) for surface, (a, b) in result.get('trench', {}).items()}
         elif key == 'factor:pumps':
-            sc['pump_costs_eur7kw'] = float(sc.get('pump_costs_eur7kw') or 0) * value
+            pumps = result.setdefault('components', {}).get('pumps')
+            if pumps:
+                result['components']['pumps'] = dict(pumps, a_eur=pumps['a_eur'] * value, b_eur=pumps['b_eur'] * value)
         elif key == 'factor:pipe':
             result.setdefault('cost_factors', {})['pipe'] = value
         else:

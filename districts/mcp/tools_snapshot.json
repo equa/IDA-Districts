@@ -266,7 +266,7 @@
     },
     "scenario_id": {
      "type": "integer",
-     "description": "economic scenario id (default: the first)"
+     "description": "economic scenario id (default: the active scenario of the project)"
     }
    },
    "required": []
@@ -286,7 +286,7 @@
     },
     "scenario_id": {
      "type": "integer",
-     "description": "economic scenario id (default: the first)"
+     "description": "economic scenario id (default: the active scenario of the project)"
     }
    },
    "required": [

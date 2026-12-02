@@ -78,10 +78,8 @@ class VersionNpvDialog(QDialog):
 
         form = QFormLayout()
         self.combo_scenario = QComboBox()
+        # starts on the project's active scenario (economic-scenario-ui D2), not the one of the last NPV
         fillScenarioCombo(cur, self.combo_scenario)
-        index = self.combo_scenario.findData(values.get('scenario'))
-        if index >= 0:
-            self.combo_scenario.setCurrentIndex(index)
         self.label_costLinks = QLabel('<a href="scenarios">{}</a> &nbsp; <a href="pipes">{}</a>'.format(
             html.escape(tr_msg('Economic scenarios')), html.escape(tr_msg('Pipe costs'))))
         self.label_costLinks.setTextFormat(Qt.TextFormat.RichText)

@@ -24,7 +24,17 @@ say what each git command does before you run it.
 - Cost data: pipe columns and the economic scenario tables
   (`utility_functions/economic_data.py`, created by `upgrade.py` at every
   version load), electricity profiles in `<project>\prices\`; the evaluation
-  is `network_economics.py` (with `economics.py`, `pipe_losses.py`).
+  is `network_economics.py` (with `economics.py`, `pipe_losses.py`). Change
+  economic-scenario-ui: `economic_scenarios_dialog.py` (dropdown, form, tabs of
+  `ScenarioTable`, which saves row by row for one scenario; never the generic
+  table dialog, whose save empties the table), the active scenario
+  (`economic_scenarios.active`, `activeScenario`), the component costs per
+  type (`public.component_costs` with validity range, price year, scope,
+  source, licence; breakpoints in `component_cost_points`, interpolated
+  log-log without extrapolation: `specificCost`, `componentCost`,
+  `outsideRange`; examples from CC BY data, see README "Data sources"), new
+  scenarios from `createScenario`. Only the pumps enter the NPV until change
+  component-costs.
 - Energy use (change plant-energy-costs): the components of the plant and
   customer templates that buy energy, per project in `energyUse.json`
   (`utility_functions/energy_use.py`, dialog `energy_use_dialog.py`), written

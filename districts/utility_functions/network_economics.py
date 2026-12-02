@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from .economic_data import DEFAULT_MARGINAL_THRESHOLD_PCT, loadScenario, systemBoundary
+from .economic_data import DEFAULT_MARGINAL_THRESHOLD_PCT, componentCost, loadScenario, pumpCosts, systemBoundary
 from .economics import curvePrice, netPresentValue, normalizedProfile, readProfile, trenchCostPerMetre, yearlyEnergyCosts
 from .energy_use import loadEnergyList
 from .network_energy import energyCosts, energySeries, marginalPrices, plantSpecificCosts, unpricedCarriers
@@ -287,8 +287,9 @@ def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None):
                 key = (table, row['fid'], row['pump'])
                 peaks[key] = max(peaks.get(key, 0.0), float(row['p'] or 0))
     pump_kw = sum(peaks.values()) / 1000
-    pump_item = {'cost': pump_kw * float(sc.get('pump_costs_eur7kw') or 0), 'lifetime': float(sc.get('pump_lifetime_a') or 0),
-                 'maintenance_pct': float(sc.get('pump_maintenance_pct') or 0), 'name': 'pumps'}
+    pumps = pumpCosts(scenario)
+    pump_item = {'cost': componentCost(pumps, pump_kw) if pump_kw else 0.0, 'lifetime': pumps['lifetime_a'],
+                 'maintenance_pct': pumps['maintenance_pct'], 'name': 'pumps'}
 
     # U' * L per pipe; per mode and time sum(U'L * T_pipe), per mode and ambient sum(U'L)
     ul = {}

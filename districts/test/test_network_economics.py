@@ -21,7 +21,8 @@ def scenario(interest=0.0, period=40, residual=True, escalation=0.0, levels=None
     groups = {g: {'cost_group': g, 'start_price': el if g == 'electricity' else None, 'escalation_pct': escalation}
               for g in ('electricity', 'heat', 'cold', 'maintenance', 'investment')}
     return {'scenario': {'interest_pct': interest, 'period_a': period, 'residual_value': residual, 'default_surface': 'paved',
-                         'pump_costs_eur7kw': 100, 'example': True},
+                         'example': True},
+            'components': {'pumps': {'a_eur': 0.0, 'b_eur': 100.0, 'n_exp': 1.0, 'maintenance_pct': 2.5, 'lifetime_a': 15.0}},
             'groups': groups, 'levels': levels or {}, 'curves': {'heat': [(70, 0.10), (95, 0.139)], 'cold': [(6, 0.0625)]},
             'trench': {'paved': (155, 9.4), 'unpaved': (120, 5.5)}}
 
@@ -182,3 +183,25 @@ def test_import_of_bundles_without_their_costs():
     assert withoutBundleCostColumns(old) == "INSERT INTO pipe_bundle_types (description) VALUES ('2 pipes: 1, 2; 0.8 m depth');"
     new = "INSERT INTO pipe_bundle_types (description) VALUES ('it''s new');"
     assert withoutBundleCostColumns(new) == new
+
+
+def test_component_cost_from_breakpoints_without_extrapolation():
+    """economic-scenario-ui D4, Q16: log-log between the points, the nearest point's specific cost outside them, and the
+    validity range named; the power form a + b * size^n"""
+    from districts.utility_functions.economic_data import BASE_COMPONENTS, componentCost, outsideRange, specificCost
+    points = [(5, 2180.0), (160, 918.7), (1000, 1150.0)]
+    assert specificCost(points, 5) == 2180.0 and specificCost(points, 1000) == 1150.0
+    # log-log between two points (Q16): a power law through both
+    assert specificCost(points, 580) == pytest.approx(1076.0, abs=0.5)
+    assert specificCost([(1.0, 100.0), (100.0, 10.0)], 10.0) == pytest.approx(31.62, abs=0.01)
+    assert specificCost([(0.0, 100.0), (10.0, 0.0)], 5.0) == pytest.approx(50.0)  # not positive: linear
+    assert specificCost(points, 1) == 2180.0 and specificCost(points, 50000) == 1150.0
+    air = {'cost_form': 'points', 'points': points, 'size_min': 3.0, 'size_max': 20000.0}
+    assert componentCost(air, 160) == pytest.approx(160 * 918.7)
+    assert outsideRange(air, 2) == 'below' and outsideRange(air, 160) is None and outsideRange(air, 30000) == 'above'
+    pit = next(c for c in BASE_COMPONENTS if c['component'] == 'seasonal_storage')
+    assert componentCost(dict(pit, a_eur=pit['a_eur'], b_eur=pit['b_eur']), 70000) / 70000 == pytest.approx(68.3, abs=0.1)
+    # every example with points carries its source, licence, price year and scope
+    for c in BASE_COMPONENTS:
+        if c['points']:
+            assert c['source'] and c['license'] and c['price_year'] and c['scope'] == 'installed' and c['size_min'] is not None

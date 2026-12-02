@@ -1,5 +1,5 @@
 # coding=utf-8
-"""Dialog of the price curves (graph and table) and the fixed-value dropdowns of the table dialog, without a DB."""
+"""The price curves (graph and table, a tab of the scenario dialog) and the fixed-value dropdowns of the table dialog, without a DB."""
 import pytest
 
 from districts.utility_functions.db import getDropDownItems
@@ -33,9 +33,9 @@ class Main:
 
 @pytest.fixture
 def curves_dialog(qgis_app):
-    from districts.price_curves_dialog import PriceCurvesDialog
+    from districts.price_curves_dialog import PriceCurvesWidget
     cur = FakeCursor([(1, 'heat', 95.0, 0.139), (1, 'heat', 70.0, 0.10), (1, 'cold', 6.0, 0.0625)])
-    dlg = PriceCurvesDialog(Main(cur), scenario_id=1)
+    dlg = PriceCurvesWidget(Main(cur), scenario_id=1)
     yield dlg, cur
     dlg.dirty = False
     dlg.close()

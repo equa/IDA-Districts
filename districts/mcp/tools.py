@@ -413,7 +413,7 @@ def kpisOf(ctx, version, scenario):
         return versionKpis(cur, config, scenario, settings, pricesDir(config))
 
 
-SCENARIO = {'scenario_id': {'type': 'integer', 'description': 'economic scenario id (default: the first)'}}
+SCENARIO = {'scenario_id': {'type': 'integer', 'description': 'economic scenario id (default: the active scenario of the project)'}}
 
 
 @tool('version_kpis', 'Key figures of a version, the same as in the network report: heat delivered, peak load, length, linear heat '

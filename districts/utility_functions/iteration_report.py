@@ -553,16 +553,15 @@ def costReport(cur, config):
     schema = (parms.get('stage_versions') or [config['versionName']])[-1] if len(parms.get('stage_versions') or []) > 1 else config['versionName']
     scenario_id = parms.get('scenario')
     if scenario_id is None:
-        cur.execute('SELECT id FROM public.economic_scenarios ORDER BY id LIMIT 1;')
-        found = cur.fetchone()
-        scenario_id = found['id'] if found else None
+        from .economic_data import activeScenario
+        scenario_id = activeScenario(cur)
     scenario = loadScenario(cur, scenario_id) if scenario_id is not None else None
     if scenario is not None and parms.get('overrides'):
         # a run of the sensitivity analysis: the scenario with the variant's values (cost-sensitivity D2)
         from .sensitivity import applyOverrides
         scenario = applyOverrides(scenario, parms['overrides'])
     if scenario is None:
-        raise ValueError(tr_msg('The economic scenario of the run does not exist anymore.'))
+        scenario = deletedScenario(scenario_id)
     sc = scenario['scenario']
     pipes, bundles = pipeInfo(cur), getPipeBundles(cur)
     lengths = lineLengths(cur, schema)
@@ -728,14 +727,28 @@ def costReport(cur, config):
     return report
 
 
+def deletedScenario(scenario_id):
+    """stands in for the scenario of a saved run that was deleted since (economic-scenario-ui D5): the report shows the
+    saved terms and names the scenario as deleted"""
+    return {'scenario': {'name': tr_msg('deleted scenario (ID {})').format(scenario_id), 'default_surface': 'paved'}, 'deleted': True,
+            'groups': {}, 'levels': {}, 'curves': {}, 'trench': {}, 'components': {}}
+
+
 def scenarioSections(report, config, scenario):
     """the economic scenario as input of a report: parameters, prices, levels, profile, curves, trench costs"""
+    if scenario.get('deleted'):
+        report.section(tr_msg('Economic scenario'), '<p class="note">{}</p>'.format(esc(tr_msg(
+            'The economic scenario of this run was deleted after the run; its inputs cannot be shown. The net present value and its terms '
+            'below were saved at the run.'))), 3)
+        return
+    from .economic_data import pumpCosts
     sc = scenario['scenario']
+    pumps = pumpCosts(scenario)
     report.section(tr_msg('Economic scenario'), table([tr_msg('Parameter'), tr_msg('Value')], [
         [tr_msg('Name'), sc.get('name')], [tr_msg('Interest [%/a]'), sc.get('interest_pct')], [tr_msg('Period [a]'), sc.get('period_a')],
         [tr_msg('Residual value'), tr_msg('yes') if sc.get('residual_value') else tr_msg('no')], [tr_msg('Default surface'), tr_msg(sc.get('default_surface') or '')],
-        [tr_msg('Electricity profile file'), sc.get('el_profile_file') or tr_msg('flat')], [tr_msg('Pumps [€/kW]'), sc.get('pump_costs_eur7kw')],
-        [tr_msg('Pump maintenance [%/a]'), sc.get('pump_maintenance_pct')], [tr_msg('Pump lifetime [a]'), sc.get('pump_lifetime_a')],
+        [tr_msg('Electricity profile file'), sc.get('el_profile_file') or tr_msg('flat')], [tr_msg('Pumps [€/kW]'), pumps['b_eur']],
+        [tr_msg('Pump maintenance [%/a]'), pumps['maintenance_pct']], [tr_msg('Pump lifetime [a]'), pumps['lifetime_a']],
         [tr_msg('Example values'), tr_msg('yes') if sc.get('example') else tr_msg('no')]], numeric={1}), 3)
     group_rows = [[tr_msg(g), None if r.get('start_price') is None else float(r['start_price']), None if r.get('escalation_pct') is None else float(r['escalation_pct']),
                    r.get('description') or ''] for g, r in sorted(scenario['groups'].items())]
@@ -1393,7 +1406,7 @@ def versionNpvReport(cur, config):
     parms, row = data['parms'], data['row']
     scenario = loadScenario(cur, parms['scenario']) if parms.get('scenario') is not None else None
     if scenario is None:
-        raise ValueError(tr_msg('The economic scenario of the calculation does not exist anymore.'))
+        scenario = deletedScenario(parms.get('scenario'))
     sc = scenario['scenario']
     stages = row.get('stages') or []
     # a network built in stages: the last stage holds every line

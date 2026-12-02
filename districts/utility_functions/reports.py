@@ -88,6 +88,11 @@ def fillScenarioCombo(cur,combo):
     cur.execute("SELECT id, name FROM public.economic_scenarios ORDER BY id;")
     for row in cur.fetchall():
         combo.addItem(row['name'],row['id'])
+    # the project's active scenario (economic-scenario-ui D2)
+    from .economic_data import activeScenario
+    index=combo.findData(activeScenario(cur))
+    if index>=0:
+        combo.setCurrentIndex(index)
 
 
 def _money(value):

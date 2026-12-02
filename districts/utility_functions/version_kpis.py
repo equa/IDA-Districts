@@ -85,9 +85,8 @@ def versionKpis(cur, config, scenario_id=None, settings=None, profile_dir=None):
     out.update(peakAndDeficits(cur, config))
     out['comfort_deficits'] = comfortDeficits(cur, config)
     if scenario_id is None:
-        cur.execute('SELECT id FROM public.economic_scenarios ORDER BY id LIMIT 1;')
-        row = cur.fetchone()
-        scenario_id = row['id'] if row else None
+        from .economic_data import activeScenario
+        scenario_id = activeScenario(cur)
     out['economics'] = economics(cur, config, scenario_id, settings or {}, profile_dir, heat_total)
     collectors = collectorKpis(cur, config, basis)
     if collectors:
