@@ -8727,6 +8727,18 @@ Mit Mutterversion vergleichen: zeigt statt des Durchmessers die Differenz des Ro
             <translation>Das Simulationsmodell wurde noch nicht erstellt!</translation>
         </message>
         <message>
+            <source>OSM preview not available offline</source>
+            <translation>OSM-Vorschau offline nicht verfügbar</translation>
+        </message>
+        <message>
+            <source>Energy plants: heat fed into the network counts as heating, heat taken out of the network as cooling.</source>
+            <translation>Energiezentralen: Ins Netz eingespeiste Wärme zählt als Heizung, dem Netz entnommene Wärme als Kühlung.</translation>
+        </message>
+        <message>
+            <source>The plant KPIs of this version were simulated with the old sign convention (heat fed into the network as negative cooling); build and simulate the network again.</source>
+            <translation>Die Kennzahlen der Energiezentralen dieser Version wurden mit der alten Vorzeichenkonvention simuliert (eingespeiste Wärme als negative Kühlung); Netz neu erstellen und simulieren.</translation>
+        </message>
+        <message>
             <source>Splitting the lines at energy plants and customers</source>
             <translation>Trassen werden bei Energiezentralen und Abnehmern geteilt</translation>
         </message>

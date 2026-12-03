@@ -1,6 +1,6 @@
 # Known findings of mypy (test/test_static_mypy.py): count, file, error code, message (tab separated).
 # Written with: python -m pytest test/test_static_mypy.py --update-mypy-baseline
-# Only remove findings here by fixing them. mypy 2.4.1, 973 findings.
+# Only remove findings here by fixing them. mypy 2.4.1, 970 findings.
 2	GenerateNetworkTopology.py	attr-defined	"str" has no attribute "close"
 1	GenerateNetworkTopology.py	attr-defined	"str" has no attribute "cursor"
 65	GenerateNetworkTopology.py	attr-defined	"str" has no attribute "execute"
@@ -12,9 +12,9 @@
 1	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "cancel"
 2	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "close"
 1	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "cursor"
-54	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "execute"
+52	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "execute"
 5	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "fetchall"
-9	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "fetchone"
+8	PipeLayingAlgorithm.py	attr-defined	"str" has no attribute "fetchone"
 2	districts.py	union-attr	Item "None" of "Any | None" has no attribute "execute"
 2	districts.py	union-attr	Item "None" of "Any | None" has no attribute "fetchall"
 4	districts.py	union-attr	Item "None" of "Any | None" has no attribute "itemFromIndex"

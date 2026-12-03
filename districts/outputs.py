@@ -9,7 +9,7 @@ from .utility_functions.db import (
     getUsedFilteredFeatureTemplates,
 )
 from .utility_functions.files import (
-    readFileToString, writePropertyListIDMToFile, writeRequestedOutputs, writeToFileFromList,
+    readFileToString, writeKpiConvention, writePropertyListIDMToFile, writeRequestedOutputs, writeToFileFromList,
 )
 from .utility_functions.ida_components import (
     getCompClass, getCompName, getCompPerName, getCompTemplate, getIDAListComponents, propertyListCompsIDM,
@@ -304,8 +304,12 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
     try:    
         if requestedOutputs['qsup_ep_kpi']:   
             sensor_id=added_sensor_info['qsup_ep']
-            filedata.append("""((MODEL :N "Qsup_ep" :T |Gain|))
+            # the meter counts heat from the network into the plant as positive; -1 makes heat fed into the network
+            # positive (Qsup_heat_ep) and heat taken out negative (Qsup_cold_ep), as in the heat balance
+            filedata.append("""((MODEL :N "Qsup_ep" :T |Gain|)
+ (:PAR :N |k| :V -1))
 (:EO :N "Qsup_ep_sepsign" :T SEPSIGN)\n""")
+            writeKpiConvention(config)
             connections.append(""" (("Qsup_ep" |u|) "Int_Ref_Sensor_Target_{}_X_X_X_{}" 0 0 NIL)
  (("Qsup_ep_sepsign" INSIGNALLINK) ("Qsup_ep" |y|) 0 0 NIL)""".format(sensor_id,network))  
         

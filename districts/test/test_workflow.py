@@ -39,7 +39,7 @@ from districts.utility_functions.compat import MessageWarning
 from districts.utility_functions.db import MATERIAL_MECHANICAL_COLUMNS, PIPE_TWIN_COLUMNS
 from districts.utility_functions.economic_data import PIPE_COST_COLUMNS
 from districts.utility_functions.dialog import addParmTableRow, checkState, closeDialog, uncheckState
-from districts.utility_functions.files import districtsModelerTempDir
+from districts.utility_functions.files import PLANT_KPI_SIGN, districtsModelerTempDir, loadKpiConvention
 from districts.utility_functions.height_check import HEIGHT_CHECK_PROPERTY
 from districts.utility_functions.zeta import ZETA_DEFAULTS, ZETA_PROPERTY, loadZetaValues, saveZetaValues, zetaTables
 from districts.utility_functions.invoke import setFeatureParm
@@ -1133,6 +1133,23 @@ GROUP BY l.id ORDER BY l.id;""".format(v=v))  # nosec B608
         errors.check()
         assert table_names(plugin, 'customer\\_s\\_%'), "no customer result tables"
         assert table_names(plugin, 'line\\_s\\_%'), "no line result tables"
+
+    @pytest.mark.ida
+    def test_plant_kpis_heat_into_network(self, wf, errors):
+        # result-ui-fixes: a heating plant's heat into the network is Qsup_heat_ep, positive
+        self._require_simulation(wf)
+        only_for(wf, HEATING)
+        plugin = wf.plugin
+        if not table_names(plugin, 'kpi\\_%'):
+            pytest.skip("no KPI tables requested")
+        plugin.cur.execute('SELECT * FROM "{}".kpi_1;'.format(plugin.config['versionName']))  # nosec B608
+        kpi = plugin.cur.fetchone()
+        if kpi.get('qsup_heat_ep') is None:
+            pytest.skip("plant supply KPIs not requested")
+        heat = float(kpi['qsup_heat_ep'])
+        assert heat > 0
+        assert abs(float(kpi.get('qsup_cold_ep') or 0)) <= 0.01 * heat
+        assert loadKpiConvention(plugin.config) == PLANT_KPI_SIGN
 
     @pytest.mark.ida
     def test_show_customer_load_on_map(self, wf, errors):

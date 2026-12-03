@@ -397,7 +397,6 @@ class PipeLayingDialog(QDialog):
         
         #customer connection mode
         self.customer_connection_mode=QComboBox()
-        #self.customer_connection_mode.addItems(['shortest-way-connection','loop-in-connection'])
         self.customer_connection_mode.addItems(['shortest-way-connection'])
         
         #tolerance

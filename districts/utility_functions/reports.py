@@ -15,7 +15,7 @@ from qgis.core import (
 from qgis.utils import iface
 from .compat import MessageCritical
 from .db import getNetworks, getPipeInfo
-from .files import districtsModelerTempDir, loadModellingSettings, loadProjectConfig, loadSimulatedOutputs
+from .files import PLANT_KPI_SIGN, districtsModelerTempDir, loadKpiConvention, loadModellingSettings, loadProjectConfig, loadSimulatedOutputs
 from .network_economics import evaluateVersion
 from .version_kpis import networkKpis
 from .show_on_map import renderMapPlot, showOnMapMemoryLayer
@@ -138,6 +138,17 @@ def energyRows(basis,npv=None):
         rows.append([tr_msg('Carriers in use without a price (valued with 0)'),', '.join(tr_msg(CARRIER_LABELS.get(c,c)) for c in basis['costs']['no_price'])])
     return rows
 
+
+def plantKpiNotes(kpis,plant_kpi_sign):
+    """notes under the KPI table when it holds plant supply KPIs: the sign convention, and a warning for a build
+    from before the convention (its plant heat is in Qsup_cold_ep)"""
+    names={name for d in kpis for name in d}
+    if not names & {'qsup_heat_ep','qsup_cold_ep','qsup_ep'}:
+        return []
+    notes=[tr_msg('Energy plants: heat fed into the network counts as heating, heat taken out of the network as cooling.')]
+    if plant_kpi_sign<PLANT_KPI_SIGN:
+        notes.append(tr_msg('The plant KPIs of this version were simulated with the old sign convention (heat fed into the network as negative cooling); build and simulate the network again.'))
+    return notes
 
 def collectorRows(kpis):
     """[label, value] rows of the Ground collectors section from version_kpis.collectorKpis"""
@@ -597,6 +608,15 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
                 frame.attemptResize(QgsLayoutSize(width, max(10, table.totalHeight()), QgsUnitTypes.LayoutMillimeters))
                 frame.attemptMove(QgsLayoutPoint(20, y_layout, QgsUnitTypes.LayoutMillimeters),page=current_page - 1)
                 y_layout +=table.totalHeight() + 5
+
+                for note in plantKpiNotes(kpis,loadKpiConvention(config)):
+                    label_note=QgsLayoutItemLabel(layout)
+                    label_note.setText(note)
+                    label_note.setTextFormat(textFormat(font_table))
+                    label_note.attemptMove(QgsLayoutPoint(20, y_layout, QgsUnitTypes.LayoutMillimeters),page=current_page - 1)
+                    label_note.attemptResize(QgsLayoutSize(170, 10, QgsUnitTypes.LayoutMillimeters),True)
+                    layout.addLayoutItem(label_note)
+                    y_layout+=10
 
             except Exception:
                 QgsMessageLog.logMessage(

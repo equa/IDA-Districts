@@ -19,6 +19,25 @@ from qgis.core import (
 )
 
 
+OSM_TILE_TEST_URL = "https://tile.openstreetmap.org/0/0/0.png"
+
+
+def osmTilesReachable(timeout_ms=2000):
+    """True if the OSM tile server answers; through QgsNetworkAccessManager so the QGIS proxy applies as for the tiles"""
+    from qgis.core import QgsNetworkAccessManager
+    from qgis.PyQt.QtCore import QUrl
+    from qgis.PyQt.QtNetwork import QNetworkRequest
+    from .utility_functions.compat import MessageInfo, NetworkNoError
+    try:
+        request = QNetworkRequest(QUrl(OSM_TILE_TEST_URL))
+        request.setTransferTimeout(timeout_ms)
+        reply = QgsNetworkAccessManager.instance().blockingGet(request)
+        return reply.error() == NetworkNoError
+    except Exception:
+        QgsMessageLog.logMessage(traceback.format_exc(), "Districts", MessageInfo)
+        return False
+
+
 def get_overpass_bbox():
     # Current visible map extent
     canvas = iface.mapCanvas()

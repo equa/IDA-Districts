@@ -572,42 +572,22 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
         #add customer connection restrictions
         customerConnConstr=self.customerConnConstr(mode)
         
-        if self.customer_connection_mode=='shortest-way-connection': 
-            dprint('shortest-way-connection')
-            # the nearest street of each customer is searched with the spatial index; all streets with the minimal distance get a connection
-            sql="""With nearest AS(
-                    SELECT c.id, (SELECT ST_Distance(st.geom,ST_Force2D(c.geom)) FROM temp.streets_help st ORDER BY st.geom <-> ST_Force2D(c.geom) LIMIT 1) AS dist
-                        FROM temp.customers c WHERE {}=ANY(c.network) {}
-                ), candidates AS(
-                    SELECT c.id, ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)) AS geom
-                        FROM nearest n, temp.customers c, temp.streets_help st
-                        WHERE c.id=n.id AND ST_DWithin(st.geom,ST_Force2D(c.geom),n.dist+0.001)
-                )
-                INSERT INTO temp.streets_help(geom)
-                    SELECT geom FROM (SELECT geom, ST_Length(geom) AS length, min(ST_Length(geom)) OVER (PARTITION BY id) AS min_dist FROM candidates) a
-                    WHERE length=min_dist;""".format(self.network,customerConnConstr) # nosec B608
-            dprint("""insert customer connections: {}""".format(sql))
-            self.cur.execute(sql)
-        if self.customer_connection_mode=='loop-in-connection':  
-            sql="""SELECT count(id) AS numberofid FROM temp.customers;""";
-            dprint("""insert customer connections: {}""".format(sql))
-            self.cur.execute(sql)
-            numberofid =self.cur.fetchone()['numberofid']
-            dprint(numberofid)
-            for i in range(0,numberofid):
-                sql="""With sub AS(
-                        With sub AS(
-                                    SELECT c.id AS id, Max(heat_e_kwh / ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))) AS min_dist FROM temp.streets_help st, temp.customers c WHERE c.id NOT IN (SELECT c.id FROM temp.streets_help st,temp.customers c WHERE st_dwithin(c.geom,st.geom,{})) GROUP BY c.id ORDER BY min_dist DESC LIMIT 1
-                                )
-                                SELECT min(st_length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))) AS length,sub.id FROM temp.streets_help st, temp.customers c, sub WHERE c.id=sub.id GROUP BY sub.id
-                            )
-                            INSERT INTO temp.streets_help(geom) 
-                                SELECT ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)) AS line
-                                    FROM sub, temp.customers c, temp.streets_help st
-                                    WHERE ST_length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))=sub.length AND c.id=sub.id {};""".format(self.tolerance,customerConnConstr) # nosec B608
-                dprint("""insert customer connections: {}""".format(sql))
-                self.cur.execute(sql)
-                
+        dprint('shortest-way-connection')
+        # the nearest street of each customer is searched with the spatial index; all streets with the minimal distance get a connection
+        sql="""With nearest AS(
+                SELECT c.id, (SELECT ST_Distance(st.geom,ST_Force2D(c.geom)) FROM temp.streets_help st ORDER BY st.geom <-> ST_Force2D(c.geom) LIMIT 1) AS dist
+                    FROM temp.customers c WHERE {}=ANY(c.network) {}
+            ), candidates AS(
+                SELECT c.id, ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)) AS geom
+                    FROM nearest n, temp.customers c, temp.streets_help st
+                    WHERE c.id=n.id AND ST_DWithin(st.geom,ST_Force2D(c.geom),n.dist+0.001)
+            )
+            INSERT INTO temp.streets_help(geom)
+                SELECT geom FROM (SELECT geom, ST_Length(geom) AS length, min(ST_Length(geom)) OVER (PARTITION BY id) AS min_dist FROM candidates) a
+                WHERE length=min_dist;""".format(self.network,customerConnConstr) # nosec B608
+        dprint("""insert customer connections: {}""".format(sql))
+        self.cur.execute(sql)
+    
     def generateTopology(self,version):
         # split the streets and connections at their intersections (formerly a PostGIS topology, which took most of the time)
         sql="ALTER TABLE temp.streets_help DROP COLUMN IF EXISTS topo_geom;"

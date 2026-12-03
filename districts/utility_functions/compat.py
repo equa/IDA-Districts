@@ -60,3 +60,8 @@ if QT6:
 else:
     PolygonPropertyHeight = QgsPolygon3DSymbol.PropertyHeight
     PolygonPropertyExtrusionHeight = (QgsPolygon3DSymbol.PropertyExtrusionHeight)
+from qgis.PyQt.QtNetwork import QNetworkReply
+if QT6:
+    NetworkNoError = QNetworkReply.NetworkError.NoError
+else:
+    NetworkNoError = QNetworkReply.NoError

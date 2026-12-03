@@ -121,6 +121,9 @@ def interpolationHours(start_h,end_h,dt_s):
     return np.arange(start_h-start_h%dt, end_h-end_h%dt+dt, dt)
 
 def importMeasurementData(dlg,config,cur,plugin_dir,conn):
+    if not config.get('versionName'):
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        return False
     source=dlg.lineEditSourceName.text()
     feature_type='customers' if dlg.rbtn_customers.isChecked() else ('energy_plants' if dlg.rbtn_plants.isChecked() else 'lines')
     if not checkImportData(dlg,source,cur,config,feature_type):

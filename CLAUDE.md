@@ -115,6 +115,10 @@ say what each git command does before you run it.
   into the project's `climate\climate` and every template folder at each network build, the climate dialog and before
   a template opens; networks and the supervisory model copy the project's macro. No climate macro files are shipped;
   names read elsewhere (`climate_processor`, `vel`, `ISolar`, `TGround`, `TDuct`, `IGlob`, `albedo`) must stay.
+- Plant supply KPIs (change result-ui-fixes): the plant sensor `Qsup_ep` in `outputs.py` has the gain -1 of the heat
+  balance (IDA: heat into the network positive), so `Qsup_heat_ep` is heat fed in and `Qsup_cold_ep` heat taken out;
+  `versions/<version>/kpi_convention.json` (`writeKpiConvention`/`loadKpiConvention`, files.py) marks the build, and
+  `reports.plantKpiNotes` warns for a build without it. Customer KPIs count demand (heat out of the network) positive.
 - Representative periods (`representative_periods.py`, `utility_functions/periods.py`):
   a period run keeps the result tables of each week as `<table>_period<k>`
   and writes `versions/<version>/periods.json`; the economic evaluation

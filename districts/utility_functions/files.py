@@ -1,5 +1,6 @@
 from .translations import tr_msg
 import os
+import json
 import shutil
 from .compat import MessageCritical
 from .db import getUsedFeatureTemplates
@@ -173,6 +174,24 @@ def writeRequestedOutputs(config,requestedOutputs):
     with open(file, "w") as myfile:   
         myfile.write(str(requestedOutputs))
         
+KPI_CONVENTION_FILE="kpi_convention.json"
+# 2: plant supply KPIs counted as heat into the network (result-ui-fixes); no file: built before, plant heat in Qsup_cold_ep
+PLANT_KPI_SIGN=2
+
+def writeKpiConvention(config):
+    path=os.path.join(config['pathProjects']+config['projectName'],'versions',config['versionName'],KPI_CONVENTION_FILE)
+    with open(path,'w') as myfile:
+        json.dump({'plant_kpi_sign': PLANT_KPI_SIGN},myfile)
+
+def loadKpiConvention(config):
+    """plant_kpi_sign of the version's last network build, 1 for a build without the file"""
+    path=os.path.join(config['pathProjects']+config['projectName'],'versions',config['versionName'],KPI_CONVENTION_FILE)
+    try:
+        with open(path) as myfile:
+            return json.load(myfile).get('plant_kpi_sign',1)
+    except (OSError,ValueError):
+        return 1
+
 def writeSimulatedOutputs(config,simulatedOutputs):
     file=config['pathProjects']+config['projectName']+"\\versions\\"+config['versionName']+"\\simulatedOutputs.txt"
     with open(file, "w") as myfile:   

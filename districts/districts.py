@@ -48,11 +48,11 @@ from .ida_import_dialog import (
     ImportGeoDataDlg, ImportNetworkTopologyFromLayer, ImportOSMDlg, ImportPointLayer, PipeBundleEditor,
 )
 from .ida_mosim import (
-    addBoreholefieldTableRow, buildModel, openSupervisoryCtrl, runModel, setBoreholeFieldSettings,
+    addBoreholefieldTableRow, buildModel, openModel, openSupervisoryCtrl, runModel, setBoreholeFieldSettings,
     setModellingSettings, setRequestedOutputs, showBoreholeFieldSettingsData,
 )
 from .ida_mosim_dialog import (
-    BuildNetworkModelDialog, CalibrateCustomers, FeatureModelParmDlg, ModellingSettings,
+    BuildNetworkModelDialog, CalibrateCustomers, FeatureModelParmDlg, ModellingSettings, OpenModelDialog,
     RequestedOutputsDialog, RunNetworkModelDialog,
 )
 from .ida_ph import (
@@ -81,7 +81,7 @@ from .ida_rv_dialog import (
     IDADistrictsPathReportsDialog, ImportMeasuremntsDialog, LoadResultsDialog, NetworkReportDialog,
     PlotLoadProfilesDialog, ShowOnMapDialog,
 )
-from .osm import WorkerOSMImport, get_overpass_bbox
+from .osm import WorkerOSMImport, get_overpass_bbox, osmTilesReachable
 from .pipe_sizing import loadPipes, rejectPipeSizingResults, savePipeSizingResults, startPipeSizing
 from .dynamic_pipe_sizing import DynamicPipeSizingDialog
 from .update_sensors import UpdateSensors
@@ -1459,32 +1459,26 @@ class Districts:
                     return
                 dir=self.config['pathProjects']+'{}\\versions\\{}'.format(self.config['projectName'],self.config['versionName'])
                 submodels=getNetworkFileSubmodels(dir) if mode=='network' else getBuildingFileSubmodels(dir) 
-                if submodels:
-                    submodel=submodels[0]
-                else:
+                submodels=[i for i in submodels if os.path.exists(os.path.join(dir,'{}_{}.idm'.format(mode,i)))]
+                if not submodels:
                     self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Simulation model has not yet been built!"), level=MessageInfo)
                     return False
-                fname=dir+'\\{}_{}.idm'.format(mode,submodel)
-                if os.path.exists(fname):
-                    dprint(fname)
-                    worker_openNetwork = WorkerOpenModelCmd(fname,self.config,submodel=submodel)
-                    QThreadPool.globalInstance().start(worker_openNetwork) 
+                if len(submodels)==1:
+                    worker_openNetwork = WorkerOpenModelCmd(os.path.join(dir,'{}_{}.idm'.format(mode,submodels[0])),self.config,submodel=submodels[0])
+                    QThreadPool.globalInstance().start(worker_openNetwork)
                     worker_openNetwork.signals.error.connect(show_error_message)
                     worker_openNetwork.signals.progress.connect(self.dlg.update_progress)
                     worker_openNetwork.signals.finished.connect(self.dlg.update_finished)
-                    """
-                    self.dlg_openModel=OpenModelDialog(self.dlg,mode)
-                    self.dlg_openModel.combo_submodels.addItem(tr('@default','check_all_items'))
-                        self.dlg_openModel.combo_submodels.addItems(submodels)
-                        for i in range(len(submodels)):
-                            self.dlg_openModel.combo_submodels.setItemChecked(i+1,False)
-                        self.dlg_openModel.show()
-                        self.dlg_openModel.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_openModel))
-                        self.dlg_openModel.btn_openModel.clicked.connect(lambda: openModel(self.dlg_openModel,self.plugin_dir,self.config,mode))  
-                    """
-                    
-                else:
-                    self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Simulation model has not yet been built!"), level=MessageInfo)
+                    return True
+                self.dlg_openModel=OpenModelDialog(self.dlg,mode)
+                self.dlg_openModel.combo_submodels.addItem(tr('@default','check_all_items'))
+                self.dlg_openModel.combo_submodels.addItems(submodels)
+                for i in range(len(submodels)):
+                    self.dlg_openModel.combo_submodels.setItemChecked(i+1,False)
+                self.dlg_openModel.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_openModel))
+                self.dlg_openModel.btn_openModel.clicked.connect(lambda: openModel(self.dlg_openModel,self.plugin_dir,self.config,mode))
+                self.dlg_openModel.show()
+                return True
             else:
                 self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
@@ -1722,12 +1716,15 @@ class Districts:
 
             canvas = iface.mapCanvas()
 
-            # OSM layer (Web Mercator)
-            url_with_type = "type=xyz&url=https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-            osm_layer = QgsRasterLayer(url_with_type, "OSM Base Map", "wms")  # "wms" works for XYZ layers in Python API
-
-            if not osm_layer.isValid():
-                raise Exception("OSM layer failed to load!")
+            # offline the tile requests would only fill the message log; checked once per opening of the tab
+            osm_layer = None
+            if osmTilesReachable():
+                url_with_type = "type=xyz&url=https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                osm_layer = QgsRasterLayer(url_with_type, "OSM Base Map", "wms")  # "wms" works for XYZ layers in Python API
+            if osm_layer is None or not osm_layer.isValid():
+                self.dlg.labelOsmPreview.clear()
+                self.dlg.labelOsmPreview.setText(tr_msg("OSM preview not available offline"))
+                return
 
             # Transform canvas extent from current CRS to OSM CRS (EPSG:3857)
             crs_src = canvas.mapSettings().destinationCrs()
