@@ -39,6 +39,9 @@ def warningText(feature, t_name, warning):
     if kind == 'macro_pump':
         return tr_msg('{} template {}: pump {} in {} is not analysed; add it if it moves network water.').format(
             tr('@default', feature), t_name, detail, name)
+    if kind == 'unknown_pump':
+        return tr_msg('{} template {}: component {} looks like a pump but its type is not known; add it if it moves '
+                      'network water.').format(tr('@default', feature), t_name, detail)
     if kind == 'unreadable':
         return tr_msg('{} template {}: {} cannot be read ({}).').format(tr('@default', feature), t_name, name, detail)
     return tr_msg('{} template {}: file not found ({}).').format(tr('@default', feature), t_name, name)

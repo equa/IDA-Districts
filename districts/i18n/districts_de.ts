@@ -9339,6 +9339,10 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <translation>{} Vorlage {}: Pumpe {} in {} wird nicht untersucht; füge sie hinzu, wenn sie Netzwasser fördert.</translation>
         </message>
         <message>
+            <source>{} template {}: component {} looks like a pump but its type is not known; add it if it moves network water.</source>
+            <translation>{} Vorlage {}: Komponente {} sieht wie eine Pumpe aus, ihr Typ ist aber unbekannt; füge sie hinzu, wenn sie Netzwasser fördert.</translation>
+        </message>
+        <message>
             <source>{} template {}: {} cannot be read ({}).</source>
             <translation>{} Vorlage {}: {} kann nicht gelesen werden ({}).</translation>
         </message>

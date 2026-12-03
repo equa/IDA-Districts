@@ -20,7 +20,10 @@ say what each git command does before you run it.
 - Requested outputs, the IDA templates and the network pump list
   (`networkPumps.json`, from `utility_functions/template_graph.py` and
   `network_pumps.py`) live per project, not per version: outputs are written
-  into the project's templates.
+  into the project's templates. Pump types and their power variable: the
+  table `template_graph.PUMP_TYPES` (NMF `PPUMP`, Modelica `|Pel|`; change
+  modelica-pump-detection); a type with "pump" outside it gives the warning
+  `unknown_pump`; the installed IDA library is never read.
 - Cost data: pipe columns and the economic scenario tables
   (`utility_functions/economic_data.py`, created by `upgrade.py` at every
   version load), electricity profiles in `<project>\prices\`; the evaluation

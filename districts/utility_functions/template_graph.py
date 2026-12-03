@@ -8,8 +8,11 @@ tanks (IN/OUT vs. coil HXIN/HXOUT), whose sides are separate circuits."""
 import os
 import re
 
-PUMP_TYPES = ('PUMP', 'PUMPMCTRL', 'PUMPCIRC')
-PUMP_VARIABLE = 'PPUMP'
+# type as the .idm writes it (Modelica types keep their bars) -> variable of the electrical power
+PUMP_TYPES = {'PUMP': 'PPUMP', 'PUMPMCTRL': 'PPUMP', 'PUMPCIRC': 'PPUMP', 'PUMPECTRL': 'PPUMP', 'PUMPUPE': 'PPUMP',
+              '|pumpLimitFlow|': '|Pel|', '|pumpVarSpeed|': '|Pel|'}
+# types with "pump" in the name that move no network water as a pump
+NOT_PUMP_TYPES = ('HP_B2B', 'HP_B2B_', 'Bi2UniSwitchPump')
 
 _HEADER = re.compile(r':N "([^"]+)" :T ([^\s)]+)')
 _LINK = re.compile(r'\(\("([^"]+)"\s+(\([^()]*\)|[^\s()]+)\)\s+\("([^"]+)"\s+(\([^()]*\)|[^\s()]+)\)')
@@ -98,16 +101,33 @@ def networkNodes(types, links):
     return seen
 
 
+def isUnknownPump(typ):
+    """A type that looks like a pump but is not in PUMP_TYPES (nor a heat pump or switch)."""
+    name = typ.strip('|')
+    if typ in PUMP_TYPES or name in NOT_PUMP_TYPES or 'pump' not in name.lower():
+        return False
+    return 'heatpump' not in name.lower()
+
+
+def pumpVariable(typ, listed):
+    """The type's power variable, spelled as the component lists it if it does."""
+    variable = PUMP_TYPES[typ]
+    same = [v for v in listed if v.strip('|').lower() == variable.strip('|').lower()]
+    return same[0] if same else variable
+
+
 def detectPumps(path):
     """Network pumps of the template file `path`: ([{'component', 'type', 'variable'}], [warnings]).
-    Pumps in the other .idm files of the template folder (macros) are not analysed; each gives a warning."""
+    Pumps in the other .idm files of the template folder (macros) are not analysed; each gives a warning, as does a
+    pump-like component of a type not in PUMP_TYPES."""
     with open(path, encoding='utf-8-sig', errors='replace') as f:
         text = f.read()
-    types, _, links = parseTemplate(text)
+    types, variables, links = parseTemplate(text)
     reached = {comp for comp, _ in networkNodes(types, links)}
-    pumps = [{'component': comp, 'type': typ, 'variable': PUMP_VARIABLE}
+    pumps = [{'component': comp, 'type': typ, 'variable': pumpVariable(typ, variables.get(comp, []))}
              for comp, typ in sorted(types.items()) if typ in PUMP_TYPES and comp in reached]
-    warnings = []
+    warnings = [('unknown_pump', os.path.basename(path), '{} ({})'.format(comp, typ))
+                for comp, typ in sorted(types.items()) if isUnknownPump(typ)]
     folder = os.path.dirname(path)
     for name in sorted(os.listdir(folder)):
         other = os.path.join(folder, name)
@@ -118,7 +138,8 @@ def detectPumps(path):
             except OSError as e:
                 warnings.append(('unreadable', name, str(e)))
                 continue
-            warnings += [('macro_pump', name, comp) for comp, typ in sorted(macro_types.items()) if typ in PUMP_TYPES]
+            warnings += [('macro_pump', name, comp) for comp, typ in sorted(macro_types.items())
+                         if typ in PUMP_TYPES or isUnknownPump(typ)]
     return pumps, warnings
 
 

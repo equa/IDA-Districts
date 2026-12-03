@@ -17,7 +17,8 @@ from districts.utility_functions.network_pumps import (
     loadPumpList, markMissing, mergeDetection, newEntry, prnColumns, pumpFilePath, removeEntry, savePumpList,
     templateEntries, variableSeries, detectProject,
 )
-from districts.utility_functions.template_graph import detectPumps, isFluidPort, portSide
+from districts.network_pumps_dialog import warningText
+from districts.utility_functions.template_graph import PUMP_TYPES, detectPumps, isFluidPort, portSide
 
 PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULTS = os.path.join(PLUGIN_DIR, 'templates', 'db_default_values')
@@ -71,7 +72,9 @@ def test_decentral_pumps_of_the_heat_pump_customer():
 
 def test_low_temperature_sample():
     root = sample('low_temperature_network')
-    assert network_pumps(root, 'customer', '4_simplified_consumer_hp') == ['PUMP', 'PUMP1']
+    # since the samples of December 2026 the substation pumps are Modelica pumpVarSpeed (modelica-pump-detection)
+    pumps = detectPumps(template_file(root, 'customer', '4_simplified_consumer_hp'))[0]
+    assert [(p['component'], p['variable']) for p in pumps] == [('pump_cooling_sub', '|Pel|'), ('pump_heating_sub', '|Pel|')]
     # the waste heat pump is on side B of the plant's heat exchanger
     assert network_pumps(root, 'energy_plant', '3_waste heat source') == []
     assert network_pumps(root, 'energy_plant', '2_borehole field') == []
@@ -82,6 +85,49 @@ def test_pressure_holding_pump_of_the_dynamic_optimization_sample():
 
 
 # ---------------------------------------------------------------- pump list
+def snippet(folder, typ, variable=None, name='t'):
+    """A template whose network connection feeds the component "p" of type `typ`."""
+    var = '\n (:VAR :N {} :V 0.0)'.format(variable) if variable else ''
+    text = ('((MODEL :N "PMT2mux_1_1_1_1" :T PMT2MUX))\n'
+            '((MODEL :N "p" :T {typ}){var})\n'
+            '((MODEL :N "hx" :T |hx|))\n'
+            '(CONNECTIONS\n'
+            ' (("PMT2mux_1_1_1_1" (|term| 1)) ("p" INLET) 0 0 NIL)\n'
+            ' (("p" OUTLET) ("hx" |liqA1|) 0 0 NIL))\n').format(typ=typ, var=var)
+    path = os.path.join(str(folder), name + '.idm')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return path
+
+
+@pytest.mark.parametrize('typ', sorted(PUMP_TYPES))
+def test_every_pump_type_found_with_its_variable(tmp_path, typ):
+    pumps, warnings = detectPumps(snippet(tmp_path, typ))
+    assert pumps == [{'component': 'p', 'type': typ, 'variable': PUMP_TYPES[typ]}] and warnings == []
+
+
+@pytest.mark.parametrize('typ, listed', [('PUMPECTRL', 'PPump'), ('|pumpVarSpeed|', 'Pel')])
+def test_variable_as_written_in_the_template(tmp_path, typ, listed):
+    assert detectPumps(snippet(tmp_path, typ, listed))[0][0]['variable'] == listed
+
+
+def test_unknown_pump_type_is_reported(tmp_path):
+    pumps, warnings = detectPumps(snippet(tmp_path, '|pumpNew|'))
+    assert pumps == [] and warnings == [('unknown_pump', 't.idm', 'p (|pumpNew|)')]
+    assert 'p (|pumpNew|)' in warningText('customer', 'c1', warnings[0])
+
+
+@pytest.mark.parametrize('typ', ['HP_B2B', '|Bi2UniSwitchPump|', '|heatpumpVS|'])
+def test_heat_pumps_and_switches_are_no_pumps(tmp_path, typ):
+    assert detectPumps(snippet(tmp_path, typ)) == ([], [])
+
+
+def test_unknown_pump_in_a_macro(tmp_path):
+    path = snippet(tmp_path, 'PUMP')
+    snippet(tmp_path, '|pumpNew|', name='macro')
+    assert detectPumps(path)[1] == [('macro_pump', 'macro.idm', 'p')]
+
+
 @pytest.fixture
 def project(tmp_path):
     """a project folder with two plugin templates"""
@@ -174,6 +220,14 @@ def test_pump_power_output_set_and_removed():
     assert [(v[':L'], v[':AS']) for v in var(pump, 'PPUMP')] == [('"PumpPower"', '"PUMP2"')]
     pump = pumpPowerComp(pump, {'"PUMP2"': 'PPUMP'}, False)
     assert all(':L' not in v for v in var(pump, 'PPUMP'))
+
+
+def test_pump_power_output_on_a_modelica_pump():
+    # pumpVarSpeed lists only |ctrl_var|; its power |Pel| gets a variable entry carrying the output
+    root = sample('low_temperature_network')
+    pump = component(template_components(root, 'customer', '4_simplified_consumer_hp'), 'pump_heating_sub')
+    pump = pumpPowerComp(pump, {'"pump_heating_sub"': '|Pel|'}, True)
+    assert [(v[':L'], v[':AS']) for v in var(pump, '|Pel|')] == [('"PumpPower"', '"pump_heating_sub"')]
 
 
 def test_pump_without_power_variable_gets_one():
