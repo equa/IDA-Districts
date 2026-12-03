@@ -1407,6 +1407,16 @@ li.checked::marker { content: &quot;\2612&quot;; }
               </property>
              </widget>
             </item>
+            <item row="0" column="4">
+             <widget class="QPushButton" name="btn_statics_results">
+              <property name="toolTip">
+               <string>tooltip_statics_results</string>
+              </property>
+              <property name="text">
+               <string/>
+              </property>
+             </widget>
+            </item>
            </layout>
           </item>
           <item>

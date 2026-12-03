@@ -6008,6 +6008,10 @@ p, li { white-space: pre-wrap; }
             <source>tooltip_statics_calculate</source>
             <translation type="unfinished">Calculate the statics: stresses, displacements, expansion pads and checks of the rigid steel pipes (in the background)</translation>
         </message>
+        <message>
+            <source>tooltip_statics_results</source>
+            <translation type="unfinished">Statics results: the result layers on the map (envelope or one load step), the worst pipes, the findings and the expansion pads</translation>
+        </message>
     </context>
     <context>
         <name>ExportResourceDialog</name>

@@ -198,6 +198,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_statics_model.setIconSize(QSize(btn_size, btn_size))
         self.btn_statics_calculate.setIcon(QIcon(":/images/themes/default/mActionCalculateField.svg"))
         self.btn_statics_calculate.setIconSize(QSize(btn_size, btn_size))
+        self.btn_statics_results.setIcon(QIcon(":/images/themes/default/mActionIdentify.svg"))
+        self.btn_statics_results.setIconSize(QSize(btn_size, btn_size))
         self.btn_ground_collectors.setIcon(QIcon(":/images/themes/default/mIconPolygonLayer.svg"))
         self.btn_ground_collectors.setIconSize(QSize(btn_size, btn_size))
         self.btn_pipe_bundle_types.setIcon(QIcon(os.path.join(plugin_dir, "icons/pipebundle.png")))

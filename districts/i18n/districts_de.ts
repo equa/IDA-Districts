@@ -5702,6 +5702,10 @@ li.checked::marker { content: "\2612"; }
             <source>tooltip_statics_calculate</source>
             <translation type="unfinished">Statik berechnen: Spannungen, Verschiebungen, Dehnungspolster und Nachweise der starren Stahlrohre (im Hintergrund)</translation>
         </message>
+        <message>
+            <source>tooltip_statics_results</source>
+            <translation type="unfinished">Statik-Ergebnisse: die Ergebnis-Layer auf der Karte (Umhüllende oder ein Lastschritt), die höchstbeanspruchten Rohre, die Befunde und die Dehnungspolster</translation>
+        </message>
     </context>
     <context>
         <name>ExportResourceDialog</name>
@@ -14361,6 +14365,170 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
         <message>
             <source>Component costs (factor)</source>
             <translation>Komponentenkosten (Faktor)</translation>
+        </message>
+    <message>
+            <source>heat-up</source>
+            <translation>Aufheizen</translation>
+        </message>
+        <message>
+            <source>cool-down</source>
+            <translation>Abkühlen</translation>
+        </message>
+        <message>
+            <source>reheat</source>
+            <translation>Wiederaufheizen</translation>
+        </message>
+        <message>
+            <source>μ min</source>
+            <translation>μ min</translation>
+        </message>
+        <message>
+            <source>μ max design</source>
+            <translation>μ max Bemessung</translation>
+        </message>
+        <message>
+            <source>μ max</source>
+            <translation>μ max</translation>
+        </message>
+        <message>
+            <source>envelope</source>
+            <translation>Umhüllende</translation>
+        </message>
+        <message>
+            <source>Statics findings</source>
+            <translation>Statik-Befunde</translation>
+        </message>
+        <message>
+            <source>Statics pads</source>
+            <translation>Statik-Dehnungspolster</translation>
+        </message>
+        <message>
+            <source>Statics elements</source>
+            <translation>Statik-Elemente</translation>
+        </message>
+        <message>
+            <source>Statics fatigue</source>
+            <translation>Statik-Ermüdung</translation>
+        </message>
+        <message>
+            <source>Statics results</source>
+            <translation>Statik-Ergebnisse</translation>
+        </message>
+        <message>
+            <source>(out of date)</source>
+            <translation>(veraltet)</translation>
+        </message>
+        <message>
+            <source>no verdict</source>
+            <translation>ohne Bewertung</translation>
+        </message>
+        <message>
+            <source>error</source>
+            <translation>Fehler</translation>
+        </message>
+        <message>
+            <source>warning</source>
+            <translation>Warnung</translation>
+        </message>
+        <message>
+            <source>Table 14, lower end</source>
+            <translation>Tabelle 14, unteres Ende</translation>
+        </message>
+        <message>
+            <source>Table 14, upper end</source>
+            <translation>Tabelle 14, oberes Ende</translation>
+        </message>
+        <message>
+            <source>View:</source>
+            <translation>Ansicht:</translation>
+        </message>
+        <message>
+            <source>Carrier pipe</source>
+            <translation>Mediumrohr</translation>
+        </message>
+        <message>
+            <source>Check</source>
+            <translation>Nachweis</translation>
+        </message>
+        <message>
+            <source>Load step</source>
+            <translation>Lastschritt</translation>
+        </message>
+        <message>
+            <source>Friction case</source>
+            <translation>Reibungsfall</translation>
+        </message>
+        <message>
+            <source>Utilisation</source>
+            <translation>Ausnutzung</translation>
+        </message>
+        <message>
+            <source>Fatigue utilisation</source>
+            <translation>Ermüdungsausnutzung</translation>
+        </message>
+        <message>
+            <source>Cycles</source>
+            <translation>Lastwechsel</translation>
+        </message>
+        <message>
+            <source>Cycles from</source>
+            <translation>Lastwechsel aus</translation>
+        </message>
+        <message>
+            <source>Severity</source>
+            <translation>Schwere</translation>
+        </message>
+        <message>
+            <source>Rule</source>
+            <translation>Regel</translation>
+        </message>
+        <message>
+            <source>Node</source>
+            <translation>Knoten</translation>
+        </message>
+        <message>
+            <source>Text</source>
+            <translation>Text</translation>
+        </message>
+        <message>
+            <source>Start (m)</source>
+            <translation>Beginn (m)</translation>
+        </message>
+        <message>
+            <source>Length (m)</source>
+            <translation>Länge (m)</translation>
+        </message>
+        <message>
+            <source>Thickness (mm)</source>
+            <translation>Dicke (mm)</translation>
+        </message>
+        <message>
+            <source>Movement (mm)</source>
+            <translation>Bewegung (mm)</translation>
+        </message>
+        <message>
+            <source>Pads</source>
+            <translation>Dehnungspolster</translation>
+        </message>
+        <message>
+            <source>No statics results: calculate the version first.</source>
+            <translation>Keine Statik-Ergebnisse: zuerst die Version berechnen.</translation>
+        </message>
+        <message>
+            <source>Results of {}, calculated {}.</source>
+            <translation>Ergebnisse von {}, berechnet {}.</translation>
+        </message>
+        <message>
+            <source>The results are out of date: the model or the inputs changed since; calculate again.</source>
+            <translation>Die Ergebnisse sind veraltet: das Modell oder die Eingaben haben sich seither geändert; neu berechnen.</translation>
+        </message>
+        <message>
+            <source>Pad lengths: {}</source>
+            <translation>Längen der Dehnungspolster: {}</translation>
+        </message>
+        <message>
+            <source>No pads.</source>
+            <translation>Keine Dehnungspolster.</translation>
         </message>
     </context>
 </TS>

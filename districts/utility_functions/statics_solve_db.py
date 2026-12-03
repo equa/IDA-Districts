@@ -889,6 +889,123 @@ def resultState(cur, schema):
     return sdb.STATE_CURRENT
 
 
+# ---------------------------------------------------------------- result views (change statics-result-layers)
+VIEW_ENVELOPE = 'envelope'
+FRICTION_CASES = (CASE_MIN, CASE_DESIGN, CASE_MAX)
+
+
+def resultViews():
+    """The envelope, then every load step with every friction case as (step, case)."""
+    return [VIEW_ENVELOPE] + [(s, c) for s in fe.STEP_NAMES for c in FRICTION_CASES]
+
+
+def _schema(schema):
+    if '"' in schema:
+        raise ValueError('invalid schema name {!r}'.format(schema))
+    return '"{}"'.format(schema)
+
+
+def _stepFilter(view):
+    #only the fixed step and case names reach the SQL: the layer URI is a plain string, so no driver quoting is at hand
+    step, case = view
+    if step not in fe.STEP_NAMES or case not in FRICTION_CASES:
+        raise ValueError('unknown result view {!r}'.format(view))
+    return "load_step = '{}' AND friction_case = '{}'".format(step, case)
+
+
+def elementsSql(schema, view=VIEW_ENVELOPE):
+    """Element rows of a view: the envelope keeps per element and carrier the row of the highest utilisation."""
+    table = '{}.statics_result_elements'.format(_schema(schema))
+    if view == VIEW_ENVELOPE:
+        #rows of one element share its geometry (one mesh per run); rows without a verdict sort last
+        return ('SELECT DISTINCT ON (model_pipe_id, carrier, ST_AsEWKB(geom)) * FROM {} '
+                'ORDER BY model_pipe_id, carrier, ST_AsEWKB(geom), utilisation DESC NULLS LAST').format(table)  # nosec B608
+    return 'SELECT * FROM {} WHERE {}'.format(table, _stepFilter(view))  # nosec B608
+
+
+def fatigueSql(schema):
+    """Fatigue envelope: per element and carrier the characteristic row of the highest fatigue utilisation."""
+    return ('SELECT DISTINCT ON (model_pipe_id, carrier, ST_AsEWKB(geom)) * FROM {}.statics_result_elements '
+            'WHERE fatigue_cycles IS NOT NULL '
+            'ORDER BY model_pipe_id, carrier, ST_AsEWKB(geom), fatigue_utilisation DESC NULLS LAST').format(_schema(schema))  # nosec B608
+
+
+def padsSql(schema, view=VIEW_ENVELOPE):
+    """Result nodes with a pad; the envelope keeps per node and pipe the row of the largest displacement."""
+    table = '{}.statics_result_nodes'.format(_schema(schema))
+    columns = '*, sqrt(coalesce(ux_mm, 0)^2 + coalesce(uy_mm, 0)^2 + coalesce(uz_mm, 0)^2) AS displacement_mm'
+    if view == VIEW_ENVELOPE:
+        return ('SELECT DISTINCT ON (model_pipe_id, ST_AsEWKB(geom)) {} FROM {} WHERE pad_thickness_mm > 0 '
+                'ORDER BY model_pipe_id, ST_AsEWKB(geom), displacement_mm DESC').format(columns, table)  # nosec B608
+    return 'SELECT {} FROM {} WHERE pad_thickness_mm > 0 AND {}'.format(columns, table, _stepFilter(view))  # nosec B608
+
+
+def findingsSql(schema):
+    return 'SELECT * FROM {}.statics_result_findings'.format(_schema(schema))  # nosec B608
+
+
+def _num(v):
+    return None if v is None else float(v)
+
+
+def pipeRows(cur, schema, view=VIEW_ENVELOPE):
+    """Per pipe and carrier the worst element of the view and the highest fatigue utilisation, worst first."""
+    cur.execute("""SELECT DISTINCT ON (e.model_pipe_id, e.carrier) e.id, e.model_pipe_id, e.carrier, p.line_id,
+            e.governing_check, e.load_step, e.friction_case, e.utilisation
+        FROM ({}) e LEFT JOIN {}.statics_model_pipes p ON p.id = e.model_pipe_id
+        ORDER BY e.model_pipe_id, e.carrier, e.utilisation DESC NULLS LAST;""".format(elementsSql(schema, view), _schema(schema)))  # nosec B608
+    rows = [dict(r) for r in cur.fetchall()]
+    cur.execute("""SELECT DISTINCT ON (model_pipe_id, carrier) model_pipe_id, carrier, fatigue_utilisation, fatigue_cycles,
+            fatigue_cycles_source
+        FROM ({}) f ORDER BY model_pipe_id, carrier, fatigue_utilisation DESC NULLS LAST;""".format(fatigueSql(schema)))  # nosec B608
+    fatigue = {(r['model_pipe_id'], r['carrier']): r for r in cur.fetchall()}
+    for r in rows:
+        f = fatigue.get((r['model_pipe_id'], r['carrier'])) or {}
+        r['utilisation'] = _num(r['utilisation'])
+        r['fatigue_utilisation'] = _num(f.get('fatigue_utilisation'))
+        r['fatigue_cycles'] = _num(f.get('fatigue_cycles'))
+        r['fatigue_cycles_source'] = f.get('fatigue_cycles_source')
+    rows.sort(key=lambda r: (r['utilisation'] is None, -(r['utilisation'] or 0),
+                             r['fatigue_utilisation'] is None, -(r['fatigue_utilisation'] or 0)))
+    return rows
+
+
+def findingRows(cur, schema):
+    """Findings with their stored text, errors first."""
+    cur.execute("""SELECT id, rule, severity, model_node_id, model_pipe_id, line_id, text FROM {}.statics_result_findings
+        ORDER BY severity <> 'error', rule, id;""".format(_schema(schema)))  # nosec B608
+    return [dict(r) for r in cur.fetchall()]
+
+
+def padRows(cur, schema):
+    """Pads of the last run with the largest lateral displacement they take up (the mu_min run sizes them)."""
+    run = lastRun(cur, schema)
+    if run is None:
+        return []
+    summary = run['summary'] or {}
+    if isinstance(summary, str):
+        summary = json.loads(summary)
+    cur.execute("""SELECT model_pipe_id, pad_thickness_mm, pad_length_m, max(abs(lateral_mm)) AS movement_mm
+        FROM {}.statics_result_nodes WHERE pad_thickness_mm > 0 AND friction_case = %s
+        GROUP BY model_pipe_id, pad_thickness_mm, pad_length_m;""".format(_schema(schema)), (CASE_MIN,))  # nosec B608
+    movement = {(r['model_pipe_id'], round(float(r['pad_thickness_mm']), 3), round(float(r['pad_length_m']), 3)): _num(r['movement_mm'])
+                for r in cur.fetchall()}
+    rows = []
+    for p in summary.get('pads') or []:
+        key = (p['model_pipe_id'], round(float(p['thickness_mm']), 3), round(float(p['length_m']), 3))
+        rows.append({'model_pipe_id': p['model_pipe_id'], 'line_id': p.get('line_id'), 'start_m': _num(p.get('start_m')),
+                     'length_m': _num(p['length_m']), 'thickness_mm': _num(p['thickness_mm']), 'movement_mm': movement.get(key)})
+    return rows
+
+
+def padSums(rows):
+    """Total pad length per thickness, thinnest first."""
+    sums: dict = {}
+    for r in rows:
+        sums[r['thickness_mm']] = sums.get(r['thickness_mm'], 0.0) + (r['length_m'] or 0.0)
+    return sorted(sums.items())
+
+
 # ---------------------------------------------------------------- texts
 def findingText(f):
     from .translations import tr_msg

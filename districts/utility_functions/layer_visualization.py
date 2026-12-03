@@ -723,6 +723,11 @@ def removeLayers():
     # imported here: cost_optimization_layers pulls in the hydraulic balancing
     from .cost_optimization_layers import layerInsertionAtTop, removeCostLayers
     removeCostLayers()
+    # statics model and results read the schema of the old version
+    from .statics_layers import removeStaticsLayers
+    from .statics_result_layers import removeStaticsResultLayers
+    removeStaticsLayers()
+    removeStaticsResultLayers()
     # the layers loaded next go to the top, not next to a layer the user had selected in a group
     layerInsertionAtTop()
     iface.mapCanvas().refresh()

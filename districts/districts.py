@@ -109,6 +109,7 @@ from .utility_functions.economic_data import ensurePipeCostColumns
 # aliased: ida_mosim.buildModel (network model) is imported above under the plain name
 from .utility_functions.statics_db import buildModel as buildStaticsModelTables, ensureStaticsParameters, formatReport
 from .utility_functions.statics_layers import loadStaticsLayers
+from .utility_functions.statics_result_layers import loadStaticsResultLayers, refreshStaticsResultLayers
 from .utility_functions import statics_solve_db
 from .utility_functions.statics_task import StaticsTask
 from .utility_functions.periods import loadPeriods
@@ -1025,6 +1026,8 @@ class Districts:
             self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('Building the statics model failed: {}').format(e), level=MessageCritical)
             return
         loadStaticsLayers(self.config)
+        #a shown result group follows the new model state ("out of date")
+        refreshStaticsResultLayers(self.config,self.cur)
         summary,details=formatReport(report)
         #not modal: the user checks the report against the map
         self.dlg_staticsReport=QMessageBox(self.dlg)
@@ -1066,6 +1069,11 @@ class Districts:
                 self.dlg_staticsCalcReport.setDetailedText(details)
                 self.dlg_staticsCalcReport.setModal(False)
                 self.dlg_staticsCalcReport.show()
+                results_dlg=getattr(self,'dlg_staticsResults',None)
+                if results_dlg is not None and results_dlg.isVisible():
+                    results_dlg.refresh(load_layers=True)
+                else:
+                    loadStaticsResultLayers(self.config,self.cur)
             elif payload is None:
                 self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('Statics calculation cancelled; the previous results are kept.'), level=MessageInfo)
             elif payload[0]=='refused':
@@ -1075,6 +1083,21 @@ class Districts:
                 self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('The statics calculation failed; the previous results are kept. See the message log.'), level=MessageCritical)
         self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done,periods=loadPeriods(self.config))
         QgsApplication.taskManager().addTask(self.statics_task)
+
+    def showStaticsResults(self):
+        """Opens the results dialog of the loaded version; it loads the result group."""
+        if not self.conn:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['versionName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+            return
+        from .statics_results_dialog import StaticsResultsDialog
+        previous=getattr(self,'dlg_staticsResults',None)
+        if previous is not None:
+            previous.close()
+        self.dlg_staticsResults=StaticsResultsDialog(self)
+        self.dlg_staticsResults.show()
 
     def manageEconomicScenarios(self):
         if self.conn:
@@ -1800,6 +1823,7 @@ class Districts:
             self.dlg.btn_statics_parameters.clicked.connect(lambda: self.manageStaticsParameters())
             self.dlg.btn_statics_model.clicked.connect(lambda: self.buildStaticsModel())
             self.dlg.btn_statics_calculate.clicked.connect(lambda: self.calculateStatics())
+            self.dlg.btn_statics_results.clicked.connect(lambda: self.showStaticsResults())
             self.dlg.btn_economic_scenarios.clicked.connect(lambda: self.manageEconomicScenarios())
             self.dlg.btn_manageCustomerTemplates.clicked.connect(lambda: self.manageTemplates('customer'))
             self.dlg.btn_manageEnergyPlantTemplates.clicked.connect(lambda: self.manageTemplates('energy_plant'))
