@@ -39,4 +39,4 @@
 ## 7. Validation
 
 - [x] 7.1 Local validation: from districts/, the QGIS Python runs `-m pytest` and it passes (with `-m "not ida"` without IDA Districts), including test_static_mypy.py and test_messages.py (QGIS 4.2, 2026-12-02: 879 passed, 48 skipped; test_dynamic_pipe_sizing failed once on an IDA timeout opening the model and passed alone)
-- [ ] 7.2 CI: commit, push to dev and watch the plugin-tests run until both QGIS jobs pass
+- [x] 7.2 CI: commit, push to dev and watch the plugin-tests run until both QGIS jobs pass (manual run 46893845781: QGIS 4.2 and 3.44 green)
