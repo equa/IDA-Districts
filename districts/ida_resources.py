@@ -959,8 +959,10 @@ def saveContent(plugin_dir,cur,config,dlg,id,table,columns,filter,dropdowns,trac
             "Districts",
             MessageCritical
         )
+        # the dialog stays open: without a message the edits look saved and are lost when it is closed
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Invalid input!"), level=MessageCritical)
         return False
-    
+
     if trace in ['conn_type_trace','bt_conns_trace']:
         dprint(dlg.traceTableValues)
         if [True for traceValue in dlg.traceTableValues if 
@@ -1203,6 +1205,8 @@ NULLABLE_COLUMNS=['p','mdot','costs','maintenance_pct','lifetime_a','p_max_bar',
     'start_price','escalation_pct','interest_pct','period_a','pump_costs_eur7kw','pump_maintenance_pct','pump_lifetime_a','el_profile_file','default_surface','min_bend_radius_m',
     'value','source']+MATERIAL_MECHANICAL_COLUMNS+list(PIPE_TWIN_COLUMNS)+PIPE_SERIES_COLUMNS[1:-1]  # value, source: statics_parameters (an empty limit is not set)
 
+DECIMAL_COMMA=re.compile(r'^\s*[-+]?\d*,\d+\s*$')
+
 def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
     values=[]
     p=False
@@ -1244,6 +1248,9 @@ def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
                     value=''
         if isinstance(value, str) and ':' in value and value.split(':')[0].isnumeric():
             value=value.split(':')[0]
+        # a decimal comma (German locale) would be saved as text and make the INSERT into a numeric column fail
+        if isinstance(value, str) and DECIMAL_COMMA.match(value):
+            value=value.strip().replace(',','.')
         if col not in checkBoxes and not value and columns[col] not in ['description']:
             return False
         if not isFloat(value) and value!='Null' or columns[col] in ['description']:
@@ -1277,6 +1284,7 @@ def saveTable(config,dlg,table,columns,dropdowns,openFnArg,checkBoxes,ok_fn,ok_f
             "Districts",
             MessageCritical
         )
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Invalid input!"), level=MessageCritical)
         return False
     delIfNotInDBIds(table,openFnArg,main.cur)
     if ok_fn:
