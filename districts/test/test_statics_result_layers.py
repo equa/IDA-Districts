@@ -129,7 +129,7 @@ class TestStaticsResults:
         group = srl.resultGroup()
         assert group is not None and group.name() == srl.groupName(statics_db.STATE_CURRENT)
         layers = srl.resultLayers()
-        assert set(layers) == {srl.FINDINGS, srl.PADS, srl.ELEMENTS, srl.FATIGUE}
+        assert set(layers) == {srl.FINDINGS, srl.PADS, srl.ELEMENTS, srl.FATIGUE, srl.FLEXIBLE}
         assert all(layer.isValid() for layer in layers.values())
         root = QgsProject.instance().layerTreeRoot()
         assert not root.findLayer(layers[srl.FATIGUE].id()).itemVisibilityChecked()
@@ -189,6 +189,27 @@ class TestStaticsResults:
             #a finding without a location is selected too (the provider returns it), there is only nothing to zoom to
             assert layer is srl.resultLayers()[srl.FINDINGS] and layer.selectedFeatureCount() == 1
             assert [f.id() for f in layer.getSelectedFeatures()] == [finding['id']]
+
+    def test_flexible_pipes(self, results):
+        """statics-plastic-flexible: the fifth layer, not switched by the view, and the flexible rows in the tab Pipes."""
+        from .test_statics_solve import flexible_line
+        plugin, v, dlg = results.plugin, results.version, results.dlg
+        with flexible_line(plugin, v) as lid:
+            ssd.writeResults(plugin.cur, v, ssd.calculate(plugin.cur, v))
+            dlg.refresh(load_layers=True)
+            flexible = srl.resultLayers()[srl.FLEXIBLE]
+            n = one(plugin, 'SELECT count(*) AS n FROM "{}".statics_result_flexible;'.format(v))['n']  # nosec B608
+            assert n > 0 and flexible.featureCount() == n and {f['line_id'] for f in flexible.getFeatures()} == {lid}
+            name = flexible.name()
+            dlg.combo_view.setCurrentIndex(1)
+            assert srl.resultLayers()[srl.FLEXIBLE] is flexible and flexible.name() == name and flexible.featureCount() == n
+            dlg.combo_view.setCurrentIndex(0)
+            row = [r for r in range(dlg.table_pipes.rowCount()) if dlg._row(dlg.table_pipes, r)['kind'] == 'flexible']
+            assert len(row) == n and dlg.table_pipes.item(row[0], 4).text() == ''
+            layer = dlg.showPipe(row[0])
+            assert layer is flexible and layer.selectedFeatureCount() == 1
+        ssd.writeResults(plugin.cur, v, ssd.calculate(plugin.cur, v))
+        dlg.refresh(load_layers=True)
 
     def test_out_of_date_after_rebuild(self, results, errors):
         plugin, v, dlg = results.plugin, results.version, results.dlg

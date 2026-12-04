@@ -5,6 +5,7 @@ cancel, skipped non-rigid lines, child version, the button with its background t
 
     python -m pytest test/test_statics_solve.py -v -s   (--keep-projects)
 """
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -37,6 +38,28 @@ def count(plugin, table, version=None):
 def rows(plugin, sql, args=None):
     plugin.cur.execute(sql, args)
     return plugin.cur.fetchall()
+
+
+@contextmanager
+def flexible_line(plugin, v):
+    """An end line on a tee with an isopex H-63 bundle (series, ratings and p_max_bar from the template), the model
+    rebuilt; afterwards the old bundle and model again (statics-plastic-flexible)."""
+    lid = one(plugin, """SELECT jc.lid FROM "{0}".junction_connections jc GROUP BY jc.lid
+        HAVING count(*) = 1 ORDER BY jc.lid LIMIT 1;""".format(v))['lid']  # nosec B608
+    old_bundle = one(plugin, 'SELECT pipe_bundle_type_id AS b FROM "{}".lines WHERE id = %s;'.format(v), (lid,))['b']  # nosec B608
+    pex = one(plugin, "SELECT id FROM public.pipes WHERE name = 'isoplus isopex H-63';")['id']
+    bundle = one(plugin, "INSERT INTO public.pipe_bundle_types (description) VALUES ('test isopex') RETURNING id;")['id']
+    plugin.cur.execute("""INSERT INTO public.bundle_pipes (pipe_bundle_type_id, sequence, pipe_id, x, y, ambient)
+        SELECT %s, sequence, %s, x, y, ambient FROM public.bundle_pipes WHERE pipe_bundle_type_id = %s;""", (bundle, pex, old_bundle))
+    plugin.cur.execute('UPDATE "{}".lines SET pipe_bundle_type_id = %s WHERE id = %s;'.format(v), (bundle, lid))  # nosec B608
+    try:
+        statics_db.buildModel(plugin.cur, v)
+        yield lid
+    finally:
+        plugin.cur.execute('UPDATE "{}".lines SET pipe_bundle_type_id = %s WHERE id = %s;'.format(v), (old_bundle, lid))  # nosec B608
+        plugin.cur.execute('DELETE FROM public.bundle_pipes WHERE pipe_bundle_type_id = %s;', (bundle,))
+        plugin.cur.execute('DELETE FROM public.pipe_bundle_types WHERE id = %s;', (bundle,))
+        statics_db.buildModel(plugin.cur, v)
 
 
 def calculate(state, **kw):
@@ -78,6 +101,11 @@ class TestStaticsSolve:
         assert one(plugin, "SELECT count(*) AS n FROM public.statics_parameters WHERE key = ANY(%s);",
                    (list(sc.OBSOLETE_PARAMETERS),))['n'] == 0
         assert params['fatigue_service_life_a'] == 30 and 'Table 14' in sources['fatigue_service_life_a']
+        #statics-plastic-flexible: three keys, one without a value until the user confirms it
+        assert params['transition_min_rigid_m'] == 2.5 and 'p. 12' in sources['transition_min_rigid_m']
+        assert params['flex_free_end_angle_deg'] == 30 and sources['flex_free_end_angle_deg'] == 'plugin assumption'
+        assert params['transition_max_movement_mm'] is None and sources['transition_max_movement_mm'].startswith(sc.TO_CONFIRM)
+        assert 'statics_result_flexible' in statics_db.RESULT_TABLES
         assert 'project_class' in old
         plugin.cur.execute('DELETE FROM "{}".statics_sections WHERE cover_m = 0.7;'.format(v))  # nosec B608
         #result tables of statics-en13941: the fatigue columns are added at load (statics-fatigue)
@@ -174,18 +202,41 @@ class TestStaticsSolve:
         assert ssd.lastRun(plugin.cur, v)['run_at'] == before
         assert count(plugin, 'statics_result_elements') == solve.elements
 
-    def test_non_rigid_line_skipped(self, solve):
+    def test_non_rigid_line_checked(self, solve):
         plugin, v = solve.plugin, solve.version
         data = ssd.readInputs(plugin.cur, v)
-        #the line with most junction connections becomes a flexible pipe
+        #the line with most junction connections becomes a flexible pipe: checked (statics-flexible), not skipped
         lid = one(plugin, 'SELECT lid FROM "{}".junction_connections GROUP BY lid ORDER BY count(*) DESC, lid LIMIT 1;'.format(v))['lid']  # nosec B608
         for p in data['pipes']:
             if p['line_id'] == lid:
                 p['system_type'] = 'flexible_plastic'
         problem = ssd.buildProblem(data)
-        assert lid in problem['skipped']
+        assert lid not in problem['skipped']
         assert all(m['line_id'] != lid for m in problem['members'])
-        assert any(f['rule'] == 'connection_not_calculated' for f in problem['findings'])
+        assert {p['line_id'] for p in problem['flexible']} == {lid}
+        assert problem['transitions'] and not any(f['rule'] == 'connection_not_calculated' for f in problem['findings'])
+
+    def test_flexible_line_calculated(self, solve):
+        plugin, v = solve.plugin, solve.version
+        with flexible_line(plugin, v) as lid:
+            result = calculate(solve)
+            summary = result['summary']
+            assert lid not in {s['line_id'] for s in summary['skipped_lines']}
+            flex = rows(plugin, 'SELECT * FROM "{}".statics_result_flexible;'.format(v))  # nosec B608
+            assert flex and {r['line_id'] for r in flex} == {lid}
+            assert all(r['system_type'] == 'flexible_plastic' and r['geom'] is not None for r in flex)
+            #isopex H: 95 degC peak; without simulation results the design temperature (120) fails it and the lifetime
+            assert all(r['governing_check'] for r in flex)
+            assert all(float(r['p_max_bar']) == 6.0 for r in flex)
+            rules = {r['rule'] for r in rows(plugin, 'SELECT rule FROM "{}".statics_result_findings;'.format(v))}  # nosec B608
+            assert 'transition_movement' in rules and 'connection_not_calculated' not in rules
+            assert 'flex_temperature_peak' in rules
+            #every finding has a location now
+            assert one(plugin, 'SELECT count(*) AS n FROM "{}".statics_result_findings WHERE geom IS NULL;'.format(v))['n'] == 0  # nosec B608
+            assert summary['flexible']['pipes'] == len(flex) and summary['flexible']['transitions']
+            details = ssd.formatReport(summary, result['findings'])[1]
+            assert 'ISO 13760' in details and 'transition_max_movement_mm' in details
+        calculate(solve)
 
     def test_button_runs_the_task(self, solve, errors):
         import time

@@ -14,7 +14,7 @@ from .translations import tr_msg
 RESULT_PROPERTY = 'districts_statics_results'
 VIEW_PROPERTY = 'districts_statics_results_view'
 #layer kinds, in the order of the group (top first)
-FINDINGS, PADS, ELEMENTS, FATIGUE = 'findings', 'pads', 'elements', 'fatigue'
+FINDINGS, PADS, ELEMENTS, FATIGUE, FLEXIBLE = 'findings', 'pads', 'elements', 'fatigue', 'flexible'
 SWITCHING = (ELEMENTS, PADS)
 UTILISATION_COLORS = ('#1a9641', '#e6e600', '#fdae61', '#d7191c')
 NO_VERDICT_COLOR = '#9e9e9e'
@@ -37,7 +37,7 @@ def viewLabel(view):
 
 
 def layerName(kind, view=ssd.VIEW_ENVELOPE):
-    names = {FINDINGS: tr_msg('Statics findings'), PADS: tr_msg('Statics pads'), ELEMENTS: tr_msg('Statics elements'),
+    names = {FINDINGS: tr_msg('Statics findings'), PADS: tr_msg('Statics pads'), ELEMENTS: tr_msg('Statics elements'), FLEXIBLE: tr_msg('Statics flexible pipes'),
              FATIGUE: tr_msg('Statics fatigue')}
     if kind in SWITCHING:
         return '{} ({})'.format(names[kind], viewLabel(view))
@@ -130,6 +130,8 @@ def _sql(kind, schema, view):
         return ssd.padsSql(schema, view)
     if kind == FATIGUE:
         return ssd.fatigueSql(schema)
+    if kind == FLEXIBLE:
+        return ssd.flexibleSql(schema)
     return ssd.findingsSql(schema)
 
 
@@ -138,7 +140,7 @@ def _uri(config, credentials, kind, view, srid):
     uri.setConnection(config['host'], config['port'], config['projectName'], *credentials)
     uri.setDataSource('', '({})'.format(_sql(kind, config['versionName'], view)), 'geom', '', 'id')
     #given, so QGIS does not scan the query for the geometry type
-    uri.setWkbType(Qgis.WkbType.LineStringZ if kind in (ELEMENTS, FATIGUE) else Qgis.WkbType.PointZ)
+    uri.setWkbType(Qgis.WkbType.LineStringZ if kind in (ELEMENTS, FATIGUE, FLEXIBLE) else Qgis.WkbType.PointZ)
     if srid:
         uri.setSrid(str(srid))
     return uri.uri(False)
@@ -193,14 +195,14 @@ def loadStaticsResultLayers(config, cur, view=ssd.VIEW_ENVELOPE):
     group.setCustomProperty(RESULT_PROPERTY, True)
     group.setCustomProperty(VIEW_PROPERTY, _viewKey(view))
     layers = {}
-    for kind in (FINDINGS, PADS, ELEMENTS, FATIGUE):
+    for kind in (FINDINGS, PADS, ELEMENTS, FLEXIBLE, FATIGUE):
         layer = QgsVectorLayer(_uri(config, credentials, kind, view, srid), layerName(kind, view), 'postgres')
         if not layer.isValid():
             continue
         layer.setCustomProperty(RESULT_PROPERTY, kind)
         layer.setReadOnly(True)
-        if kind in (ELEMENTS, FATIGUE):
-            layer.setRenderer(utilisationRenderer('utilisation' if kind == ELEMENTS else 'fatigue_utilisation'))
+        if kind in (ELEMENTS, FATIGUE, FLEXIBLE):
+            layer.setRenderer(utilisationRenderer('fatigue_utilisation' if kind == FATIGUE else 'utilisation'))
         elif kind == PADS:
             layer.setRenderer(padRenderer())
         else:

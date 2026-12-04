@@ -439,3 +439,26 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_findings
   text text,
   CONSTRAINT statics_result_findings_pkey PRIMARY KEY (id)
 );
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_flexible
+(
+  id serial,
+  geom geometry(LineStringZ,$srid$),
+  model_pipe_id integer,
+  carrier integer,
+  line_id integer,
+  system_type text,
+  series_id integer,
+  t_max_c numeric,
+  t_source text,
+  pressure_bar numeric,
+  p_max_bar numeric,
+  lifetime_a numeric,
+  damage_per_a numeric,
+  extrapolated boolean,
+  run_length_m numeric,
+  sigma_ax_n7mm2 numeric,
+  sigma_max_n7mm2 numeric,
+  utilisation numeric,
+  governing_check text,
+  CONSTRAINT statics_result_flexible_pkey PRIMARY KEY (id)
+);

@@ -14562,5 +14562,81 @@ Debug-Lauf starten?</translation>
             <source>No pads.</source>
             <translation>Keine Dehnungspolster.</translation>
         </message>
+    <message>
+            <source>A straight run of a flexible metal pipe ends at bends of at least {:.0f} deg ({}).</source>
+            <translation>Ein gerader Abschnitt eines flexiblen Metallrohrs endet an Bögen ab {:.0f} Grad ({}).</translation>
+        </message>
+    <message>
+            <source>Flexible and plastic pipes</source>
+            <translation>Flexible Rohre und Kunststoffrohre</translation>
+        </message>
+    <message>
+            <source>Statics flexible pipes</source>
+            <translation>Statik flexible Rohre</translation>
+        </message>
+    <message>
+            <source>The movement limit at transitions is not confirmed (transition_max_movement_mm): the movements are reported without a verdict.</source>
+            <translation>Die Grenze der Bewegung an Übergängen ist nicht bestätigt (transition_max_movement_mm): die Bewegungen werden ohne Bewertung ausgegeben.</translation>
+        </message>
+    <message>
+            <source>The permissible times are extrapolated beyond the pressure ratings.</source>
+            <translation>Die zulässigen Zeiten sind über die Druckstufen hinaus extrapoliert.</translation>
+        </message>
+    <message>
+            <source>Transitions to rigid pipes: {}</source>
+            <translation>Übergänge zu starren Rohren: {}</translation>
+        </message>
+    <message>
+            <source>line {}, pipe row {} ({}): {} {:.2f}</source>
+            <translation>Leitung {}, Rohrzeile {} ({}): {} {:.2f}</translation>
+        </message>
+    <message>
+            <source>line {}, pipe row {}: {} not checked ({})</source>
+            <translation>Leitung {}, Rohrzeile {}: {} nicht geprüft ({})</translation>
+        </message>
+    <message>
+            <source>node {}: axial {:.0f} mm, lateral {:.0f} mm ({})</source>
+            <translation>Knoten {}: axial {:.0f} mm, seitlich {:.0f} mm ({})</translation>
+        </message>
+    <message>
+            <source>node {}: movement not calculated</source>
+            <translation>Knoten {}: Bewegung nicht berechnet</translation>
+        </message>
+    <message>
+            <source>{} pipe rows on {} lines checked against the limits of their series (temperature, pressure, lifetime after ISO 13760, axial stress of metal pipes).</source>
+            <translation>{} Rohrzeilen auf {} Leitungen gegen die Grenzen ihrer Serie geprüft (Temperatur, Druck, Lebensdauer nach ISO 13760, Axialspannung der Metallrohre).</translation>
+        </message>
+    <message>
+            <source>{}: design temperature {:.0f} degC above the continuous limit {:.0f} degC ({}).</source>
+            <translation>{}: Auslegungstemperatur {:.0f} °C über der Dauergrenze {:.0f} °C ({}).</translation>
+        </message>
+    <message>
+            <source>{}: highest temperature {:.0f} degC above the peak limit {:.0f} degC ({}).</source>
+            <translation>{}: höchste Temperatur {:.0f} °C über der Spitzengrenze {:.0f} °C ({}).</translation>
+        </message>
+    <message>
+            <source>{}: lifetime {:.1f} years below the service life of {:.0f} years, utilisation {:.2f} ({}).</source>
+            <translation>{}: Lebensdauer {:.1f} Jahre unter der Nutzungsdauer von {:.0f} Jahren, Ausnutzung {:.2f} ({}).</translation>
+        </message>
+    <message>
+            <source>{}: lowest temperature {:.0f} degC below {:.0f} degC ({}).</source>
+            <translation>{}: tiefste Temperatur {:.0f} °C unter {:.0f} °C ({}).</translation>
+        </message>
+    <message>
+            <source>{}: rigid piece of {:.1f} m between the tee and the flexible pipe, at least {:.1f} m needed ({}).</source>
+            <translation>{}: starres Passstück von {:.1f} m zwischen Abzweig und flexiblem Rohr, mindestens {:.1f} m nötig ({}).</translation>
+        </message>
+    <message>
+            <source>{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}), more than {:.0f} mm ({}).</source>
+            <translation>{}: das starre Ende am Übergang bewegt sich {:.0f} mm (axial {:.0f}, seitlich {:.0f}), mehr als {:.0f} mm ({}).</translation>
+        </message>
+    <message>
+            <source>{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).</source>
+            <translation>{}: das starre Ende am Übergang bewegt sich {:.0f} mm (axial {:.0f}, seitlich {:.0f}); keine Grenze bestätigt ({}).</translation>
+        </message>
+    <message>
+            <source>{}: transition to a flexible pipe, the movement of the rigid end is not calculated.</source>
+            <translation>{}: Übergang zu einem flexiblen Rohr, die Bewegung des starren Endes ist nicht berechnet.</translation>
+        </message>
     </context>
 </TS>

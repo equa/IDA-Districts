@@ -153,7 +153,7 @@ class StaticsResultsDialog(QDialog):
         rows = ssd.pipeRows(self.main.cur, self.schema, self._view())
         self._fill(self.table_pipes, rows, lambda r: [
             NumberItem(r['line_id'], '{}'), NumberItem(r['model_pipe_id'], '{}'), NumberItem(r['carrier'], '{}'),
-            _text(r['governing_check']), _text(srl.stepLabel(r['load_step'])), _text(srl.caseLabel(r['friction_case'])),
+            _text(r['governing_check']), _text(srl.stepLabel(r['load_step']) if r['load_step'] else ''), _text(srl.caseLabel(r['friction_case']) if r['friction_case'] else ''),
             NumberItem(r['utilisation']), NumberItem(r['fatigue_utilisation']), NumberItem(r['fatigue_cycles'], '{:.0f}'),
             _text(cyclesSourceLabel(r['fatigue_cycles_source']))])
 
@@ -194,7 +194,11 @@ class StaticsResultsDialog(QDialog):
 
     def showPipe(self, row):
         r = self._row(self.table_pipes, row)
-        return self._show(srl.ELEMENTS, '"id" = {}'.format(int(r['id']))) if r else None
+        if not r:
+            return None
+        #flexible pipes are rows of their own layer, not elements of the view
+        kind = srl.FLEXIBLE if r.get('kind') == 'flexible' else srl.ELEMENTS
+        return self._show(kind, '"id" = {}'.format(int(r['id'])))
 
     def showFinding(self, row):
         r = self._row(self.table_findings, row)

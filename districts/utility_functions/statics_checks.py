@@ -6,6 +6,7 @@ from . import statics_catalog as cat
 
 TO_CONFIRM = 'to be confirmed: '
 EN = cat.EN
+FLEX = cat.FLEX
 #key: (default or None, unit, description, source); None = no default, the check gives utilisation only
 SOLVER_PARAMETERS = {
     'design_temperature_c': (120.0, 'degC', 'design temperature of the pipes', 'EN 253 continuous limit'),
@@ -37,6 +38,11 @@ SOLVER_PARAMETERS = {
     'pad_piece_m': (1.0, 'm', 'length of one pad piece', 'isoplus PHB 7/8'),
     'pad_max_thickness_mm': (120.0, 'mm', 'largest pad thickness (casing at most 60 degC)', 'isoplus PHB 12/4; ' + EN + ' 5.6.4'),
     'pad_max_compression': (0.5, '-', 'largest pad compression', 'isoplus PHB 7/9 (curve ends at 50 %)'),
+    #flexible and plastic pipes (change statics-plastic-flexible)
+    'transition_max_movement_mm': (None, 'mm', 'largest movement of a rigid end at a transition to a flexible pipe',
+                                   TO_CONFIRM + 'isoplus ' + FLEX + ' 3.7 p. 12 (statically neutral point, no value)'),
+    'transition_min_rigid_m': (2.5, 'm', 'shortest rigid piece between a tee and a transition on its branch', 'isoplus ' + FLEX + ' 3.7 p. 12'),
+    'flex_free_end_angle_deg': (30.0, 'deg', 'bend deflection that ends a straight run of a flexible metal pipe', 'plugin assumption'),
     'element_length_m': (1.0, 'm', 'largest FE element length', 'solver'),
     'load_increment_k': (10.0, 'K', 'largest temperature increment of a load step', 'solver'),
     'max_iterations': (50.0, '-', 'largest number of iterations per increment', 'solver'),

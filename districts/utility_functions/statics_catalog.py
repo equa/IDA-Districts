@@ -33,6 +33,13 @@ _COVER_TWIN = {'SLW 12': (0.40, 0.40, 0.40, 0.40, 0.40),
 TRAFFIC_CLASSES = (('SLW 12', 6.7), ('SLW 30', 16.7), ('SLW 60', 33.3))
 
 
+# ---------------------------------------------------------------- isoplus flexible systems (change statics-plastic-flexible)
+#catalogue chapter 3 "Flexible Verbundsysteme" (Stand 15.12.2011, Korr. 2402); not committed, cited by section and page
+FLEX = 'Kapitel 3 Flexible Verbundsysteme (15.12.2011)'
+SOURCE_ISO13760 = 'ISO 13760 (Miner), as isoplus ' + FLEX + ' 3.5.1 p. 6 cites it'
+SOURCE_RATINGS = 'pressure ratings of the series (DIN 16893, safety factor included)'
+
+
 # ---------------------------------------------------------------- EN 13941-1:2019+A1:2021
 EN = 'EN 13941-1:2019+A1:2021'
 SOURCE_KQ = EN + ' Figure 10 (read from the chart, about 10 %)'

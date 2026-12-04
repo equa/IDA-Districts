@@ -14,6 +14,7 @@ from . import statics_checks as sc
 from . import statics_db as sdb
 from . import statics_fatigue as sf
 from . import statics_fe as fe
+from . import statics_flexible as sx
 from . import statics_model as sm
 
 TEE_TYPES = ('tee', 'cross', 'y_connector')
@@ -98,6 +99,45 @@ def simulatedCycles(cur, schema, periods=None):
     return out
 
 
+def temperatureSamples(cur, schema, line_ids, periods=None):
+    """{(line id, sequence): {segment: [(values, hours, weight)]}} of the given lines from line_s_temp$<seq>: the annual
+    tables when they exist, else the period weeks weighted like simulatedCycles (change statics-plastic-flexible)."""
+    out: dict = {}
+    if not line_ids:
+        return out
+    cur.execute("""SELECT table_name FROM information_schema.tables WHERE table_schema = %s AND table_name LIKE %s;""",
+                (schema, 'line\\_s\\_temp$%'))
+    annual, weekly = {}, {}
+    for row in cur.fetchall():
+        m = re.match(r'line_s_temp\$(\d+)(?:_period(\d+))?$', row['table_name'])
+        if m and m.group(2) is None:
+            annual[int(m.group(1))] = row['table_name']
+        elif m:
+            weekly.setdefault(int(m.group(1)), {})[int(m.group(2))] = row['table_name']
+    week_weight: dict = {}
+    for k, _h, w in (periods or {}).get('hours') or []:
+        week_weight[int(k)] = week_weight.get(int(k), 0.0) + float(w)
+    tables = []
+    for seq in set(annual) | set(weekly):
+        if seq in annual:
+            tables.append((seq, annual[seq], None))
+        else:
+            weeks = weekly[seq]
+            tables.extend((seq, t, week_weight.get(k, 8760.0 / len(weeks))) for k, t in weeks.items())
+    for seq, table, weight in tables:
+        cur.execute("""SELECT fid, segment, array_agg("$temp" ORDER BY time) AS v,
+            extract(epoch FROM max(time) - min(time)) / 3600.0 AS span, count(*) AS n
+            FROM "{}"."{}" WHERE fid = ANY(%s) GROUP BY fid, segment;""".format(schema, table), (list(line_ids),))  # nosec B608
+        for r in cur.fetchall():
+            n = int(r['n'])
+            if n < 2 or not r['span']:
+                continue
+            hours = float(r['span']) * n / (n - 1)
+            out.setdefault((r['fid'], seq), {}).setdefault(r['segment'], []).append(
+                (r['v'], hours, 8760.0 if weight is None else weight))
+    return out
+
+
 def readInputs(cur, schema, periods=None):
     """Everything the calculation needs, as plain dicts. Raises Refused when the model is not current. periods: the
     content of periods.json (week weights of a period run) or None."""
@@ -134,7 +174,33 @@ def readInputs(cur, schema, periods=None):
             'materials': materials, 'series': series, 'positions': positions,
             'sim_temp': simulatedMaxima(cur, schema, 'temp'), 'sim_p': simulatedMaxima(cur, schema, 'p'),
             'sim_p_min': simulatedMaxima(cur, schema, 'p', minimum=True), 'sim_cycles': cycles,
-            'line_types': line_types, 'cycles_s': time.perf_counter() - start}
+            'line_types': line_types, 'cycles_s': time.perf_counter() - start, **flexibleInputs(cur, schema, pipes, periods)}
+
+
+def flexibleInputs(cur, schema, pipes, periods):
+    """Series limits, pressure ratings, pipe limits, geometry and temperature series of the flexible and plastic pipes."""
+    cur.execute("""SELECT id, name, system_type, t_max_continuous_c, t_max_peak_c, t_min_c, sigma_ax_max_n7mm2
+        FROM public.pipe_series;""")
+    series = {r['id']: r for r in cur.fetchall()}
+    cur.execute("""SELECT series_id, years, temperature_c, pressure_bar FROM public.pipe_series_pressure_ratings;""")
+    ratings: dict = {}
+    for r in cur.fetchall():
+        ratings.setdefault(r['series_id'], []).append((_f(r['years']), _f(r['temperature_c']), _f(r['pressure_bar'])))
+    cur.execute("""SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'pipes'
+        AND column_name = 'p_max_bar';""")
+    p_max: dict = {}
+    if cur.fetchone():
+        cur.execute("""SELECT id, p_max_bar FROM public.pipes;""")
+        p_max = {r['id']: _f(r['p_max_bar']) for r in cur.fetchall()}
+    flexible = [p for p in pipes if sx.isChecked(p['system_type'])]
+    geoms: dict = {}
+    if flexible:
+        cur.execute("""SELECT id, ST_AsEWKT(geom) AS g FROM "{}".statics_model_pipes WHERE id = ANY(%s);""".format(schema),  # nosec B608
+                    ([p['id'] for p in flexible],))
+        geoms = {r['id']: r['g'] for r in cur.fetchall()}
+    return {'flex_series': series, 'flex_ratings': ratings, 'flex_p_max': p_max, 'flex_geoms': geoms,
+            'sim_temp_min': simulatedMaxima(cur, schema, 'temp', minimum=True),
+            'flex_samples': temperatureSamples(cur, schema, {p['line_id'] for p in flexible}, periods)}
 
 
 # ---------------------------------------------------------------- problem
@@ -188,11 +254,15 @@ def buildProblem(data):
     nodes_of = {p['id']: (sections[p['section_id']]['node_from'], sections[p['section_id']]['node_to']) for p in data['pipes']}
     keys = groupPoints(data['pipes'], nodes_of)
     rigid_keys, other_keys = set(), set()
-    members = []
+    members, flexible = [], []
     for p in data['pipes']:
         sec = sections[p['section_id']]
         if not sm.isRigid(p['system_type']):
-            skipped.setdefault(p['line_id'], 'not a rigid steel pipe ({})'.format(p['system_type']))
+            #flexible and plastic pipes are checked without FE (statics-flexible); other types stay skipped
+            if sx.isChecked(p['system_type']):
+                flexible.append(p)
+            else:
+                skipped.setdefault(p['line_id'], 'not a rigid steel pipe ({})'.format(p['system_type']))
             other_keys.update(keys[(p['id'], n)] for n in nodes_of[p['id']])
             continue
         mats = [data['materials'].get(pid) for pid in p['pipe_ids']]
@@ -251,8 +321,8 @@ def buildProblem(data):
               'tee': n['junction_type'] in TEE_TYPES, 'fixed': n['override_kind'] == 'fixed_point',
               'node_id': key[0], 'override_kind': n['override_kind'], 'node': n}
         points[key] = pt
-    for key in rigid_keys & other_keys:
-        findings.append({'rule': 'connection_not_calculated', 'severity': 'warning', 'model_node_id': key[0], 'values': {}})
+    #transitions: checked after the steel run by flexibleChecks (movement of the free rigid end, rigid stub to a tee)
+    transitions = list(rigid_keys & other_keys)
     #compensators: the axial spring of the point, or of the isoplus one-time compensator table by DN
     incident = {}
     for mi, m in enumerate(members):
@@ -270,7 +340,8 @@ def buildProblem(data):
             findings.append({'rule': 'compensator_without_spring_rate', 'severity': 'warning', 'model_node_id': key[0], 'values': {}})
         else:
             pt['link'] = {'k_axial': rate * 1000.0}
-    return {'members': members, 'points': points, 'incident': incident, 'findings': findings, 'skipped': skipped}
+    return {'members': members, 'points': points, 'incident': incident, 'findings': findings, 'skipped': skipped,
+            'flexible': flexible, 'transitions': transitions, 'keys': keys}
 
 
 def partsOf(problem):
@@ -657,6 +728,8 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None):
                                         curve=f['curve'], gamma_fat=f['chk']['gamma_fat'], project_class=f['class'])})
     fatigue_worst = [{k: f[k] for k in ('model_pipe_id', 'line_id', 'kind', 's', 's_t', 's_p', 'curve', 'class', 'cycles',
                                         'cycles_source', 'utilisation')} for f in fatigue[:5]]
+    flex_rows, flex_findings, flex_summary = flexibleChecks(problem, data, node_rows)
+    findings.extend(flex_findings)
     #a line in several classes counts in the highest
     seen = set()
     for c in ('C', 'B', 'A'):
@@ -671,10 +744,171 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None):
                'fatigue': {'service_life_a': params.get('fatigue_service_life_a') or 30.0,
                            'lines': {str(k): v for k, v in lines_fatigue.items()}, 'worst': fatigue_worst,
                            'raised_classes': raised, 'ignored_overrides': ignored_overrides},
+               'flexible': flex_summary,
                'twin_without_results': any(m['twin'] and not m['loads']['simulated'] for m in problem['members']),
                'parameters': {k: {'value': v, 'source': data['sources'].get(k)} for k, v in params.items()}}
     return {'summary': summary, 'element_rows': element_rows, 'node_rows': node_rows, 'findings': findings,
-            'model_fingerprint': sdb.lastBuild(cur, schema)['fingerprint'], 'solver_fingerprint': sdb.solverFingerprint(cur, schema)}
+            'flexible_rows': flex_rows, 'model_fingerprint': sdb.lastBuild(cur, schema)['fingerprint'], 'solver_fingerprint': sdb.solverFingerprint(cur, schema)}
+
+
+# ---------------------------------------------------------------- flexible and plastic pipes (change statics-plastic-flexible)
+def _flexFinding(chk, p, extra=None):
+    values = dict(_values(chk), **(extra or {}))
+    return {'rule': chk['rule'], 'severity': 'error', 'model_pipe_id': p['id'], 'line_id': p['line_id'], 'values': values}
+
+
+def _metalRuns(problem, data):
+    """{section id: run length} of the flexible metal sections; free ends: junctions, line ends, transitions and bends
+    of at least flex_free_end_angle_deg."""
+    sections, nodes = data['sections'], data['nodes']
+    angle = data['params'].get('flex_free_end_angle_deg') or 30.0
+    degree: dict = {}
+    for sec in sections.values():
+        for n in (sec['node_from'], sec['node_to']):
+            degree[n] = degree.get(n, 0) + 1
+    transition_nodes = {k[0] for k in problem['transitions']}
+    free = {n for n, d in degree.items() if d != 2 or nodes[n]['junction_type'] or n in transition_nodes
+            or (_f(nodes[n]['angle_deg'], 0.0) or 0.0) >= angle}
+    metal = {p['section_id'] for p in problem['flexible'] if p['system_type'] == sx.METAL_SYSTEM}
+    return sx.runLengths({s: (sections[s]['node_from'], sections[s]['node_to'], _f(sections[s]['length_m'], 0.0)) for s in metal}, free)
+
+
+def _pipeChecks(p, k, data, runs):
+    """(row values, checks) of one carrier of a flexible or plastic pipe."""
+    params, sections = data['params'], data['sections']
+    sec = sections[p['section_id']]
+    s = data['flex_series'].get(p['series_id']) or {}
+    series_source = sx.SOURCE_SERIES.format(s.get('name') or '-') + ', isoplus ' + cat.FLEX
+    lid, seq, pipe_id = p['line_id'], p['sequences'][k], p['pipe_ids'][k]
+    t_design, _ = sc.sectionValue(sec, 'design_temperature_c', params, 'design_temperature_c')
+    p_design, _ = sc.sectionValue(sec, 'design_pressure_bar', params, 'design_pressure_bar')
+    t_lay, _ = sc.sectionValue(sec, 'laying_temperature_c', params, 'laying_temperature_c')
+    sim_t, sim_p = data['sim_temp'].get((lid, seq)), data['sim_p'].get((lid, seq))
+    t_max, t_source = (sim_t, sc.SOURCE_SIMULATION) if sim_t is not None else (t_design, sc.SOURCE_PARAMETER)
+    pressure = sim_p / 1e5 if sim_p is not None else p_design
+    p_max = data['flex_p_max'].get(pipe_id)
+    checks = [sx.limitCheck('flex_temperature_peak', t_max, _f(s.get('t_max_peak_c')), series_source),
+              sx.limitCheck('flex_pressure', pressure, p_max, 'pipe p_max_bar')]
+    #with simulation results Miner's sum (plastic) and the peak cover the continuous operation; without them the
+    #design temperature stands for it (the steel default of 120 degC would fail every isopex pipe otherwise)
+    if sim_t is None:
+        checks.append(sx.limitCheck('flex_temperature_continuous', t_design, _f(s.get('t_max_continuous_c')), series_source))
+    t_min = data['sim_temp_min'].get((lid, seq))
+    if s.get('t_min_c') is not None and t_min is not None:
+        checks.append(sx.limitCheck('flex_temperature_min', t_min, _f(s.get('t_min_c')), series_source, lower=True))
+    row = {'t_max_c': t_max, 't_source': t_source, 'pressure_bar': pressure, 'p_max_bar': p_max, 'lifetime_a': None,
+           'damage_per_a': None, 'extrapolated': None, 'run_length_m': None, 'sigma_ax_n7mm2': None,
+           'sigma_max_n7mm2': _f(s.get('sigma_ax_max_n7mm2'))}
+    if p['system_type'] in sx.PLASTIC_SYSTEMS:
+        ratings = data['flex_ratings'].get(p['series_id'])
+        if not ratings:
+            checks.append({'rule': 'flex_lifetime', 'value': None, 'limit': None, 'source': None, 'utilisation': None,
+                           'verdict': 'no data', 'reason': 'no pressure ratings'})
+        else:
+            life = params.get('fatigue_service_life_a') or 30.0
+            segments = data['flex_samples'].get((lid, seq))
+            hour_sets = [sx.temperatureHours(v) for v in segments.values()] if segments else [{int(round(t_design)): 8760.0}]
+            results = [sx.minerPerYear(h, ratings, pressure, _f(s.get('t_max_peak_c'))) for h in hour_sets]
+            damage, extrapolated = max(results, key=lambda r: r[0])
+            chk = sx.lifetimeCheck(damage, life, extrapolated)
+            checks.append(chk)
+            row.update({'lifetime_a': chk['value'], 'damage_per_a': None if math.isinf(damage) else damage,
+                        'extrapolated': extrapolated})
+    else:
+        mat = data['materials'].get(pipe_id)
+        if mat is None or mat['e'] is None or mat['alpha'] is None:
+            checks.append({'rule': 'flex_axial_stress', 'value': None, 'limit': row['sigma_max_n7mm2'], 'source': series_source,
+                           'utilisation': None, 'verdict': 'no data', 'reason': 'no mechanical values of the carrier'})
+        else:
+            carriers = [{'d_o': float(p['d_outer_m'][i]), 'wall': float(p['wall_m'][i]), 'rho': _f(data['materials'].get(q, {}).get('rho'), 7850.0)}
+                        for i, q in enumerate(p['pipe_ids'])]
+            gamma = sc.sectionValue(sec, 'soil_unit_weight_kn_m3', params, 'soil_unit_weight_kn_m3')[0]
+            phi = sc.sectionValue(sec, 'friction_angle_deg', params, 'friction_angle_deg')[0]
+            mu = sc.sectionValue(sec, 'friction_coefficient', params, 'friction_max')[0]
+            soil = fe.soil(float(p['cover_m']), float(p['casing_d_m']), fe.pipeWeight(carriers, float(p['casing_d_m'])), mu, gamma, phi,
+                           _f(sec.get('groundwater_depth_m')), params['axial_slip_m'] or 0.001, True)
+            #the casing's friction is shared by its carriers
+            friction = soil['f_ax'] / len(carriers)
+            length = runs.get(p['section_id'], _f(sec.get('length_m'), 0.0))
+            sigma = sx.frictionStress(float(mat['e']), float(mat['alpha']), t_design - t_lay, friction, length,
+                                      fe.carrierProps(carriers[k])['A'])
+            checks.append(sx.limitCheck('flex_axial_stress', sigma, row['sigma_max_n7mm2'], series_source))
+            row.update({'run_length_m': length, 'sigma_ax_n7mm2': sigma})
+    return row, checks
+
+
+def _transitionChecks(problem, data, node_rows):
+    """Findings and summary entries of the transitions: movement of the free rigid end, rigid stub to a tee."""
+    params, sources, sections, nodes = data['params'], data['sources'], data['sections'], data['nodes']
+    moves: dict = {}
+    for r in node_rows:
+        if r[1] is None:
+            continue
+        ax, lat = moves.get(r[1], (0.0, 0.0))
+        moves[r[1]] = (max(ax, abs(float(r[8] or 0.0))), max(lat, abs(float(r[9] or 0.0))))
+    adjacency: dict = {}
+    for m in problem['members']:
+        sec = sections[m['section_id']]
+        length = _f(sec['length_m'], 0.0)
+        adjacency.setdefault(sec['node_from'], []).append((sec['node_to'], length))
+        adjacency.setdefault(sec['node_to'], []).append((sec['node_from'], length))
+    min_rigid, rigid_source = params.get('transition_min_rigid_m') or 2.5, sources.get('transition_min_rigid_m')
+    findings, entries = [], []
+    for n in sorted({k[0] for k in problem['transitions']}):
+        entry = {'model_node_id': n, 'axial_mm': None, 'lateral_mm': None, 'verdict': 'not calculated', 'rigid_m': None}
+        if n in moves:
+            chk = sx.transitionMovement(moves[n][0], moves[n][1], params.get('transition_max_movement_mm'),
+                                        sources.get('transition_max_movement_mm'))
+            entry.update({'axial_mm': moves[n][0], 'lateral_mm': moves[n][1], 'verdict': chk['verdict']})
+            if chk['verdict'] != 'pass':
+                findings.append({'rule': 'transition_movement', 'severity': 'error' if chk['verdict'] == 'fail' else 'warning',
+                                 'model_node_id': n, 'values': dict(_values(chk), axial_mm=moves[n][0], lateral_mm=moves[n][1],
+                                                                    verdict=chk['verdict'])})
+        else:
+            findings.append({'rule': 'transition_movement', 'severity': 'warning', 'model_node_id': n,
+                             'values': {'verdict': 'not calculated'}})
+        stub = sx.rigidPieceLength(n, adjacency, lambda node: nodes[node]['junction_type'] in TEE_TYPES, min_rigid)
+        if stub is not None:
+            entry['rigid_m'] = stub
+            chk = sx.limitCheck('transition_rigid_piece', stub, min_rigid, rigid_source, lower=True)
+            if chk['verdict'] == 'fail':
+                findings.append({'rule': 'transition_rigid_piece', 'severity': 'error', 'model_node_id': n, 'values': _values(chk)})
+        entries.append(entry)
+    return findings, entries
+
+
+def flexibleChecks(problem, data, node_rows):
+    """(rows of statics_result_flexible, findings, summary) of the flexible and plastic pipes and the transitions."""
+    runs = _metalRuns(problem, data)
+    rows, findings, worst, not_checked = [], [], [], []
+    for p in problem['flexible']:
+        for k in range(len(p['sequences'])):
+            row, checks = _pipeChecks(p, k, data, runs)
+            judged = [c for c in checks if c['verdict'] in ('pass', 'fail')]
+            governing_chk = max(judged, key=lambda c: (c['verdict'] == 'fail', c['utilisation'] or 0.0), default=None)
+            for c in checks:
+                if c['verdict'] == 'fail':
+                    findings.append(_flexFinding(c, p, {'carrier': k, 'extrapolated': c.get('extrapolated')}))
+                elif c['verdict'] == 'no data':
+                    not_checked.append({'line_id': p['line_id'], 'model_pipe_id': p['id'], 'check': c['rule'],
+                                        'reason': c.get('reason') or 'no limit'})
+            utilisation = max((c['utilisation'] for c in judged if c['utilisation'] is not None), default=None)
+            governing = governing_chk['rule'] if governing_chk else None
+            rows.append((data['flex_geoms'].get(p['id']), p['id'], k, p['line_id'], p['system_type'], p['series_id'],
+                         row['t_max_c'], row['t_source'], row['pressure_bar'], row['p_max_bar'], row['lifetime_a'],
+                         row['damage_per_a'], row['extrapolated'], row['run_length_m'], row['sigma_ax_n7mm2'],
+                         row['sigma_max_n7mm2'], utilisation, governing))
+            worst.append({'line_id': p['line_id'], 'model_pipe_id': p['id'], 'carrier': k, 'system_type': p['system_type'],
+                          'check': governing, 'utilisation': utilisation, 'lifetime_a': row['lifetime_a']})
+    t_findings, transitions = _transitionChecks(problem, data, node_rows)
+    findings.extend(t_findings)
+    worst.sort(key=lambda w: -(w['utilisation'] or 0.0))
+    params, sources = data['params'], data['sources']
+    summary = {'pipes': len(rows), 'lines': len({p['line_id'] for p in problem['flexible']}), 'worst': worst[:5],
+               'transitions': transitions, 'not_checked': not_checked,
+               'free_end_angle_deg': {'value': params.get('flex_free_end_angle_deg'), 'source': sources.get('flex_free_end_angle_deg')},
+               'movement_limit': {'value': params.get('transition_max_movement_mm'), 'source': sources.get('transition_max_movement_mm')}}
+    return rows, findings, summary
 
 
 def _values(chk):
@@ -854,6 +1088,18 @@ def writeResults(cur, schema, result):
                 VALUES (%s, %s, %s, %s, %s, %s, %s);""".format(schema),  # nosec B608
                         (f['rule'], f['severity'], f.get('model_node_id'), f.get('model_pipe_id'), f.get('line_id'),
                          json.dumps(f.get('values') or {}, default=_py), findingText(f)))
+        #the location of a finding: its model node, else the middle of its model pipe (the findings layer draws it)
+        cur.execute("""UPDATE "{0}".statics_result_findings f SET geom = n.geom FROM "{0}".statics_model_nodes n
+            WHERE f.model_node_id = n.id AND f.geom IS NULL;""".format(schema))  # nosec B608
+        cur.execute("""UPDATE "{0}".statics_result_findings f SET geom = ST_LineInterpolatePoint(p.geom, 0.5)
+            FROM "{0}".statics_model_pipes p WHERE f.model_pipe_id = p.id AND f.geom IS NULL;""".format(schema))  # nosec B608
+        rows = [r for r in result.get('flexible_rows') or []]
+        if rows:
+            execute_values(cur, """INSERT INTO "{}".statics_result_flexible (geom, model_pipe_id, carrier, line_id, system_type,
+                series_id, t_max_c, t_source, pressure_bar, p_max_bar, lifetime_a, damage_per_a, extrapolated, run_length_m,
+                sigma_ax_n7mm2, sigma_max_n7mm2, utilisation, governing_check) VALUES %s;""".format(schema),  # nosec B608
+                [tuple(_py(v) for v in r) for r in rows],
+                template='(ST_GeomFromEWKT(%s)' + ', %s' * 17 + ')', page_size=2000)
         cur.execute("""INSERT INTO "{}".statics_result_run (model_fingerprint, solver_fingerprint, parameters, summary, status)
             VALUES (%s, %s, %s, %s, %s);""".format(schema),  # nosec B608
                     (result['model_fingerprint'], result['solver_fingerprint'],
@@ -944,6 +1190,11 @@ def findingsSql(schema):
     return 'SELECT * FROM {}.statics_result_findings'.format(_schema(schema))  # nosec B608
 
 
+def flexibleSql(schema):
+    """Rows of the flexible and plastic pipes (change statics-plastic-flexible); not switched by the view."""
+    return 'SELECT * FROM {}.statics_result_flexible'.format(_schema(schema))  # nosec B608
+
+
 def _num(v):
     return None if v is None else float(v)
 
@@ -961,10 +1212,18 @@ def pipeRows(cur, schema, view=VIEW_ENVELOPE):
     fatigue = {(r['model_pipe_id'], r['carrier']): r for r in cur.fetchall()}
     for r in rows:
         f = fatigue.get((r['model_pipe_id'], r['carrier'])) or {}
+        r['kind'] = 'elements'
         r['utilisation'] = _num(r['utilisation'])
         r['fatigue_utilisation'] = _num(f.get('fatigue_utilisation'))
         r['fatigue_cycles'] = _num(f.get('fatigue_cycles'))
         r['fatigue_cycles_source'] = f.get('fatigue_cycles_source')
+    #flexible and plastic pipes: one row each, without step and case (change statics-plastic-flexible)
+    cur.execute("""SELECT id, model_pipe_id, carrier, line_id, governing_check, utilisation FROM ({}) x;""".format(flexibleSql(schema)))  # nosec B608
+    for r in cur.fetchall():
+        rows.append({'id': r['id'], 'model_pipe_id': r['model_pipe_id'], 'carrier': r['carrier'], 'line_id': r['line_id'],
+                     'governing_check': r['governing_check'], 'load_step': None, 'friction_case': None,
+                     'utilisation': _num(r['utilisation']), 'fatigue_utilisation': None, 'fatigue_cycles': None,
+                     'fatigue_cycles_source': None, 'kind': 'flexible'})
     rows.sort(key=lambda r: (r['utilisation'] is None, -(r['utilisation'] or 0),
                              r['fatigue_utilisation'] is None, -(r['fatigue_utilisation'] or 0)))
     return rows
@@ -1029,6 +1288,28 @@ def findingText(f):
     }
     if rule in texts:
         return texts[rule].format(where, v.get('value') or 0, v.get('limit') or 0, v.get('source') or '')
+    flex = {
+        'flex_temperature_peak': tr_msg('{}: highest temperature {:.0f} degC above the peak limit {:.0f} degC ({}).'),
+        'flex_temperature_continuous': tr_msg('{}: design temperature {:.0f} degC above the continuous limit {:.0f} degC ({}).'),
+        'flex_temperature_min': tr_msg('{}: lowest temperature {:.0f} degC below {:.0f} degC ({}).'),
+        'flex_pressure': tr_msg('{}: pressure {:.1f} bar above {:.1f} bar ({}).'),
+        'flex_axial_stress': tr_msg('{}: axial stress {:.0f} N/mm2 above {:.0f} N/mm2 ({}).'),
+        'transition_rigid_piece': tr_msg('{}: rigid piece of {:.1f} m between the tee and the flexible pipe, at least {:.1f} m needed ({}).'),
+    }
+    if rule in flex:
+        return flex[rule].format(where, v.get('value') or 0, v.get('limit') or 0, v.get('source') or '')
+    if rule == 'flex_lifetime':
+        text = tr_msg('{}: lifetime {:.1f} years below the service life of {:.0f} years, utilisation {:.2f} ({}).').format(
+            where, v.get('value') or 0, v.get('limit') or 0, v.get('utilisation') or 0, v.get('source') or '')
+        return text + (' ' + tr_msg('The permissible times are extrapolated beyond the pressure ratings.') if v.get('extrapolated') else '')
+    if rule == 'transition_movement':
+        if v.get('verdict') == 'not calculated':
+            return tr_msg('{}: transition to a flexible pipe, the movement of the rigid end is not calculated.').format(where)
+        if v.get('verdict') == 'fail':
+            return tr_msg('{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}), more than {:.0f} mm ({}).').format(
+                where, v.get('value') or 0, v.get('axial_mm') or 0, v.get('lateral_mm') or 0, v.get('limit') or 0, v.get('source') or '')
+        return tr_msg('{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).').format(
+            where, v.get('value') or 0, v.get('axial_mm') or 0, v.get('lateral_mm') or 0, v.get('source') or '')
     if rule == 'b1_fatigue':
         return tr_msg('{}: fatigue utilisation {:.2f}, Miner sum {:.3f} above 1/gamma_fat {:.3f}; stress range {:.0f} N/mm2, {:.0f} cycles ({}), {}, class {} ({}).').format(
             where, v.get('utilisation') or 0, v.get('value') or 0, v.get('limit') or 0, v.get('s') or 0, v.get('cycles') or 0,
@@ -1045,7 +1326,6 @@ def findingText(f):
     plain = {
         'laying_method_unknown': tr_msg('{}: unknown laying method {}.').format(where, v.get('method')),
         'laying_method_unsupported': tr_msg('{}: laying method {} is not supported, the section is not calculated.').format(where, v.get('method')),
-        'connection_not_calculated': tr_msg('{}: connection to a pipe that is not rigid steel, not calculated (free end).').format(where),
         'compensator_without_spring_rate': tr_msg('{}: compensator without spring rate, treated as rigid pipe.').format(where),
         'compensator_not_restrained': tr_msg('{}: one-time compensator outside the restrained zone.').format(where),
         'compensator_in_bend': tr_msg('{}: one-time compensator in a bend.').format(where),
@@ -1087,6 +1367,39 @@ def fatigueReport(fatigue):
     return lines
 
 
+def flexibleReport(flexible):
+    """Lines of the report section on the flexible and plastic pipes and their transitions."""
+    from .translations import tr_msg
+    if not flexible.get('pipes') and not flexible.get('transitions'):
+        return []
+    lines = ['', tr_msg('Flexible and plastic pipes') + ':',
+             '  ' + tr_msg('{} pipe rows on {} lines checked against the limits of their series (temperature, pressure, lifetime after ISO 13760, axial stress of metal pipes).').format(
+                 flexible.get('pipes', 0), flexible.get('lines', 0))]
+    worst = [w for w in flexible.get('worst') or [] if w['utilisation'] is not None]
+    if worst:
+        lines.append('  ' + tr_msg('Highest utilisations:'))
+        lines.extend('    ' + tr_msg('line {}, pipe row {} ({}): {} {:.2f}').format(
+            w['line_id'], w['model_pipe_id'], w['system_type'], w['check'], w['utilisation']) for w in worst)
+    transitions = flexible.get('transitions') or []
+    if transitions:
+        lines.append('  ' + tr_msg('Transitions to rigid pipes: {}').format(len(transitions)))
+        for t in transitions:
+            if t['axial_mm'] is None:
+                lines.append('    ' + tr_msg('node {}: movement not calculated').format(t['model_node_id']))
+            else:
+                lines.append('    ' + tr_msg('node {}: axial {:.0f} mm, lateral {:.0f} mm ({})').format(
+                    t['model_node_id'], t['axial_mm'], t['lateral_mm'], t['verdict']))
+    limit = flexible.get('movement_limit') or {}
+    if limit.get('value') is None or str(limit.get('source') or '').startswith(sc.TO_CONFIRM):
+        lines.append('  ' + tr_msg('The movement limit at transitions is not confirmed (transition_max_movement_mm): the movements are reported without a verdict.'))
+    angle = flexible.get('free_end_angle_deg') or {}
+    lines.append('  ' + tr_msg('A straight run of a flexible metal pipe ends at bends of at least {:.0f} deg ({}).').format(
+        angle.get('value') or 30.0, angle.get('source') or ''))
+    for n in flexible.get('not_checked') or []:
+        lines.append('  ' + tr_msg('line {}, pipe row {}: {} not checked ({})').format(n['line_id'], n['model_pipe_id'], n['check'], n['reason']))
+    return lines
+
+
 def formatReport(summary, findings):
     """(summary text, details) of a calculation for the user."""
     from .translations import tr_msg
@@ -1100,6 +1413,8 @@ def formatReport(summary, findings):
     lines.extend('  {}: {}'.format(c, ', '.join(str(x) for x in v[:50])) for c, v in classes.items() if v)
     if summary.get('fatigue'):
         lines.extend(fatigueReport(summary['fatigue']))
+    if summary.get('flexible'):
+        lines.extend(flexibleReport(summary['flexible']))
     lines.append('')
     lines.append(tr_msg('Parameters') + ':')
     lines.extend('  {} = {} ({})'.format(k, '' if v['value'] is None else '{:g}'.format(v['value']), v['source'] or '')

@@ -30,7 +30,8 @@ ADDED_COLUMNS = {
                                 'fatigue_utilisation': 'numeric'},
 }
 MODEL_TABLES = ('statics_model_nodes', 'statics_model_sections', 'statics_model_pipes')
-RESULT_TABLES = ('statics_result_run', 'statics_result_elements', 'statics_result_nodes', 'statics_result_findings')
+RESULT_TABLES = ('statics_result_run', 'statics_result_elements', 'statics_result_nodes', 'statics_result_findings',
+                 'statics_result_flexible')
 VERSION_TABLES = MODEL_TABLES + ('statics_model_build', 'statics_points', 'statics_sections') + RESULT_TABLES
 STATE_MISSING, STATE_CURRENT, STATE_OUT_OF_DATE = 'missing', 'current', 'out of date'
 
@@ -214,6 +215,29 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_findings
   "values" jsonb,
   text text,
   CONSTRAINT statics_result_findings_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_flexible
+(
+  id serial,
+  geom geometry(LineStringZ,$srid$),
+  model_pipe_id integer,
+  carrier integer,
+  line_id integer,
+  system_type text,
+  series_id integer,
+  t_max_c numeric,
+  t_source text,
+  pressure_bar numeric,
+  p_max_bar numeric,
+  lifetime_a numeric,
+  damage_per_a numeric,
+  extrapolated boolean,
+  run_length_m numeric,
+  sigma_ax_n7mm2 numeric,
+  sigma_max_n7mm2 numeric,
+  utilisation numeric,
+  governing_check text,
+  CONSTRAINT statics_result_flexible_pkey PRIMARY KEY (id)
 );"""
 
 STATICS_PARAMETERS_SQL = """CREATE TABLE IF NOT EXISTS public.statics_parameters
@@ -326,7 +350,10 @@ SOLVER_FINGERPRINT_INPUTS = [
     #as float: numeric keeps the written scale ('0.40' and '0.4' would hash differently)
     ('public', 'statics_parameters', 'key, value::float8', None),
     ('public', 'materials', 'id, youngs_modulus_n7mm2, thermal_expansion_17kelvin, yield_strength_n7mm2, poissons_ratio, density_kg7m3', None),
-    ('public', 'pipe_series', 'id, sigma_ax_max_n7mm2', None),
+    ('public', 'pipe_series', 'id, sigma_ax_max_n7mm2, t_max_continuous_c::float8, t_max_peak_c::float8, t_min_c::float8', None),
+    #limits of the flexible and plastic pipes (change statics-plastic-flexible)
+    ('public', 'pipe_series_pressure_ratings', 'series_id, years::float8, temperature_c::float8, pressure_bar::float8', None),
+    ('public', 'pipes', 'id, p_max_bar::float8', None),
 ]
 
 
