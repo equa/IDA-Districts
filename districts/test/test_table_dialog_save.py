@@ -62,8 +62,11 @@ def test_decimal_comma_saved_as_number(qgis_app):
     assert 'VALUES(11,7,1,3,0.05);' in cur.sql[-1] and not dlg.isVisible()
 
 
-def test_failed_save_reported(qgis_app, qgis_iface):
-    qgis_iface.messageBar().clearWidgets()
+def test_failed_save_reported(qgis_app, errors):
+    errors.clear()
     dlg = layer_dialog('0.05')
     assert save(dlg, Cursor(fail=True)) is False
-    assert dlg.isVisible() and qgis_iface.messageBar().get_messages(2)
+    reported = errors.all()
+    # the expected critical messages must not reach the error check of a later test
+    errors.clear()
+    assert dlg.isVisible() and any('message bar' in m for m in reported)
