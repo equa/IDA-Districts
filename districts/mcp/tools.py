@@ -1,6 +1,8 @@
 # coding=utf-8
-"""Tool registry of the AI connection (D3, D5). Every tool only reads: it gets a cursor whose transaction is rolled
-back (ToolContext.cursor), so no tool can change the project database, even through a helper that writes a temp table."""
+"""Tool registry of the AI connection (D3, D5). The tools read: each gets a cursor whose transaction is rolled back
+(ToolContext.cursor), so no tool can change the project database, even through a helper that writes a temp table.
+A tool that starts a process or writes files (solver_debug, OpenSpec ai-solver-debug) asks the user in QGIS before
+every start (ToolContext.confirm), whichever client called it."""
 import base64
 import contextlib
 import copy
@@ -20,6 +22,7 @@ from ..utility_functions.db import dbConnect
 MAX_FEATURES = 1000
 MAX_SERIES_ROWS = 5000
 TOOLS = []
+DEBUG_ASKING: list = []
 
 
 class ToolError(Exception):
@@ -77,6 +80,16 @@ class ToolContext:
         from ..ai.access import loadAiSettings
         with self.cursor(dict(copy.deepcopy(self.plugin.config), versionName='')) as cur:
             return loadAiSettings(cur)
+
+    def confirm(self, text):
+        """the user's yes in QGIS; MCP clients cannot answer it themselves"""
+        from qgis.PyQt.QtWidgets import QMessageBox
+        from qgis.utils import iface
+        from ..utility_functions.translations import tr_msg
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        answer = QMessageBox.question(iface.mainWindow() if iface else None, tr_msg('AI assistant'), text, buttons,
+                                      QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
 
     def jobRunning(self):
         return bool(getattr(self.plugin, 'process_running', False)) or QThreadPool.globalInstance().activeThreadCount() > 0
@@ -344,6 +357,135 @@ def runLog(ctx, args):
         with open(newest, errors='replace') as f:
             out['runner_log'] = {'file': os.path.relpath(newest, root), 'tail': f.read()[-4000:]}
     return out
+
+
+def solverFolders(ctx, args):
+    import tempfile
+    from ..utility_functions.model_checks import versionDir
+    from ..utility_functions.solver_log import screenFolders
+    config = ctx.config(args.get('version'))
+    return config, versionDir(config), screenFolders(versionDir(config), tempfile.gettempdir())
+
+
+def chosenFolder(args, folders, version_dir):
+    """the folder of args['folder'] (a path listed by solver_log); default: the newest run of the version, else the newest"""
+    from ..utility_functions.solver_log import SCREEN, headerOf, matchesVersion, readText
+    if not folders:
+        raise ToolError('no IDA solver output (SCREEN.TXT in %TEMP%\\idamod* or in the version folder): run the simulation first')
+    wanted = args.get('folder')
+    if wanted:
+        for folder in folders:
+            if os.path.normcase(os.path.normpath(folder)) == os.path.normcase(os.path.normpath(wanted)):
+                return folder
+        raise ToolError('{} is not an IDA folder of this version; pass one of the folders listed by solver_log'.format(wanted))
+    runs = [f for f in folders if not isDebugCopy(f)] or folders
+    for folder in runs:
+        source = headerOf(readText(os.path.join(folder, SCREEN), 20000).splitlines()).get('source')
+        if matchesVersion(source, version_dir):
+            return folder
+    return runs[0]
+
+
+def isDebugCopy(folder):
+    from ..utility_functions.solver_log import DEBUG_DIR
+    return os.path.basename(os.path.dirname(os.path.normpath(folder))).lower() == DEBUG_DIR
+
+
+@tool('solver_log', 'IDA solver output of a run (SCREEN.TXT): solver messages by category (boundary values, connections, '
+      'singular matrix, initial values, Newton, step size, files, license) with a hint each, the last step and module before '
+      'the end, the end of the log, and the debug command that traces a step into ida_lispL.TRC; includes the procedure '
+      'for debugging numerical problems.',
+      dict(VERSION, folder={'type': 'string', 'description': 'IDA folder listed in folders (default: the newest run of the version)'}))
+def solverLogTool(ctx, args):
+    import datetime as dt
+    from ..utility_functions.solver_log import (
+        DEBUG_GUIDE, SCREEN, debugCommand, debugStatus, headerOf, matchesVersion, parseScreen, readText, traceFile,
+    )
+    config, version_dir, folders = solverFolders(ctx, args)
+    listed = []
+    for folder in folders:
+        screen = os.path.join(folder, SCREEN)
+        source = headerOf(readText(screen, 20000).splitlines()).get('source')
+        listed.append({'folder': folder, 'modified': dt.datetime.fromtimestamp(os.path.getmtime(screen)).isoformat(timespec='seconds'),
+                       'source': source, 'matches_version': matchesVersion(source, version_dir), 'debug_copy': isDebugCopy(folder)})
+    folder = chosenFolder(args, folders, version_dir)
+    parsed = parseScreen(readText(os.path.join(folder, SCREEN)))
+    step = parsed['last_step']['step'] if parsed['last_step'] else None
+    trace = traceFile(folder)
+    return {'version': config['versionName'], 'folders': listed, 'folder': folder, **parsed,
+            'debug': dict(debugCommand(config.get('pathDistricts'), folder, None if step is None else max(0, step - 3)),
+                          trace_exists=bool(trace), guide=DEBUG_GUIDE),
+            'debug_run': debugStatus(folder)}
+
+
+@tool('solver_trace', 'Search the solver trace ida_lispL.TRC of an IDA folder (written by the debug command of solver_log): lines '
+      'matching a component or variable name (regular expression), with context lines; without a pattern the end of the trace.',
+      dict(VERSION, folder={'type': 'string', 'description': 'IDA folder listed by solver_log (default: the folder with the newest trace)'},
+           pattern={'type': 'string', 'description': 'regular expression, case-insensitive, e.g. a component name Pipebundle_1905'},
+           limit={'type': 'integer', 'description': 'maximum number of matches (default 100, at most 500)'},
+           context={'type': 'integer', 'description': 'lines before and after each match (default 2, at most 10)'}))
+def solverTraceTool(ctx, args):
+    from ..utility_functions.solver_log import debugCommand, traceFile, traceSearch
+    config, version_dir, folders = solverFolders(ctx, args)
+    traced = sorted((f for f in folders if traceFile(f)), key=lambda f: os.path.getmtime(traceFile(f)), reverse=True)
+    folder = chosenFolder(args, folders, version_dir) if args.get('folder') or not traced else traced[0]
+    trace = traceFile(folder)
+    if not trace:
+        raise ToolError('no trace in {}: run the debug command first ({})'.format(folder, debugCommand(config.get('pathDistricts'), folder)['command']))
+    try:
+        re.compile(args.get('pattern') or '')
+    except re.error as e:
+        raise ToolError('pattern is no regular expression: {}'.format(e)) from e
+    limit = max(1, min(int(args.get('limit') or 100), 500))
+    context = max(0, min(int(args['context']) if args.get('context') is not None else 2, 10))
+    return dict(traceSearch(trace, args.get('pattern'), limit, context), folder=folder, version=config['versionName'])
+
+
+@tool('solver_debug', 'Start the debug run of the IDA solver (asks the user in QGIS first, every time): copies the IDA folder of a '
+      'run to <version>/solver_debug/idamod_<time> and starts IDASolver i=ida_lisp l/<step> there in the background; it '
+      'writes the Jacobian and the state of all variables from that step into ida_lispL.TRC. Returns at once: follow it with '
+      'solver_log (folder = the copy, debug_run) and read the trace with solver_trace. One run at a time, stopped after the time limit.',
+      dict(VERSION, folder={'type': 'string', 'description': 'IDA folder listed by solver_log (default: the newest run of the version)'},
+           step={'type': 'integer', 'description': 'time step (NStepTot) to start the trace at (default: 3 steps before the last step of SCREEN.TXT)'},
+           timeout_min={'type': 'integer', 'description': 'time limit in minutes (default 30, at most 120)'}))
+def solverDebugTool(ctx, args):
+    from ..utility_functions.solver_log import SCREEN, copyForDebug, parseScreen, readText, runningJob, solverExe, startDebug
+    from ..utility_functions.translations import tr_msg
+    config, version_dir, folders = solverFolders(ctx, args)
+    folder = chosenFolder(args, folders, version_dir)
+    running = runningJob()
+    if running:
+        raise ToolError('a debug run is still going in {}; follow it with solver_log'.format(running['folder']))
+    exe = solverExe(config.get('pathDistricts'))
+    if not os.path.exists(exe):
+        raise ToolError('IDA solver not found: {}'.format(exe))
+    if args.get('step') is not None:
+        step = max(0, int(args['step']))
+    else:
+        last = parseScreen(readText(os.path.join(folder, SCREEN)))['last_step']
+        if not last:
+            raise ToolError('SCREEN.TXT of {} has no step; pass the step'.format(folder))
+        step = max(0, last['step'] - 3)
+    timeout_min = max(1, min(int(args.get('timeout_min') or 30), 120))
+    question = tr_msg('The AI asks to run the IDA solver again to debug a simulation:\n\n{}\n\nfrom time step {}, on a copy in '
+                      '{}, for at most {} minutes. The trace can take several hundred MB.\n\nStart the debug run?')
+    # the dialog's event loop serves further bridge requests: a second call must not open a second dialog
+    if DEBUG_ASKING:
+        raise ToolError('the user is being asked about a debug run already')
+    DEBUG_ASKING.append(folder)
+    try:
+        agreed = ctx.confirm(question.format(folder, step, os.path.join(version_dir, 'solver_debug'), timeout_min))
+    finally:
+        DEBUG_ASKING.clear()
+    if not agreed:
+        raise ToolError('the user declined the debug run')
+    copy_dir = copyForDebug(folder, version_dir)
+    try:
+        startDebug(exe, copy_dir, step, timeout_min * 60)
+    except (OSError, RuntimeError) as e:
+        raise ToolError('the debug run did not start: {}'.format(e)) from e
+    return {'version': config['versionName'], 'started': True, 'folder': copy_dir, 'source_folder': folder, 'step': step,
+            'timeout_min': timeout_min, 'next': 'solver_log with folder = {} shows the run; solver_trace reads the trace'.format(copy_dir)}
 
 
 @tool('template_components', 'Components of a customer or energy plant template (IDA .idm): component, type and variables.',

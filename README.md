@@ -58,7 +58,7 @@ IDA Districts https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/ is a si
 ## 🤖 AI connection (MCP)
 
 An AI assistant such as Claude Desktop, Claude Code, the ChatGPT desktop app or Codex can work with the open Districts Modeler through the Model Context
-Protocol (MCP). Its tools only read: they show the state of the project and version, layers, features and a map image,
+Protocol (MCP). Its tools read: they show the state of the project and version, layers, features and a map image,
 run model checks (topology, heights, pipe data, template detection, IDA run errors, substations ΔT and Δp, line
 velocity and pressure loss, plants that never run, and the data a cost optimization needs: mapping expressions
 evaluated for every customer and plant, pipe costs, economic scenario, supply/return pairs, required loads, climate
@@ -69,6 +69,17 @@ and read the IDA Districts wiki. No tool changes data or starts a simulation.
 1. In QGIS, menu **Plugins → Districts Modeler → MCP configuration ...**: choose the AI client (Claude Code, Claude
    Desktop, ChatGPT / Codex); the dialog shows, with the paths of this computer, the command for Claude Code (`claude mcp add districts --scope user -- ...`, run once in a terminal; the
    dialog says whether the `claude` command is installed), the entry for the Chat tab of Claude Desktop (Settings →
+**Numerical problems of a simulation.** `solver_log` reads the solver output `SCREEN.TXT` of a run (in
+`%TEMP%\idamod*`, or in the version folder for the weeks of a period run): the solver's messages sorted by kind
+(boundary values that do not match the variables, boundary files, connections, singular matrix, start values,
+Newton, step size, license), the last step and module before the end, and the debug command. `solver_debug` starts
+that command, `IDASolver i=ida_lisp l/<step>`, on a copy of the run's folder in `<version>\solver_debug\` in the
+background (at most 30 minutes by default); it writes the Jacobian and the state of all variables from that step
+into `ida_lispL.TRC`, which `solver_trace` searches for a component or variable. **QGIS asks before every debug run,
+whichever AI client asked for it**; the trace can take several hundred MB, and the copies stay until you delete
+`solver_debug`. The same command can be run by hand in the run's IDA folder:
+`"C:\Program Files (x86)\IDA Districts\bin\x64\IDASolver" i=ida_lisp l/<step>`.
+
    Developer → Edit Config, under `mcpServers`), each with a copy button, and "Write .mcp.json ..." for the Code tab of
    Claude Desktop and the VS Code extension (they have no `claude` command and read `.mcp.json` in the folder they
    open; the file holds paths of one computer and is not committed), or for ChatGPT / Codex the values for the desktop

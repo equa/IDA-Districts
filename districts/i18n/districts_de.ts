@@ -11883,6 +11883,22 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <translation>KI-Assistent</translation>
         </message>
         <message>
+            <source>The AI asks to run the IDA solver again to debug a simulation:
+
+{}
+
+from time step {}, on a copy in {}, for at most {} minutes. The trace can take several hundred MB.
+
+Start the debug run?</source>
+            <translation>Die KI möchte den IDA-Solver erneut starten, um eine Simulation zu debuggen:
+
+{}
+
+ab Zeitschritt {}, auf einer Kopie in {}, höchstens {} Minuten lang. Der Trace kann mehrere hundert MB gross werden.
+
+Debug-Lauf starten?</translation>
+        </message>
+        <message>
             <source>Export conversation</source>
             <translation>Gespräch exportieren</translation>
         </message>

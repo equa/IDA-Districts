@@ -144,7 +144,7 @@ say what each git command does before you run it.
   `max_iter = 0` and `start_steps` (written by `cost_optimization.applySteps`) into `<version>_v<k>`; `validationResult`,
   `validationLimits` (`CostModel.limitLines`) and `validationPlot` compare it with the forecast.
 - AI connection (change ai-mcp-connection): `districts/mcp/` holds the bridge in QGIS (`bridge.py`, opt-in
-  menu action, `districts_mcp.json` with port and token in the QGIS profile), the read-only tool registry
+  menu action, `districts_mcp.json` with port and token in the QGIS profile), the tool registry
   (`tools.py`, each tool on a rolled-back transaction), the guidance (`guidance.py`, `wiki_map.json`: workflow
   step → wiki pages of the XWiki space IDA_Districts → rules) and the stand-alone MCP server (`server.py`,
   standard library only, never imported by the plugin; `tools_snapshot.json` must equal the registry, see
@@ -162,6 +162,11 @@ say what each git command does before you run it.
 - Tests: pytest with pytest-qgis in `districts/test` (`districts/pytest.ini`),
   run from `districts/` with the QGIS Python, e.g.
   `& "C:\Program Files\QGIS 4.2.3\bin\python-qgis.bat" -m pytest`.
+- Solver debugging (change ai-solver-debug): `utility_functions/solver_log.py` (SCREEN.TXT of `%TEMP%\idamod*` and
+  `<version>\**\idamod*`, message categories, the trace `ida_lispL.TRC`, the debug run `IDASolver i=ida_lisp
+  l/<step>` on a copy in `<version>\solver_debug\` as a background process); tools `solver_log`, `solver_trace`,
+  `solver_debug`. `solver_debug` is the only tool that starts a process or writes files: it asks in QGIS
+  (`ToolContext.confirm`) before every start, for every client.
   Marker `e2e` needs the test DB (`DISTRICTS_TEST_DB_*`), `ida` needs IDA
   Districts; `-m "not ida"` skips the simulations. `test/run_in_qgis.py` runs
   them inside a running QGIS.

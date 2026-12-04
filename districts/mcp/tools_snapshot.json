@@ -155,6 +155,80 @@
   }
  },
  {
+  "name": "solver_log",
+  "description": "IDA solver output of a run (SCREEN.TXT): solver messages by category (boundary values, connections, singular matrix, initial values, Newton, step size, files, license) with a hint each, the last step and module before the end, the end of the log, and the debug command that traces a step into ida_lispL.TRC; includes the procedure for debugging numerical problems.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "description": "version name (default: the loaded version)"
+    },
+    "folder": {
+     "type": "string",
+     "description": "IDA folder listed in folders (default: the newest run of the version)"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "solver_trace",
+  "description": "Search the solver trace ida_lispL.TRC of an IDA folder (written by the debug command of solver_log): lines matching a component or variable name (regular expression), with context lines; without a pattern the end of the trace.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "description": "version name (default: the loaded version)"
+    },
+    "folder": {
+     "type": "string",
+     "description": "IDA folder listed by solver_log (default: the folder with the newest trace)"
+    },
+    "pattern": {
+     "type": "string",
+     "description": "regular expression, case-insensitive, e.g. a component name Pipebundle_1905"
+    },
+    "limit": {
+     "type": "integer",
+     "description": "maximum number of matches (default 100, at most 500)"
+    },
+    "context": {
+     "type": "integer",
+     "description": "lines before and after each match (default 2, at most 10)"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "solver_debug",
+  "description": "Start the debug run of the IDA solver (asks the user in QGIS first, every time): copies the IDA folder of a run to <version>/solver_debug/idamod_<time> and starts IDASolver i=ida_lisp l/<step> there in the background; it writes the Jacobian and the state of all variables from that step into ida_lispL.TRC. Returns at once: follow it with solver_log (folder = the copy, debug_run) and read the trace with solver_trace. One run at a time, stopped after the time limit.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "description": "version name (default: the loaded version)"
+    },
+    "folder": {
+     "type": "string",
+     "description": "IDA folder listed by solver_log (default: the newest run of the version)"
+    },
+    "step": {
+     "type": "integer",
+     "description": "time step (NStepTot) to start the trace at (default: 3 steps before the last step of SCREEN.TXT)"
+    },
+    "timeout_min": {
+     "type": "integer",
+     "description": "time limit in minutes (default 30, at most 120)"
+    }
+   },
+   "required": []
+  }
+ },
+ {
   "name": "template_components",
   "description": "Components of a customer or energy plant template (IDA .idm): component, type and variables.",
   "inputSchema": {
