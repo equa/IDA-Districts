@@ -36,7 +36,8 @@ jobs:
   plugin-tests:
     name: plugin-tests (QGIS ${{ matrix.qgis }})
     runs-on: [self-hosted, windows, districts]
-    timeout-minutes: 45
+    # the statics tests alone run about seven full calculations of about 5 min each
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       max-parallel: 1  # one IDA Districts / one test DB at a time
