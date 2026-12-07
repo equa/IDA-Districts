@@ -113,6 +113,9 @@ say what each git command does before you run it.
   layers (`utility_functions/statics_result_layers.py`; SQL of the envelope and
   step views and the dialog lists in `statics_solve_db`, no DB objects), dialog
   `statics_results_dialog.py` (button `btn_statics_results`).
+  Progress window `statics_progress_dialog.py` (signal `StaticsTask.stageChanged`); report
+  `utility_functions/statics_report.py` (`writeReport` kind `statics`); labels of the codes (`ruleLabel`,
+  `verdictLabel`) in `statics_solve_db`, layer aliases and value maps in `statics_result_layers.translateFields`.
   Change statics-plastic-flexible: flexible and plastic pipes without FE in
   `utility_functions/statics_flexible.py` (pure functions: temperature hours,
   pressure ratings as permissible times, Miner, friction-limited stress, transitions);

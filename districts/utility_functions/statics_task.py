@@ -4,6 +4,7 @@ import traceback
 
 import psycopg2.extras
 from qgis.core import QgsTask
+from qgis.PyQt.QtCore import pyqtSignal
 
 from . import statics_solve_db as ssd
 
@@ -11,6 +12,9 @@ from . import statics_solve_db as ssd
 class StaticsTask(QgsTask):
     """Calculates the version on conn (opened in the main thread, used only here) and writes the results.
     on_done(ok, payload): payload is the result dict, or the refusal / error text, or None when cancelled."""
+
+    #(step, detail): emitted in the task's thread, delivered queued to the progress dialog in the main thread
+    stageChanged = pyqtSignal(str, str)
 
     def __init__(self, description, conn, schema, on_done, periods=None):
         #the default flags include cancel (no enum access, same on QGIS 3.44 and 4.2)
@@ -20,12 +24,17 @@ class StaticsTask(QgsTask):
         self.result, self.error, self.refused = None, None, None
 
     def run(self):
+        from .translations import tr_msg
         cur = self.conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         try:
-            result = ssd.calculate(cur, self.schema, progress=self.setProgress, cancelled=self.isCanceled, periods=self.periods)
+            result = ssd.calculate(cur, self.schema, progress=self.setProgress, cancelled=self.isCanceled, periods=self.periods,
+                                   stage=lambda step, detail='': self.stageChanged.emit(step, detail or ''))
             if result is None or self.isCanceled():
                 return False
+            self.stageChanged.emit(tr_msg('Writing the results'), '')
+            self.setProgress(ssd.PROGRESS_WRITE)
             ssd.writeResults(cur, self.schema, result)
+            self.setProgress(100.0)
             self.result = result
             return True
         except ssd.Refused as e:

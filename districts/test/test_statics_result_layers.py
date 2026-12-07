@@ -89,6 +89,40 @@ def test_pad_sums():
     assert ssd.padSums(rows) == [(40.0, 5.0), (80.0, 1.0)]
 
 
+def test_every_rule_has_a_name():
+    import inspect
+    import re
+    source = inspect.getsource(ssd.findingText)
+    rules = set(re.findall(r"'([a-z0-9_]+)': tr_msg", source)) | set(re.findall(r"rule == '([a-z0-9_]+)'", source))
+    assert len(rules) > 30
+    names = ssd.ruleLabels()
+    assert not rules - set(names), sorted(rules - set(names))
+    #every check that can govern an element or a flexible row, too
+    assert {'product_axial_stress', 'c2_global_buckling', 'flex_lifetime', 'flex_axial_stress'} <= set(names)
+    assert ssd.ruleLabel('unknown_rule') == 'unknown_rule' and ssd.ruleLabel(None) == ''
+
+
+def test_translated_fields(qgis_app):
+    from qgis.core import QgsFeature, QgsVectorLayer
+    layer = QgsVectorLayer('PointZ?field=id:integer&field=rule:string&field=severity:string&field=load_step:string'
+                           '&field=utilisation:double&field=other:string', 'findings', 'memory')
+    srl.translateFields(layer)
+    fields = layer.fields()
+    assert layer.attributeDisplayName(fields.indexOf('utilisation')) == tr_msg('utilisation')
+    assert layer.attributeDisplayName(fields.indexOf('other')) == 'other'
+    setup = layer.editorWidgetSetup(fields.indexOf('rule'))
+    assert setup.type() == 'ValueMap'
+    #the label shows the rule's name, not its code
+    feature = QgsFeature(fields)
+    feature.setAttributes([1, 'kink_angle', 'error', 'heat_up', 0.5, ''])
+    srl.ruleLabels(layer)
+    from qgis.core import QgsExpressionContext, QgsExpressionContextUtils
+    context = QgsExpressionContext(QgsExpressionContextUtils.globalProjectLayerScopes(layer))
+    context.setFeature(feature)
+    assert QgsExpression(layer.labeling().settings().fieldName).evaluate(context) == ssd.ruleLabel('kink_angle')
+    assert layer.labeling().settings().isExpression
+
+
 # ---------------------------------------------------------------- e2e
 @pytest.fixture(scope='class')
 def results(request, districts_plugin, errors):
@@ -131,6 +165,14 @@ class TestStaticsResults:
         layers = srl.resultLayers()
         assert set(layers) == {srl.FINDINGS, srl.PADS, srl.ELEMENTS, srl.FATIGUE, srl.FLEXIBLE}
         assert all(layer.isValid() for layer in layers.values())
+        #translated column names and values
+        elements = layers[srl.ELEMENTS]
+        assert elements.attributeDisplayName(elements.fields().indexOf('governing_check')) == tr_msg('governing check')
+        assert elements.editorWidgetSetup(elements.fields().indexOf('load_step')).type() == 'ValueMap'
+        assert layers[srl.FINDINGS].labeling().settings().fieldName == 'represent_value("rule")'
+        assert dlg.btn_report.isEnabled()
+        codes = set(ssd.ruleLabels())
+        assert not any(dlg.table_pipes.item(r, 3).text() in codes for r in range(dlg.table_pipes.rowCount()))
         root = QgsProject.instance().layerTreeRoot()
         assert not root.findLayer(layers[srl.FATIGUE].id()).itemVisibilityChecked()
         assert root.findLayer(layers[srl.ELEMENTS].id()).itemVisibilityChecked()
@@ -249,4 +291,8 @@ class TestStaticsResults:
         plugin.showStaticsResults()
         assert not plugin.dlg_staticsResults.has_results and srl.resultGroup() is None
         assert plugin.dlg_staticsResults.table_pipes.rowCount() == 0
+        assert not plugin.dlg_staticsResults.btn_report.isEnabled()
+        from districts.utility_functions.iteration_report import writeReport
+        with pytest.raises(ValueError):
+            writeReport(plugin.cur, plugin.config, 'statics')
         plugin.dlg_staticsResults.close()

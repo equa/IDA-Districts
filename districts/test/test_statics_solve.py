@@ -5,6 +5,7 @@ cancel, skipped non-rigid lines, child version, the button with its background t
 
     python -m pytest test/test_statics_solve.py -v -s   (--keep-projects)
 """
+import os
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -247,6 +248,8 @@ class TestStaticsSolve:
         plugin.calculateStatics()
         task = plugin.statics_task
         assert task is not None
+        progress = plugin.dlg_staticsProgress
+        assert progress.isVisible()
         #the task runs in the task manager's thread; finished() needs the event loop of the main thread
         deadline = time.time() + 600
         while plugin.statics_task is not None and time.time() < deadline:
@@ -256,10 +259,28 @@ class TestStaticsSolve:
         assert task.error is None and task.refused is None, task.error or task.refused
         errors.check()
         assert ssd.lastRun(plugin.cur, v)['run_at'] > before
-        assert plugin.dlg_staticsCalcReport.isVisible()
-        text = plugin.dlg_staticsCalcReport.text().lower()
+        #the progress dialog named every step and shows the summary with the report button at the end
+        logged = [progress.list_steps.item(i).text() for i in range(progress.list_steps.count())]
+        assert any(s.startswith(('Part 1 of', 'Teil 1 von')) for s in logged), logged
+        assert any(s.startswith(('Writing the results', 'Ergebnisse schreiben')) for s in logged), logged
+        assert progress.isVisible() and progress.bar.value() == 100
+        assert progress.btn_report.isVisible() and not progress.btn_background.isVisible()
+        text = progress.label_detail.text().lower()
         assert 'fatigue' in text or 'ermüdung' in text
-        plugin.dlg_staticsCalcReport.close()
+        progress.btn_cancel.click()
+        assert not progress.isVisible()
+
+    def test_report(self, solve):
+        from districts.utility_functions.iteration_report import writeReport
+        plugin = solve.plugin
+        path = writeReport(plugin.cur, plugin.config, 'statics')
+        with open(path, encoding='utf-8') as f:
+            page = f.read()
+        os.remove(path)
+        #sections and translated names, no rule codes in the tables
+        for title in ('Overview', 'Rigid steel pipes', 'Findings', 'Expansion pads', 'Parameters'):
+            assert '>{}</h'.format(title) in page, title
+        assert '<td>a1_membrane</td>' not in page and '<td>product_axial_stress</td>' not in page
 
     def test_child_version(self, solve):
         from districts.utility_functions.hydraulic_balancing import createChildVersion

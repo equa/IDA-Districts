@@ -2,15 +2,16 @@
 and the lists of pipes, findings and pads; a click on a row selects the features and zooms to them."""
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import (
-    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QTabWidget, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget,
+    QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTabWidget, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.utils import iface
 
 from .utility_functions import statics_db as sdb
 from .utility_functions import statics_result_layers as srl
 from .utility_functions import statics_solve_db as ssd
-from .utility_functions.statics_fatigue import SOURCE_LOWER, SOURCE_SIMULATION, SOURCE_UPPER
+from .utility_functions.iteration_report import openReport
+from .utility_functions.statics_result_layers import cyclesSourceLabel
 from .utility_functions.translations import tr_msg
 
 ROW_ROLE = Qt.ItemDataRole.UserRole
@@ -34,11 +35,6 @@ def _text(value):
     return QTableWidgetItem('' if value is None else str(value))
 
 
-def cyclesSourceLabel(source):
-    return {SOURCE_SIMULATION: tr_msg('simulation'), SOURCE_LOWER: tr_msg('Table 14, lower end'),
-            SOURCE_UPPER: tr_msg('Table 14, upper end')}.get(source, source or '')
-
-
 class StaticsResultsDialog(QDialog):
     def __init__(self, main):
         super().__init__(main.dlg)
@@ -53,6 +49,11 @@ class StaticsResultsDialog(QDialog):
         for view in ssd.resultViews():
             self.combo_view.addItem(srl.viewLabel(view), view)
         top.addWidget(self.combo_view, 1)
+        self.btn_report = QPushButton(tr_msg('Report'))
+        self.btn_report.setToolTip(tr_msg('HTML report of the last calculation: overview, pipes, flexible pipes, findings, pads and the '
+                                          'parameters with their sources'))
+        self.btn_report.clicked.connect(lambda: openReport(self, self.main.cur, self.main.config, 'statics'))
+        top.addWidget(self.btn_report)
         layout.addLayout(top)
         self.label_state = QLabel()
         self.label_state.setWordWrap(True)
@@ -107,7 +108,9 @@ class StaticsResultsDialog(QDialog):
             for table in (self.table_pipes, self.table_findings, self.table_pads):
                 table.setRowCount(0)
             self.label_pad_sums.setText('')
+            self.btn_report.setEnabled(False)
             return False
+        self.btn_report.setEnabled(True)
         if load_layers:
             group = srl.resultGroup()
             view = srl.currentView() if group is not None else ssd.VIEW_ENVELOPE
@@ -153,14 +156,14 @@ class StaticsResultsDialog(QDialog):
         rows = ssd.pipeRows(self.main.cur, self.schema, self._view())
         self._fill(self.table_pipes, rows, lambda r: [
             NumberItem(r['line_id'], '{}'), NumberItem(r['model_pipe_id'], '{}'), NumberItem(r['carrier'], '{}'),
-            _text(r['governing_check']), _text(srl.stepLabel(r['load_step']) if r['load_step'] else ''), _text(srl.caseLabel(r['friction_case']) if r['friction_case'] else ''),
+            _text(ssd.ruleLabel(r['governing_check'])), _text(srl.stepLabel(r['load_step']) if r['load_step'] else ''), _text(srl.caseLabel(r['friction_case']) if r['friction_case'] else ''),
             NumberItem(r['utilisation']), NumberItem(r['fatigue_utilisation']), NumberItem(r['fatigue_cycles'], '{:.0f}'),
             _text(cyclesSourceLabel(r['fatigue_cycles_source']))])
 
     def fillFindings(self):
         rows = ssd.findingRows(self.main.cur, self.schema)
         self._fill(self.table_findings, rows, lambda r: [
-            _text(r['severity']), _text(r['rule']), NumberItem(r['line_id'], '{}'), NumberItem(r['model_node_id'], '{}'),
+            _text(ssd.severityLabel(r['severity'])), _text(ssd.ruleLabel(r['rule'])), NumberItem(r['line_id'], '{}'), NumberItem(r['model_node_id'], '{}'),
             _text(r['text'])])
 
     def fillPads(self):

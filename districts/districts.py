@@ -1061,14 +1061,17 @@ class Districts:
 
         def done(ok,payload):
             self.statics_task=None
+            progress_dlg=getattr(self,'dlg_staticsProgress',None)
+            if progress_dlg is not None:
+                if ok:
+                    progress_dlg.finish(True,statics_solve_db.formatReport(payload['summary'],[])[0])
+                elif payload is None:
+                    progress_dlg.finish(False,tr_msg('Statics calculation cancelled; the previous results are kept.'))
+                elif payload[0]=='refused':
+                    progress_dlg.finish(False,tr_msg('The statics model is {}; build it first.').format(tr_msg(payload[1])))
+                else:
+                    progress_dlg.finish(False,tr_msg('The statics calculation failed; the previous results are kept. See the message log.'))
             if ok:
-                summary,details=statics_solve_db.formatReport(payload['summary'],payload['findings'])
-                self.dlg_staticsCalcReport=QMessageBox(self.dlg)
-                self.dlg_staticsCalcReport.setWindowTitle(tr_msg('Statics calculation'))
-                self.dlg_staticsCalcReport.setText(summary)
-                self.dlg_staticsCalcReport.setDetailedText(details)
-                self.dlg_staticsCalcReport.setModal(False)
-                self.dlg_staticsCalcReport.show()
                 results_dlg=getattr(self,'dlg_staticsResults',None)
                 if results_dlg is not None and results_dlg.isVisible():
                     results_dlg.refresh(load_layers=True)
@@ -1082,6 +1085,15 @@ class Districts:
                 QgsMessageLog.logMessage(payload[1],"Districts",MessageCritical)
                 self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('The statics calculation failed; the previous results are kept. See the message log.'), level=MessageCritical)
         self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done,periods=loadPeriods(self.config))
+        from .statics_progress_dialog import StaticsProgressDialog
+        from .utility_functions.iteration_report import openReport
+        previous=getattr(self,'dlg_staticsProgress',None)
+        if previous is not None:
+            previous.close()
+        progress_window=StaticsProgressDialog(self.statics_task,version,self.dlg)
+        progress_window.btn_report.clicked.connect(lambda: openReport(progress_window,self.cur,self.config,'statics'))
+        self.dlg_staticsProgress=progress_window
+        progress_window.show()
         QgsApplication.taskManager().addTask(self.statics_task)
 
     def showStaticsResults(self):

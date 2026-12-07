@@ -14403,7 +14403,7 @@ Debug-Lauf starten?</translation>
             <source>Component costs (factor)</source>
             <translation>Komponentenkosten (Faktor)</translation>
         </message>
-    <message>
+        <message>
             <source>heat-up</source>
             <translation>Aufheizen</translation>
         </message>
@@ -14567,81 +14567,665 @@ Debug-Lauf starten?</translation>
             <source>No pads.</source>
             <translation>Keine Dehnungspolster.</translation>
         </message>
-    <message>
+        <message>
             <source>A straight run of a flexible metal pipe ends at bends of at least {:.0f} deg ({}).</source>
             <translation>Ein gerader Abschnitt eines flexiblen Metallrohrs endet an Bögen ab {:.0f} Grad ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>Flexible and plastic pipes</source>
             <translation>Flexible Rohre und Kunststoffrohre</translation>
         </message>
-    <message>
+        <message>
             <source>Statics flexible pipes</source>
             <translation>Statik flexible Rohre</translation>
         </message>
-    <message>
+        <message>
             <source>The movement limit at transitions is not confirmed (transition_max_movement_mm): the movements are reported without a verdict.</source>
             <translation>Die Grenze der Bewegung an Übergängen ist nicht bestätigt (transition_max_movement_mm): die Bewegungen werden ohne Bewertung ausgegeben.</translation>
         </message>
-    <message>
+        <message>
             <source>The permissible times are extrapolated beyond the pressure ratings.</source>
             <translation>Die zulässigen Zeiten sind über die Druckstufen hinaus extrapoliert.</translation>
         </message>
-    <message>
+        <message>
             <source>Transitions to rigid pipes: {}</source>
             <translation>Übergänge zu starren Rohren: {}</translation>
         </message>
-    <message>
+        <message>
             <source>line {}, pipe row {} ({}): {} {:.2f}</source>
             <translation>Leitung {}, Rohrzeile {} ({}): {} {:.2f}</translation>
         </message>
-    <message>
+        <message>
             <source>line {}, pipe row {}: {} not checked ({})</source>
             <translation>Leitung {}, Rohrzeile {}: {} nicht geprüft ({})</translation>
         </message>
-    <message>
+        <message>
             <source>node {}: axial {:.0f} mm, lateral {:.0f} mm ({})</source>
             <translation>Knoten {}: axial {:.0f} mm, seitlich {:.0f} mm ({})</translation>
         </message>
-    <message>
+        <message>
             <source>node {}: movement not calculated</source>
             <translation>Knoten {}: Bewegung nicht berechnet</translation>
         </message>
-    <message>
+        <message>
             <source>{} pipe rows on {} lines checked against the limits of their series (temperature, pressure, lifetime after ISO 13760, axial stress of metal pipes).</source>
             <translation>{} Rohrzeilen auf {} Leitungen gegen die Grenzen ihrer Serie geprüft (Temperatur, Druck, Lebensdauer nach ISO 13760, Axialspannung der Metallrohre).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: design temperature {:.0f} degC above the continuous limit {:.0f} degC ({}).</source>
             <translation>{}: Auslegungstemperatur {:.0f} °C über der Dauergrenze {:.0f} °C ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: highest temperature {:.0f} degC above the peak limit {:.0f} degC ({}).</source>
             <translation>{}: höchste Temperatur {:.0f} °C über der Spitzengrenze {:.0f} °C ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: lifetime {:.1f} years below the service life of {:.0f} years, utilisation {:.2f} ({}).</source>
             <translation>{}: Lebensdauer {:.1f} Jahre unter der Nutzungsdauer von {:.0f} Jahren, Ausnutzung {:.2f} ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: lowest temperature {:.0f} degC below {:.0f} degC ({}).</source>
             <translation>{}: tiefste Temperatur {:.0f} °C unter {:.0f} °C ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: rigid piece of {:.1f} m between the tee and the flexible pipe, at least {:.1f} m needed ({}).</source>
             <translation>{}: starres Passstück von {:.1f} m zwischen Abzweig und flexiblem Rohr, mindestens {:.1f} m nötig ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}), more than {:.0f} mm ({}).</source>
             <translation>{}: das starre Ende am Übergang bewegt sich {:.0f} mm (axial {:.0f}, seitlich {:.0f}), mehr als {:.0f} mm ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).</source>
             <translation>{}: das starre Ende am Übergang bewegt sich {:.0f} mm (axial {:.0f}, seitlich {:.0f}); keine Grenze bestätigt ({}).</translation>
         </message>
-    <message>
+        <message>
             <source>{}: transition to a flexible pipe, the movement of the rigid end is not calculated.</source>
             <translation>{}: Übergang zu einem flexiblen Rohr, die Bewegung des starren Endes ist nicht berechnet.</translation>
+        </message>
+        <message>
+            <source>Run</source>
+            <translation>Ausführen</translation>
+        </message>
+        <message>
+            <source>project</source>
+            <translation>Projekt</translation>
+        </message>
+        <message>
+            <source>not calculated</source>
+            <translation>nicht berechnet</translation>
+        </message>
+        <message>
+            <source>Cancelling after the current run …</source>
+            <translation>Abbruch nach dem laufenden Durchgang …</translation>
+        </message>
+        <message>
+            <source>Checks of EN 13941-1, small angular deviations and fatigue (B1)</source>
+            <translation>Nachweise nach EN 13941-1, Kleinwinkelknicke und Ermüdung (B1)</translation>
+        </message>
+        <message>
+            <source>Closes this window; the calculation goes on and its report opens when it is done.</source>
+            <translation>Schliesst dieses Fenster; die Berechnung läuft weiter, und ihr Bericht öffnet sich, wenn sie fertig ist.</translation>
+        </message>
+        <message>
+            <source>Elapsed: {}</source>
+            <translation>Laufzeit: {}</translation>
+        </message>
+        <message>
+            <source>Flexible and plastic pipes and the transitions</source>
+            <translation>Flexible Rohre, Kunststoffrohre und Übergänge</translation>
+        </message>
+        <message>
+            <source>Part {} of {}: {} pipes</source>
+            <translation>Teil {} von {}: {} Rohre</translation>
+        </message>
+        <message>
+            <source>Reading the model, the loads and the parameters</source>
+            <translation>Modell, Lasten und Parameter lesen</translation>
+        </message>
+        <message>
+            <source>Rigid steel pipes: an FE model per connected part (3D beams on non-linear soil springs) with three runs after EN 13941-1 Table 9: upper friction factored (checks and expansion pads), lower friction characteristic (movements), upper friction characteristic (manufacturer check). Then the checks, the fatigue (B1) and the flexible and plastic pipes; the results are written at the end, until then the previous results stay.</source>
+            <translation>Starre Stahlrohre: ein FE-Modell je zusammenhängendem Teil (3D-Balken auf nichtlinearen Bodenfedern) mit drei Durchgängen nach EN 13941-1 Tabelle 9: obere Reibung mit Teilsicherheitsbeiwerten (Nachweise und Dehnpolster), untere Reibung charakteristisch (Verschiebungen), obere Reibung charakteristisch (Herstellernachweis). Danach die Nachweise, die Ermüdung (B1) sowie die flexiblen Rohre und Kunststoffrohre; die Ergebnisse werden am Ende geschrieben, bis dahin bleiben die bisherigen Ergebnisse erhalten.</translation>
+        </message>
+        <message>
+            <source>Run in background</source>
+            <translation>Im Hintergrund ausführen</translation>
+        </message>
+        <message>
+            <source>Waiting for the start</source>
+            <translation>Warten auf den Start</translation>
+        </message>
+        <message>
+            <source>Writing the results</source>
+            <translation>Ergebnisse schreiben</translation>
+        </message>
+        <message>
+            <source>lower friction, characteristic: movements</source>
+            <translation>untere Reibung, charakteristisch: Verschiebungen</translation>
+        </message>
+        <message>
+            <source>thicker expansion pads: factored and lower friction again</source>
+            <translation>dickere Dehnpolster: Bemessung und untere Reibung erneut</translation>
+        </message>
+        <message>
+            <source>upper friction, characteristic: manufacturer check</source>
+            <translation>obere Reibung, charakteristisch: Herstellernachweis</translation>
+        </message>
+        <message>
+            <source>upper friction, factored: checks and expansion pads</source>
+            <translation>obere Reibung, Bemessung: Nachweise und Dehnpolster</translation>
+        </message>
+        <message>
+            <source>upper friction, factored: expansion pads, iteration {}</source>
+            <translation>obere Reibung, Bemessung: Dehnpolster, Iteration {}</translation>
+        </message>
+        <message>
+            <source>A1 membrane stress</source>
+            <translation>A1 Membranspannung</translation>
+        </message>
+        <message>
+            <source>A1 resulting equivalent stress</source>
+            <translation>A1 resultierende Vergleichsspannung</translation>
+        </message>
+        <message>
+            <source>A2 ratcheting</source>
+            <translation>A2 Ratcheting</translation>
+        </message>
+        <message>
+            <source>Axial [mm]</source>
+            <translation>Axial [mm]</translation>
+        </message>
+        <message>
+            <source>Axial stress [N/mm²]</source>
+            <translation>Axialspannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>Axial stress limit [N/mm²]</source>
+            <translation>Grenze der Axialspannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>B1 fatigue</source>
+            <translation>B1 Ermüdung</translation>
+        </message>
+        <message>
+            <source>C1 strain range</source>
+            <translation>C1 Dehnungsschwingbreite</translation>
+        </message>
+        <message>
+            <source>C1 uniform strain</source>
+            <translation>C1 Gleichmassdehnung</translation>
+        </message>
+        <message>
+            <source>C2 global buckling</source>
+            <translation>C2 globales Knicken</translation>
+        </message>
+        <message>
+            <source>Calculation done in {}.</source>
+            <translation>Berechnung fertig in {}.</translation>
+        </message>
+        <message>
+            <source>Calculation time</source>
+            <translation>Rechenzeit</translation>
+        </message>
+        <message>
+            <source>Class</source>
+            <translation>Klasse</translation>
+        </message>
+        <message>
+            <source>Element results</source>
+            <translation>Elementergebnisse</translation>
+        </message>
+        <message>
+            <source>Extrapolated</source>
+            <translation>Extrapoliert</translation>
+        </message>
+        <message>
+            <source>Fatigue (B1)</source>
+            <translation>Ermüdung (B1)</translation>
+        </message>
+        <message>
+            <source>HTML report of the calculation: overview, pipes, flexible pipes, findings, pads and the parameters with their sources</source>
+            <translation>HTML-Bericht der Berechnung: Übersicht, Rohre, flexible Rohre, Befunde, Dehnpolster und die Parameter mit ihren Quellen</translation>
+        </message>
+        <message>
+            <source>HTML report of the last calculation: overview, pipes, flexible pipes, findings, pads and the parameters with their sources</source>
+            <translation>HTML-Bericht der letzten Berechnung: Übersicht, Rohre, flexible Rohre, Befunde, Dehnpolster und die Parameter mit ihren Quellen</translation>
+        </message>
+        <message>
+            <source>Highest fatigue utilisation</source>
+            <translation>Höchste Ermüdungsausnutzung</translation>
+        </message>
+        <message>
+            <source>Highest temperature [°C]</source>
+            <translation>Höchste Temperatur [°C]</translation>
+        </message>
+        <message>
+            <source>Highest utilisation</source>
+            <translation>Höchste Ausnutzung</translation>
+        </message>
+        <message>
+            <source>Lateral [mm]</source>
+            <translation>Lateral [mm]</translation>
+        </message>
+        <message>
+            <source>Line ids</source>
+            <translation>Leitungs-IDs</translation>
+        </message>
+        <message>
+            <source>Lines</source>
+            <translation>Leitungen</translation>
+        </message>
+        <message>
+            <source>Lines / pipe rows</source>
+            <translation>Leitungen / Rohrzeilen</translation>
+        </message>
+        <message>
+            <source>Lines not calculated</source>
+            <translation>Nicht berechnete Leitungen</translation>
+        </message>
+        <message>
+            <source>Message</source>
+            <translation>Meldung</translation>
+        </message>
+        <message>
+            <source>Miner's sum per year</source>
+            <translation>Miner-Summe pro Jahr</translation>
+        </message>
+        <message>
+            <source>PUR compressive stress</source>
+            <translation>PUR-Druckspannung</translation>
+        </message>
+        <message>
+            <source>PUR shear stress</source>
+            <translation>PUR-Schubspannung</translation>
+        </message>
+        <message>
+            <source>Parts</source>
+            <translation>Teile</translation>
+        </message>
+        <message>
+            <source>Per pipe row and carrier the element with the highest utilisation over all load steps and friction cases.</source>
+            <translation>Je Rohrzeile und Mediumrohr das Element mit der höchsten Ausnutzung über alle Laststufen und Reibungsfälle.</translation>
+        </message>
+        <message>
+            <source>Pipe row</source>
+            <translation>Rohrzeile</translation>
+        </message>
+        <message>
+            <source>Pipe rows</source>
+            <translation>Rohrzeilen</translation>
+        </message>
+        <message>
+            <source>Pipe statics – report</source>
+            <translation>Rohrstatik – Bericht</translation>
+        </message>
+        <message>
+            <source>Pressure limit [bar]</source>
+            <translation>Druckgrenze [bar]</translation>
+        </message>
+        <message>
+            <source>Rigid steel pipes</source>
+            <translation>Starre Stahlrohre</translation>
+        </message>
+        <message>
+            <source>Run length [m]</source>
+            <translation>Strangabschnittslänge [m]</translation>
+        </message>
+        <message>
+            <source>Temperature from</source>
+            <translation>Temperatur aus</translation>
+        </message>
+        <message>
+            <source>The version has no statics results yet; calculate them first.</source>
+            <translation>Die Version hat noch keine Statikergebnisse; zuerst berechnen.</translation>
+        </message>
+        <message>
+            <source>Transitions to rigid pipes</source>
+            <translation>Übergänge zu starren Rohren</translation>
+        </message>
+        <message>
+            <source>Verdict</source>
+            <translation>Urteil</translation>
+        </message>
+        <message>
+            <source>axial displacement [mm]</source>
+            <translation>Axialverschiebung [mm]</translation>
+        </message>
+        <message>
+            <source>axial friction force [N]</source>
+            <translation>axiale Reibkraft [N]</translation>
+        </message>
+        <message>
+            <source>axial stress (friction-limited)</source>
+            <translation>Axialspannung (durch Reibung begrenzt)</translation>
+        </message>
+        <message>
+            <source>axial stress (manufacturer)</source>
+            <translation>Axialspannung (Hersteller)</translation>
+        </message>
+        <message>
+            <source>axial stress [N/mm²]</source>
+            <translation>Axialspannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>axial stress limit [N/mm²]</source>
+            <translation>Grenze der Axialspannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>bend</source>
+            <translation>Bogen</translation>
+        </message>
+        <message>
+            <source>bending stress [N/mm²]</source>
+            <translation>Biegespannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>carrier</source>
+            <translation>Mediumrohr</translation>
+        </message>
+        <message>
+            <source>cold laying too hot</source>
+            <translation>Kaltverlegung zu heiss</translation>
+        </message>
+        <message>
+            <source>compensator in a bend</source>
+            <translation>Kompensator in einem Bogen</translation>
+        </message>
+        <message>
+            <source>compensator not restrained</source>
+            <translation>Kompensator nicht gehalten</translation>
+        </message>
+        <message>
+            <source>compensator travel</source>
+            <translation>Kompensatorhub</translation>
+        </message>
+        <message>
+            <source>compensator without spring rate</source>
+            <translation>Kompensator ohne Federrate</translation>
+        </message>
+        <message>
+            <source>compensator: ends of the stretch</source>
+            <translation>Kompensator: Enden des Abschnitts</translation>
+        </message>
+        <message>
+            <source>compensator: straight length</source>
+            <translation>Kompensator: gerade Länge</translation>
+        </message>
+        <message>
+            <source>connection not calculated</source>
+            <translation>Anschluss nicht berechnet</translation>
+        </message>
+        <message>
+            <source>continuous temperature</source>
+            <translation>Dauertemperatur</translation>
+        </message>
+        <message>
+            <source>design temperature</source>
+            <translation>Auslegungstemperatur</translation>
+        </message>
+        <message>
+            <source>displacement [mm]</source>
+            <translation>Verschiebung [mm]</translation>
+        </message>
+        <message>
+            <source>displacement x [mm]</source>
+            <translation>Verschiebung x [mm]</translation>
+        </message>
+        <message>
+            <source>displacement y [mm]</source>
+            <translation>Verschiebung y [mm]</translation>
+        </message>
+        <message>
+            <source>displacement z [mm]</source>
+            <translation>Verschiebung z [mm]</translation>
+        </message>
+        <message>
+            <source>element</source>
+            <translation>Element</translation>
+        </message>
+        <message>
+            <source>equivalent stress [N/mm²]</source>
+            <translation>Vergleichsspannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>expansion pad too thick</source>
+            <translation>Dehnpolster zu dick</translation>
+        </message>
+        <message>
+            <source>extrapolated</source>
+            <translation>extrapoliert</translation>
+        </message>
+        <message>
+            <source>fatigue: S-N curve</source>
+            <translation>Ermüdung: Wöhlerlinie</translation>
+        </message>
+        <message>
+            <source>fatigue: cycles</source>
+            <translation>Ermüdung: Lastwechsel</translation>
+        </message>
+        <message>
+            <source>fatigue: damage</source>
+            <translation>Ermüdung: Schädigung</translation>
+        </message>
+        <message>
+            <source>fatigue: pressure stress range [N/mm²]</source>
+            <translation>Ermüdung: Spannungsschwingbreite aus Druck [N/mm²]</translation>
+        </message>
+        <message>
+            <source>fatigue: source of the cycles</source>
+            <translation>Ermüdung: Quelle der Lastwechsel</translation>
+        </message>
+        <message>
+            <source>fatigue: temperature range of the model [K]</source>
+            <translation>Ermüdung: Temperaturschwingbreite des Modells [K]</translation>
+        </message>
+        <message>
+            <source>fatigue: thermal stress range [N/mm²]</source>
+            <translation>Ermüdung: thermische Spannungsschwingbreite [N/mm²]</translation>
+        </message>
+        <message>
+            <source>fatigue: utilisation</source>
+            <translation>Ermüdung: Ausnutzung</translation>
+        </message>
+        <message>
+            <source>fatigue: γ fat</source>
+            <translation>Ermüdung: γ fat</translation>
+        </message>
+        <message>
+            <source>finding</source>
+            <translation>Befund</translation>
+        </message>
+        <message>
+            <source>friction case</source>
+            <translation>Reibungsfall</translation>
+        </message>
+        <message>
+            <source>governing check</source>
+            <translation>massgebender Nachweis</translation>
+        </message>
+        <message>
+            <source>highest temperature [°C]</source>
+            <translation>höchste Temperatur [°C]</translation>
+        </message>
+        <message>
+            <source>hoop stress [N/mm²]</source>
+            <translation>Umfangsspannung [N/mm²]</translation>
+        </message>
+        <message>
+            <source>internal pressure</source>
+            <translation>Innendruck</translation>
+        </message>
+        <message>
+            <source>kink</source>
+            <translation>Knick</translation>
+        </message>
+        <message>
+            <source>lateral displacement [mm]</source>
+            <translation>Querverschiebung [mm]</translation>
+        </message>
+        <message>
+            <source>laying method not supported</source>
+            <translation>Verlegeverfahren nicht unterstützt</translation>
+        </message>
+        <message>
+            <source>laying method unknown</source>
+            <translation>Verlegeverfahren unbekannt</translation>
+        </message>
+        <message>
+            <source>legs need prestressing</source>
+            <translation>Schenkel brauchen Vorspannung</translation>
+        </message>
+        <message>
+            <source>lifetime (Miner)</source>
+            <translation>Lebensdauer (Miner)</translation>
+        </message>
+        <message>
+            <source>lifetime [a]</source>
+            <translation>Lebensdauer [a]</translation>
+        </message>
+        <message>
+            <source>limit not confirmed</source>
+            <translation>Grenze nicht bestätigt</translation>
+        </message>
+        <message>
+            <source>line</source>
+            <translation>Leitung</translation>
+        </message>
+        <message>
+            <source>load step</source>
+            <translation>Laststufe</translation>
+        </message>
+        <message>
+            <source>lowest temperature</source>
+            <translation>tiefste Temperatur</translation>
+        </message>
+        <message>
+            <source>minimum cover</source>
+            <translation>Mindestüberdeckung</translation>
+        </message>
+        <message>
+            <source>movement at the transition</source>
+            <translation>Bewegung am Übergang</translation>
+        </message>
+        <message>
+            <source>movement not calculated</source>
+            <translation>Bewegung nicht berechnet</translation>
+        </message>
+        <message>
+            <source>no data</source>
+            <translation>keine Daten</translation>
+        </message>
+        <message>
+            <source>node</source>
+            <translation>Knoten</translation>
+        </message>
+        <message>
+            <source>not converged</source>
+            <translation>nicht konvergiert</translation>
+        </message>
+        <message>
+            <source>out of date: the model or the inputs changed since</source>
+            <translation>veraltet: das Modell oder die Eingaben haben sich seither geändert</translation>
+        </message>
+        <message>
+            <source>pad length [m]</source>
+            <translation>Polsterlänge [m]</translation>
+        </message>
+        <message>
+            <source>pad thickness [mm]</source>
+            <translation>Polsterdicke [mm]</translation>
+        </message>
+        <message>
+            <source>passed</source>
+            <translation>erfüllt</translation>
+        </message>
+        <message>
+            <source>peak temperature</source>
+            <translation>Spitzentemperatur</translation>
+        </message>
+        <message>
+            <source>pipe row</source>
+            <translation>Rohrzeile</translation>
+        </message>
+        <message>
+            <source>pipe series</source>
+            <translation>Rohrserie</translation>
+        </message>
+        <message>
+            <source>pressure [bar]</source>
+            <translation>Druck [bar]</translation>
+        </message>
+        <message>
+            <source>pressure limit</source>
+            <translation>Druckgrenze</translation>
+        </message>
+        <message>
+            <source>pressure limit [bar]</source>
+            <translation>Druckgrenze [bar]</translation>
+        </message>
+        <message>
+            <source>rigid piece after the tee</source>
+            <translation>starres Stück nach dem T-Stück</translation>
+        </message>
+        <message>
+            <source>rule</source>
+            <translation>Regel</translation>
+        </message>
+        <message>
+            <source>run length [m]</source>
+            <translation>Strangabschnittslänge [m]</translation>
+        </message>
+        <message>
+            <source>severity</source>
+            <translation>Schweregrad</translation>
+        </message>
+        <message>
+            <source>skipped</source>
+            <translation>übersprungen</translation>
+        </message>
+        <message>
+            <source>small angular deviation</source>
+            <translation>Kleinwinkelknick</translation>
+        </message>
+        <message>
+            <source>straight pipe</source>
+            <translation>gerades Rohr</translation>
+        </message>
+        <message>
+            <source>stress intensification factor</source>
+            <translation>Spannungserhöhungsfaktor</translation>
+        </message>
+        <message>
+            <source>stress on the expansion pad</source>
+            <translation>Spannung auf dem Dehnpolster</translation>
+        </message>
+        <message>
+            <source>stress range [N/mm²]</source>
+            <translation>Spannungsschwingbreite [N/mm²]</translation>
+        </message>
+        <message>
+            <source>system type</source>
+            <translation>Systemtyp</translation>
+        </message>
+        <message>
+            <source>tee</source>
+            <translation>T-Stück</translation>
+        </message>
+        <message>
+            <source>temperature from</source>
+            <translation>Temperatur aus</translation>
+        </message>
+        <message>
+            <source>utilisation</source>
+            <translation>Ausnutzung</translation>
+        </message>
+        <message>
+            <source>{} errors, {} warnings</source>
+            <translation>{} Fehler, {} Warnungen</translation>
+        </message>
+        <message>
+            <source>{} pads, {:.1f} m</source>
+            <translation>{} Polster, {:.1f} m</translation>
         </message>
     </context>
 </TS>

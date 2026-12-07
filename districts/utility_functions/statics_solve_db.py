@@ -629,12 +629,26 @@ def compensatorChecks(problem, key, restrained):
 
 
 # ---------------------------------------------------------------- calculation
-def calculate(cur, schema, progress=None, cancelled=None, periods=None):
+#share of the progress bar: the parts carry the time, the steps after them are short
+PROGRESS_PARTS = (5.0, 90.0)
+PROGRESS_CHECKS, PROGRESS_FLEXIBLE, PROGRESS_WRITE = 91.0, 94.0, 96.0
+
+
+def calculate(cur, schema, progress=None, cancelled=None, periods=None, stage=None):
     """Calculates the version and writes the results; returns the summary. Raises Refused when the model is not
     current. A cancelled or failed calculation writes nothing. Three runs per part (EN 13941-1 Table 9): lower
     friction characteristic (displacements, pads), upper friction factored (EN checks), upper friction
-    characteristic (manufacturer check)."""
+    characteristic (manufacturer check). stage(step, detail) names what is calculated now (runs in the task's thread)."""
+    from .translations import tr_msg
+
+    def report(pct, step, detail=''):
+        if stage is not None:
+            stage(step, detail)
+        if progress is not None and pct is not None:
+            progress(pct)
+
     started = time.perf_counter()
+    report(0.0, tr_msg('Reading the model, the loads and the parameters'))
     data = readInputs(cur, schema, periods)
     problem = buildProblem(data)
     problem['params'], problem['sources'] = data['params'], data['sources']
@@ -643,28 +657,38 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None):
     findings = list(problem['findings'])
     element_rows, node_rows, pad_list, not_converged = [], [], [], []
     total = max(1, len(parts))
+    low, high = PROGRESS_PARTS
     for pi, part in enumerate(parts):
         if cancelled is not None and cancelled():
             return None
+        step = tr_msg('Part {} of {}: {} pipes').format(pi + 1, len(parts), len(part))
+
+        def runs_done(n):
+            return low + (high - low) * (pi + n / 3.0) / total
         #pads sized on the factored run, where the PUR compressive stress is checked (7.3.1); then the lower friction
         #(largest movements) for the pad compression
         pads = {}
+        report(runs_done(0), step, tr_msg('upper friction, factored: checks and expansion pads'))
         model_d, res_d = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=True)
-        for _ in range(8):
+        for it in range(8):
             if not res_d['converged']:
                 break
             new = placePads(problem, part, model_d, res_d, pads)
             if new == pads:
                 break
             pads = new
+            report(None, step, tr_msg('upper friction, factored: expansion pads, iteration {}').format(it + 2))
             model_d, res_d = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=True)
+        report(runs_done(1), step, tr_msg('lower friction, characteristic: movements'))
         model_min, res_min = solvePart(problem, part, 'mu_min', pads, True, cancelled)
         if res_min['converged'] and res_d['converged']:
             thicker = padsForMovement(problem, part, model_min, res_min, pads)
             if thicker != pads:
                 pads = thicker
+                report(None, step, tr_msg('thicker expansion pads: factored and lower friction again'))
                 model_d, res_d = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=True)
                 model_min, res_min = solvePart(problem, part, 'mu_min', pads, True, cancelled)
+        report(runs_done(2), step, tr_msg('upper friction, characteristic: manufacturer check'))
         model_c, res_c = solvePart(problem, part, 'mu_max', pads, False, cancelled, factored=False)
         runs = (res_min, res_d, res_c)
         if any(r.get('message') == 'cancelled' for r in runs):
@@ -688,7 +712,8 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None):
         _collect(problem, part, model_c, res_c, CASE_MAX, pads, element_rows, node_rows, findings)
         _collect(problem, part, model_min, res_min, CASE_MIN, pads, element_rows, node_rows, findings)
         if progress is not None:
-            progress(100.0 * (pi + 1) / total)
+            progress(runs_done(3))
+    report(PROGRESS_CHECKS, tr_msg('Checks of EN 13941-1, small angular deviations and fatigue (B1)'))
     classes = OrderedDict((c, []) for c in ('A', 'B', 'C'))
     raised: list = []
     ignored_overrides: list = []
@@ -728,6 +753,7 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None):
                                         curve=f['curve'], gamma_fat=f['chk']['gamma_fat'], project_class=f['class'])})
     fatigue_worst = [{k: f[k] for k in ('model_pipe_id', 'line_id', 'kind', 's', 's_t', 's_p', 'curve', 'class', 'cycles',
                                         'cycles_source', 'utilisation')} for f in fatigue[:5]]
+    report(PROGRESS_FLEXIBLE, tr_msg('Flexible and plastic pipes and the transitions'))
     flex_rows, flex_findings, flex_summary = flexibleChecks(problem, data, node_rows)
     findings.extend(flex_findings)
     #a line in several classes counts in the highest
@@ -1266,6 +1292,53 @@ def padSums(rows):
 
 
 # ---------------------------------------------------------------- texts
+def ruleLabels():
+    """{code: short name} of the finding rules and governing checks."""
+    from .translations import tr_msg
+    return {
+        'a1_membrane': tr_msg('A1 membrane stress'), 'a1_resulting': tr_msg('A1 resulting equivalent stress'),
+        'a2_ratcheting': tr_msg('A2 ratcheting'), 'b1_fatigue': tr_msg('B1 fatigue'),
+        'c1_strain_range': tr_msg('C1 strain range'), 'c1_uniform_strain': tr_msg('C1 uniform strain'),
+        'c2_global_buckling': tr_msg('C2 global buckling'), 'product_axial_stress': tr_msg('axial stress (manufacturer)'),
+        'pur_shear': tr_msg('PUR shear stress'), 'pur_compression': tr_msg('PUR compressive stress'),
+        'cushion_stress': tr_msg('stress on the expansion pad'), 'pressure': tr_msg('internal pressure'),
+        'kink_angle': tr_msg('small angular deviation'), 'cold_laying_too_hot': tr_msg('cold laying too hot'),
+        'cover_minimum': tr_msg('minimum cover'), 'compensator_in_bend': tr_msg('compensator in a bend'),
+        'compensator_not_restrained': tr_msg('compensator not restrained'),
+        'compensator_straight_length': tr_msg('compensator: straight length'),
+        'compensator_stretch_ends': tr_msg('compensator: ends of the stretch'), 'compensator_travel': tr_msg('compensator travel'),
+        'compensator_without_spring_rate': tr_msg('compensator without spring rate'),
+        'laying_method_unknown': tr_msg('laying method unknown'), 'laying_method_unsupported': tr_msg('laying method not supported'),
+        'legs_need_prestress': tr_msg('legs need prestressing'), 'not_converged': tr_msg('not converged'),
+        'pad_too_thick': tr_msg('expansion pad too thick'), 'connection_not_calculated': tr_msg('connection not calculated'),
+        'flex_temperature_peak': tr_msg('peak temperature'), 'flex_temperature_continuous': tr_msg('continuous temperature'),
+        'flex_temperature_min': tr_msg('lowest temperature'), 'flex_pressure': tr_msg('pressure limit'),
+        'flex_lifetime': tr_msg('lifetime (Miner)'), 'flex_axial_stress': tr_msg('axial stress (friction-limited)'),
+        'transition_movement': tr_msg('movement at the transition'), 'transition_rigid_piece': tr_msg('rigid piece after the tee'),
+    }
+
+
+def ruleLabel(rule):
+    """an unknown code stays as it is"""
+    return ruleLabels().get(rule, rule or '')
+
+
+def verdictLabel(verdict):
+    from .translations import tr_msg
+    return {'pass': tr_msg('passed'), 'fail': tr_msg('failed'), 'not confirmed': tr_msg('limit not confirmed'),
+            'no data': tr_msg('no data')}.get(verdict, verdict or '')
+
+
+def severityLabel(severity):
+    from .translations import tr_msg
+    return {'error': tr_msg('error'), 'warning': tr_msg('warning')}.get(severity, severity or '')
+
+
+def elementKindLabel(kind):
+    from .translations import tr_msg
+    return {'pipe': tr_msg('straight pipe'), 'bend': tr_msg('bend'), 'kink': tr_msg('kink'), 'tee': tr_msg('tee')}.get(kind, kind or '')
+
+
 def findingText(f):
     from .translations import tr_msg
     v = f.get('values') or {}

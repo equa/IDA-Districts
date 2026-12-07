@@ -2,12 +2,15 @@
 loaded version (no copies, no DB objects), the envelope or one load step and friction case, styled by utilisation."""
 from qgis.core import (
     Qgis, QgsApplication, QgsAuthMethodConfig, QgsCategorizedSymbolRenderer, QgsDataProvider, QgsDataSourceUri,
-    QgsPalLayerSettings, QgsProject, QgsRendererCategory, QgsRuleBasedRenderer, QgsSymbol, QgsVectorLayer,
-    QgsVectorLayerSimpleLabeling,
+    QgsEditorWidgetSetup, QgsPalLayerSettings, QgsProject, QgsRendererCategory, QgsRuleBasedRenderer, QgsSymbol,
+    QgsVectorLayer, QgsVectorLayerSimpleLabeling,
 )
 from qgis.PyQt.QtGui import QColor
 
+from . import statics_checks as sc
 from . import statics_db as sdb
+from . import statics_fatigue as sf
+from . import statics_fe as fe
 from . import statics_solve_db as ssd
 from .translations import tr_msg
 
@@ -28,6 +31,66 @@ def stepLabel(step):
 
 def caseLabel(case):
     return {ssd.CASE_MIN: tr_msg('μ min'), ssd.CASE_DESIGN: tr_msg('μ max design'), ssd.CASE_MAX: tr_msg('μ max')}.get(case, case)
+
+
+def cyclesSourceLabel(source):
+    return {sf.SOURCE_SIMULATION: tr_msg('simulation'), sf.SOURCE_LOWER: tr_msg('Table 14, lower end'),
+            sf.SOURCE_UPPER: tr_msg('Table 14, upper end')}.get(source, source or '')
+
+
+def fieldAliases():
+    """{column: translated name} of the columns of the result layers"""
+    return {
+        'model_pipe_id': tr_msg('pipe row'), 'model_node_id': tr_msg('node'), 'line_id': tr_msg('line'),
+        'carrier': tr_msg('carrier'), 'load_step': tr_msg('load step'), 'friction_case': tr_msg('friction case'),
+        'kind': tr_msg('element'), 'sif': tr_msg('stress intensification factor'),
+        'sigma_ax_n7mm2': tr_msg('axial stress [N/mm²]'), 'sigma_bend_n7mm2': tr_msg('bending stress [N/mm²]'),
+        'sigma_hoop_n7mm2': tr_msg('hoop stress [N/mm²]'), 'sigma_eq_n7mm2': tr_msg('equivalent stress [N/mm²]'),
+        'stress_range_n7mm2': tr_msg('stress range [N/mm²]'), 'utilisation': tr_msg('utilisation'),
+        'governing_check': tr_msg('governing check'),
+        'fatigue_s_thermal_n7mm2': tr_msg('fatigue: thermal stress range [N/mm²]'),
+        'fatigue_s_pressure_n7mm2': tr_msg('fatigue: pressure stress range [N/mm²]'),
+        'fatigue_dt_model_k': tr_msg('fatigue: temperature range of the model [K]'), 'fatigue_cycles': tr_msg('fatigue: cycles'),
+        'fatigue_cycles_source': tr_msg('fatigue: source of the cycles'), 'fatigue_curve': tr_msg('fatigue: S-N curve'),
+        'gamma_fat': tr_msg('fatigue: γ fat'), 'fatigue_damage': tr_msg('fatigue: damage'),
+        'fatigue_utilisation': tr_msg('fatigue: utilisation'),
+        'ux_mm': tr_msg('displacement x [mm]'), 'uy_mm': tr_msg('displacement y [mm]'), 'uz_mm': tr_msg('displacement z [mm]'),
+        'axial_mm': tr_msg('axial displacement [mm]'), 'lateral_mm': tr_msg('lateral displacement [mm]'),
+        'axial_friction_n': tr_msg('axial friction force [N]'), 'pad_thickness_mm': tr_msg('pad thickness [mm]'),
+        'pad_length_m': tr_msg('pad length [m]'), 'displacement_mm': tr_msg('displacement [mm]'),
+        'rule': tr_msg('rule'), 'severity': tr_msg('severity'), 'text': tr_msg('finding'),
+        'system_type': tr_msg('system type'), 'series_id': tr_msg('pipe series'), 't_max_c': tr_msg('highest temperature [°C]'),
+        't_source': tr_msg('temperature from'), 'pressure_bar': tr_msg('pressure [bar]'), 'p_max_bar': tr_msg('pressure limit [bar]'),
+        'lifetime_a': tr_msg('lifetime [a]'), 'damage_per_a': tr_msg("Miner's sum per year"), 'extrapolated': tr_msg('extrapolated'),
+        'run_length_m': tr_msg('run length [m]'), 'sigma_max_n7mm2': tr_msg('axial stress limit [N/mm²]'),
+    }
+
+
+def valueMaps():
+    """{column: {stored code: translated text}} of the columns holding codes"""
+    rules = ssd.ruleLabels()
+    return {
+        'load_step': {s: stepLabel(s) for s in fe.STEP_NAMES},
+        'friction_case': {c: caseLabel(c) for c in ssd.FRICTION_CASES},
+        'kind': {k: ssd.elementKindLabel(k) for k in ('pipe', 'bend', 'kink', 'tee')},
+        'governing_check': rules, 'rule': rules,
+        'severity': {s: ssd.severityLabel(s) for s in ('error', 'warning')},
+        'fatigue_cycles_source': {s: cyclesSourceLabel(s) for s in (sf.SOURCE_SIMULATION, sf.SOURCE_LOWER, sf.SOURCE_UPPER)},
+        't_source': {sc.SOURCE_SIMULATION: tr_msg('simulation'), sc.SOURCE_PARAMETER: tr_msg('design temperature')},
+        'system_type': {t: tr_msg(t) for t in ('rigid_single', 'rigid_twin', 'bare_plastic', 'flexible_plastic', 'flexible_metal')},
+    }
+
+
+def translateFields(layer):
+    """Aliases and value maps: the attribute table and identify show translated names and texts, the data stays codes."""
+    aliases, maps = fieldAliases(), valueMaps()
+    for i, field in enumerate(layer.fields()):
+        name = field.name()
+        if name in aliases:
+            layer.setFieldAlias(i, aliases[name])
+        if name in maps:
+            #a list of one-entry dicts keeps the order; QGIS stores ValueMap entries as {text: code}
+            layer.setEditorWidgetSetup(i, QgsEditorWidgetSetup('ValueMap', {'map': [{text: code} for code, text in maps[name].items()]}))
 
 
 def viewLabel(view):
@@ -101,18 +164,19 @@ def padRenderer():
 
 def findingsRenderer():
     categories = []
-    labels = {'error': tr_msg('error'), 'warning': tr_msg('warning')}
     for severity, color in SEVERITY_COLORS.items():
         symbol = QgsSymbol.defaultSymbol(Qgis.GeometryType.Point)
         symbol.setColor(QColor(color))
         symbol.setSize(4)
-        categories.append(QgsRendererCategory(severity, symbol, labels[severity]))
+        categories.append(QgsRendererCategory(severity, symbol, ssd.severityLabel(severity)))
     return QgsCategorizedSymbolRenderer('severity', categories)
 
 
 def ruleLabels(layer):
     settings = QgsPalLayerSettings()
-    settings.fieldName = 'rule'
+    #the rule's translated name from the value map of translateFields
+    settings.isExpression = True
+    settings.fieldName = 'represent_value("rule")'
     layer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
     layer.setLabelsEnabled(True)
 
@@ -201,6 +265,7 @@ def loadStaticsResultLayers(config, cur, view=ssd.VIEW_ENVELOPE):
             continue
         layer.setCustomProperty(RESULT_PROPERTY, kind)
         layer.setReadOnly(True)
+        translateFields(layer)
         if kind in (ELEMENTS, FATIGUE, FLEXIBLE):
             layer.setRenderer(utilisationRenderer('fatigue_utilisation' if kind == FATIGUE else 'utilisation'))
         elif kind == PADS:
@@ -233,6 +298,7 @@ def setResultView(config, cur, view):
         #keeps the renderer: the geometry type does not change
         layer.setDataSource(_uri(config, credentials, kind, view, srid), layerName(kind, view), 'postgres',
                             QgsDataProvider.ProviderOptions())
+        translateFields(layer)
         layer.triggerRepaint()
     group.setCustomProperty(VIEW_PROPERTY, _viewKey(view))
     return layers

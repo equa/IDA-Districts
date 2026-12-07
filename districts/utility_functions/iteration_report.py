@@ -1528,7 +1528,14 @@ def priceCurves(curves):
 # ---------------------------------------------------------------- entry
 REPORTS = {'balancing': (lambda cur, config: balancingReport(cur, config), 'hydraulic_balancing'),
            'cost': (lambda cur, config: costReport(cur, config), 'cost_optimization'),
-           'npv': (lambda cur, config: versionNpvReport(cur, config), 'net_present_value')}
+           'npv': (lambda cur, config: versionNpvReport(cur, config), 'net_present_value'),
+           #imported when used: statics_report imports this module
+           'statics': (lambda cur, config: _staticsReport(cur, config), 'pipe_statics')}
+
+
+def _staticsReport(cur, config):
+    from .statics_report import staticsReport
+    return staticsReport(cur, config)
 
 
 def writeReport(cur, config, kind):
