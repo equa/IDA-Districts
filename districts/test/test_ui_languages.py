@@ -47,16 +47,19 @@ def test_language_files():
 
 def test_english_fallback_and_unload():
     key = 'dynamic_pipe_sizing_info'
+    # a plugin loaded by an earlier test of the session keeps its own translators: compare with that state
+    before = QCoreApplication.translate('@default', key)
     translators = installTranslators(PLUGIN_DIR, 'it_IT')
     try:
         text = QCoreApplication.translate('@default', key)
         assert text != key and 'Hydraulic balancing' in text
     finally:
         removeTranslators(translators)
-    assert QCoreApplication.translate('@default', key) == key
+    assert QCoreApplication.translate('@default', key) == before
 
 
 def test_reload_keeps_only_the_new_translators():
+    before = QCoreApplication.translate('Messages', 'Error')
     first = installTranslators(PLUGIN_DIR, 'de_DE')
     removeTranslators(first)
     second = installTranslators(PLUGIN_DIR, 'de_DE')
@@ -64,7 +67,7 @@ def test_reload_keeps_only_the_new_translators():
         assert QCoreApplication.translate('Messages', 'Error') == 'Fehler'
     finally:
         removeTranslators(second)
-    assert QCoreApplication.translate('Messages', 'Error') == 'Error'
+    assert QCoreApplication.translate('Messages', 'Error') == before
 
 
 def test_languages_json_matches_the_files():
