@@ -75,6 +75,13 @@ def config(tmp_path):
     return {'pathProjects': str(tmp_path), 'projectName': 'p', 'versionName': 'v'}
 
 
+def test_not_protected_condition():
+    from districts.utility_functions.protected_lines import notProtectedCondition
+    assert notProtectedCondition('l', 'v1', []) == 'TRUE'
+    sql = notProtectedCondition('l', 'v1', ['12', 15])
+    assert sql.startswith('NOT EXISTS') and '"v1".lines p' in sql and 'p.id IN (12,15)' in sql and 'l.geom' in sql
+
+
 def test_save_and_load(config, tmp_path):
     assert loadProtectedLines(config) == []
     saveProtectedLines(config, [12, 15])

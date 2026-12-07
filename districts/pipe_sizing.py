@@ -6,10 +6,11 @@ from qgis.PyQt.QtCore import Qt,QThreadPool
 from qgis.core import Qgis, QgsMessageLog, QgsVectorLayer, QgsDataSourceUri, QgsSymbol, QgsRendererCategory, QgsCategorizedSymbolRenderer, QgsAuthMethodConfig
  
 from qgis.core import QgsApplication, QgsEditorWidgetSetup, QgsProject
-from .utility_functions.compat import MessageCritical, MessageInfo
+from .utility_functions.compat import MessageCritical, MessageInfo, MessageWarning
 from .utility_functions.db import dbColumnIsNumeric, dbConnect, dropDBTriggers, getMaxId, getPipeBundleTypesDB, getTableAttr, insertDBTriggers
 from .utility_functions.ground_collectors import notCollector
 from .utility_functions.layer_visualization import removeTempLayers, setLayersHidden
+from .utility_functions.protected_lines import networkLineIds, notProtectedCondition, saveProtectedLines
 from .utility_functions.topology import saveTempTables
 from .utility_functions.translations import tr, tr_msg
 from .utility_functions.utility import checkListNumbers, isFloat, isNumber, refreshMap
@@ -105,6 +106,7 @@ class WorkerPipeSizing(QRunnable):
         self.kin_viscosity=kwargs['kin_viscosity']
         self.ambient=kwargs['ambient']
         self.pipe_bundles=kwargs['pipe_bundles']
+        self.protected=kwargs.get('protected') or []
            
     @pyqtSlot()
     def run(self):
@@ -112,13 +114,15 @@ class WorkerPipeSizing(QRunnable):
             dprint('***Start Worker pipe sizing***')
             self.signals.progress.emit(1)
             energy_columns=[self.dlg.table_circuits.cellWidget(i, 5).currentText() for i in range(self.dlg.table_circuits.rowCount())]
-            if self.dlg.rbtn_customers.isChecked():    
+            # protected lines keep the pipe bundle they have (copied into temp.lines, also through the topology)
+            not_protected=notProtectedCondition('l',self.config['versionName'],self.protected)
+            if self.dlg.rbtn_customers.isChecked():
                 setEnergyColLines(self.cur,self.config['versionName'],self.network,energy_columns,self.dlg.combo_main_plants.currentText())
                 self.signals.progress.emit(2)
-                sql="""SELECT l.id,{} l.no_customer FROM temp.lines l WHERE  l.network = {} AND {} ORDER BY l.id;""".format(''.join(['l."{}", '.format(i) for i in energy_columns]),self.network,notCollector('l')) # nosec B608
+                sql="""SELECT l.id,{} l.no_customer FROM temp.lines l WHERE  l.network = {} AND {} AND {} ORDER BY l.id;""".format(''.join(['l."{}", '.format(i) for i in energy_columns]),self.network,notCollector('l'),not_protected) # nosec B608
             else:
-                sql="""SELECT l.id,{} {} AS no_customer FROM temp.lines l WHERE l.network = {} AND {} ORDER BY l.id;""".format( # nosec B608
-                    ''.join(['l."{}", '.format(i) for i in energy_columns]),'l.'+self.dlg.combo_simultaneity.currentText() if self.dlg.checkBoxSimultaneity.isChecked() and self.dlg.rbtn_lines.isChecked() else 1,self.network,notCollector('l')) # nosec B608
+                sql="""SELECT l.id,{} {} AS no_customer FROM temp.lines l WHERE l.network = {} AND {} AND {} ORDER BY l.id;""".format( # nosec B608
+                    ''.join(['l."{}", '.format(i) for i in energy_columns]),'l.'+self.dlg.combo_simultaneity.currentText() if self.dlg.checkBoxSimultaneity.isChecked() and self.dlg.rbtn_lines.isChecked() else 1,self.network,notCollector('l'),not_protected) # nosec B608
 
             self.signals.progress.emit(3)
             self.cur.execute(sql)
@@ -305,6 +309,21 @@ def startPipeSizing(config,dlg,plugin_dir):
                 kin_viscosity=float(kin_viscosity)
             else:
                 iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("The kinematic viscosity is not a number."), level=MessageCritical)
+
+        protected, invalid = dlg.protected_lines.entries()
+        if invalid:
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('Protected lines: not a line ID: {}').format(', '.join(invalid)), level=MessageCritical)
+            return False
+        try:
+            saveProtectedLines(config, protected)
+        except OSError as e:
+            iface.messageBar().pushMessage(tr_msg("Warning"), tr_msg('The protected lines could not be saved: ') + str(e), level=MessageWarning)
+        # the list is shared by all networks of the version
+        foreign = [lid for lid in protected if lid not in networkLineIds(cur, config, network)]
+        if foreign:
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('Protected lines not in network {}, not protected in this run: {}').format(
+                network, ', '.join(str(lid) for lid in foreign)), level=MessageInfo)
+        dlg.sized_protected=[lid for lid in protected if lid not in foreign]
             
         #write pipes into temp.lines table
         sql="""DROP TABLE IF EXISTS temp.lines;

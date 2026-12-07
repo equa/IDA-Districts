@@ -4355,6 +4355,7 @@ Chooses the pipe of every sequence (supply, return, …) of the lines of the sel
 &lt;li&gt;The pipes of the sequences and the pipe ambient form the pipe bundle of the line (existing pipe bundle types are reused, otherwise new ones are created).&lt;/li&gt;
 &lt;/ol&gt;
 &lt;b&gt;Liquid circuits&lt;/b&gt;: supply and return sequence, temperatures and load column. &lt;b&gt;Sequences&lt;/b&gt;: the pipes to consider per sequence.&lt;br&gt;
+&lt;b&gt;Protected lines&lt;/b&gt;: the lines of the list keep their pipe bundle (add an ID with + or select lines on the map and press &lt;i&gt;Add selected lines&lt;/i&gt;). After the topology is generated a line is matched by its geometry: every line lying on a protected line stays unchanged. The same list as in the hydraulic balancing and the cost optimization, saved with the version at the start; IDs of other networks are ignored.&lt;br&gt;
 The result is shown as a temporary layer. &lt;b&gt;Save&lt;/b&gt; writes the pipe bundles to the lines of the network, &lt;b&gt;Reject&lt;/b&gt; discards the result and deletes newly created pipe bundle types.</translation>
         </message>
         <message>

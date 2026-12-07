@@ -45,6 +45,7 @@ from districts.utility_functions.zeta import ZETA_DEFAULTS, ZETA_PROPERTY, loadZ
 from districts.utility_functions.invoke import setFeatureParm
 from districts.utility_functions.sensor_signals import getSensorData
 from districts.utility_functions.show_on_map import RESULT_VIS_PROPERTY
+from districts.utility_functions.protected_lines import loadProtectedLines, saveProtectedLines
 from districts.utility_functions.topology import checkNetworkTopology, getUnconnectedFeatures
 from districts.utility_functions.translations import tr, tr_msg
 
@@ -91,6 +92,28 @@ def only_for(wf, *templates):
 def count(plugin, table, where=""):
     plugin.cur.execute('SELECT count(*) AS n FROM "{}".{} {};'.format(plugin.config['versionName'], table, where))  # nosec B608
     return plugin.cur.fetchone()['n']
+
+
+def protectLineWithBundleCopy(plugin, network):
+    """gives the longest line of the network a copy of its pipe bundle type under a new id; {'lid', 'bundle', 'geom'}"""
+    v = plugin.config['versionName']
+    plugin.cur.execute('''SELECT id, pipe_bundle_type_id AS bundle, ST_AsEWKT(ST_Force2D(geom)) AS geom FROM "{}".lines
+        WHERE network = %s AND pipe_bundle_type_id IS NOT NULL ORDER BY ST_Length(geom) DESC LIMIT 1;'''.format(v), (int(network),))  # nosec B608
+    line = plugin.cur.fetchone()
+    plugin.cur.execute('''DROP TABLE IF EXISTS pg_temp.bundle_copy, pg_temp.bundle_pipes_copy;
+CREATE TEMP TABLE bundle_copy AS SELECT * FROM public.pipe_bundle_types WHERE id = %(b)s;
+UPDATE bundle_copy SET id = (SELECT max(id) + 1 FROM public.pipe_bundle_types), description = 'protected line';
+INSERT INTO public.pipe_bundle_types SELECT * FROM bundle_copy;
+CREATE TEMP TABLE bundle_pipes_copy AS SELECT * FROM public.bundle_pipes WHERE pipe_bundle_type_id = %(b)s;
+UPDATE bundle_pipes_copy SET pipe_bundle_type_id = (SELECT id FROM bundle_copy),
+    id = (SELECT max(id) FROM public.bundle_pipes) + (SELECT count(*) FROM bundle_pipes_copy c WHERE c.id <= bundle_pipes_copy.id);
+INSERT INTO public.bundle_pipes SELECT * FROM bundle_pipes_copy;
+SELECT setval(pg_get_serial_sequence('public.pipe_bundle_types', 'id'), (SELECT max(id) FROM public.pipe_bundle_types));
+SELECT setval(pg_get_serial_sequence('public.bundle_pipes', 'id'), (SELECT max(id) FROM public.bundle_pipes));''', {'b': line['bundle']})
+    plugin.cur.execute('SELECT id FROM bundle_copy;')
+    bundle = plugin.cur.fetchone()['id']
+    plugin.cur.execute('UPDATE "{}".lines SET pipe_bundle_type_id = %s WHERE id = %s;'.format(v), (bundle, line['id']))  # nosec B608
+    return {'lid': line['id'], 'bundle': bundle, 'geom': line['geom']}
 
 
 def assert_junction_zeta(plugin, values=None):
@@ -804,6 +827,9 @@ class TestWorkflow:
         version = plugin.config['versionName']
         plugin.cur.execute('ALTER TABLE "{}".junction_connections DROP COLUMN IF EXISTS zeta;'.format(version))
         plugin.cur.execute('ALTER TABLE temp.junction_connections DROP COLUMN IF EXISTS zeta;')
+        # a protected line keeps its bundle: a copy of its bundle under a new id, which the sizing never picks (it reuses the first equal one)
+        protected = protectLineWithBundleCopy(plugin, dlg.combo_network_models.currentText())
+        dlg.protected_lines.setLines([protected['lid']])
         dlg.btn_start.pressed.emit()  # like the user: startPipeSizing via runWithButtonDisabled
         assert not dlg.btn_start.isEnabled()  # no second sizing run while the first is running
         wait_for_process(dlg, timeout=60)
@@ -813,6 +839,12 @@ class TestWorkflow:
         closeDialog(dlg)
         errors.check()
         assert count(plugin, 'lines', 'WHERE pipe_bundle_type_id IS NULL') == 0
+        # the topology may split or renumber the line: every line on its geometry keeps the copy
+        plugin.cur.execute('''SELECT array_agg(DISTINCT pipe_bundle_type_id) AS b FROM "{}".lines
+            WHERE ST_Length(ST_Intersection(ST_Force2D(geom), ST_Buffer(ST_GeomFromEWKT(%s), 0.01))) > 0.1;'''.format(version), (protected['geom'],))  # nosec B608
+        assert plugin.cur.fetchone()['b'] == [protected['bundle']]
+        assert loadProtectedLines(plugin.config) == [protected['lid']]
+        saveProtectedLines(plugin.config, [])  # the list is shared with the balancing and the cost optimization of later tests
         assert_junction_zeta(plugin)
 
     def test_pipe_diameter_style(self, wf, errors):

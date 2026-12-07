@@ -4352,6 +4352,7 @@ Wählt für jede Sequenz (Vorlauf, Rücklauf, …) der Trassen des gewählten Ne
 &lt;li&gt;Die Rohre der Sequenzen und die Rohrumgebung bilden das Rohrbündel der Trasse (vorhandene Rohrbündeltypen werden wiederverwendet, sonst neue erzeugt).&lt;/li&gt;
 &lt;/ol&gt;
 &lt;b&gt;Flüssigkeitskreisläufe&lt;/b&gt;: Vorlauf- und Rücklaufsequenz, Temperaturen und Lastspalte. &lt;b&gt;Sequenzen&lt;/b&gt;: die zu berücksichtigenden Rohre je Sequenz.&lt;br&gt;
+&lt;b&gt;Geschützte Trassen&lt;/b&gt;: die Trassen der Liste behalten ihr Rohrbündel (eine ID mit + hinzufügen oder Trassen in der Karte wählen und &lt;i&gt;Gewählte Trassen hinzufügen&lt;/i&gt; drücken). Nach dem Erzeugen der Topologie wird eine Trasse über ihre Geometrie zugeordnet: jede Trasse, die auf einer geschützten Trasse liegt, bleibt unverändert. Dieselbe Liste wie im hydraulischen Abgleich und in der Kostenoptimierung, beim Start mit der Version gespeichert; IDs anderer Netze werden ignoriert.&lt;br&gt;
 Das Ergebnis wird als temporärer Layer angezeigt. &lt;b&gt;Speichern&lt;/b&gt; schreibt die Rohrbündel in die Trassen des Netzes, &lt;b&gt;Verwerfen&lt;/b&gt; verwirft das Ergebnis und löscht neu erzeugte Rohrbündeltypen.</translation>
         </message>
         <message>
@@ -9957,6 +9958,10 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
         <message>
             <source>Line IDs whose pipes the optimization never changes; their costs and pressure losses still count. The same list as in the hydraulic balancing, saved with the version at the start.</source>
             <translation>Trassen-IDs, deren Rohre die Optimierung nie ändert; ihre Kosten und Druckverluste zählen weiterhin. Dieselbe Liste wie im hydraulischen Abgleich, beim Start mit der Version gespeichert.</translation>
+        </message>
+        <message>
+            <source>Line IDs whose pipe bundle the pipe sizing never changes. The same list as in the hydraulic balancing and the cost optimization, saved with the version at the start.</source>
+            <translation>Trassen-IDs, deren Rohrbündel die Rohrdimensionierung nie ändert. Dieselbe Liste wie im hydraulischen Abgleich und in der Kostenoptimierung, beim Start mit der Version gespeichert.</translation>
         </message>
         <message>
             <source>{} protected lines keep their pipes</source>

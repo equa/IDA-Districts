@@ -14,6 +14,8 @@ from .utility_functions.db import (
 from .utility_functions.dialog import CheckableComboBox, checkState, infoTextEdit, qt_item_flag, runWithButtonDisabled
 from .utility_functions.error_handling import checkIntersectingFeatures
 from .utility_functions.layer_visualization import removeTempLayers
+from .utility_functions.protected_lines import loadProtectedLines
+from .utility_functions.protected_lines_widget import ProtectedLinesWidget
 from .utility_functions.topology import checkNetwork, getNetworkSequences, saveTempTables
 from .utility_functions.translations import tr, tr_msg
 from .utility_functions.utility import refreshMap
@@ -94,6 +96,7 @@ from .GenerateNetworkTopology import WorkerGenerateNetworkTopology
 import psycopg2
 import psycopg2.extras
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT  
+import traceback
     
 def checkPipeLayingLayerData(config,cur,network):   
     if featureCount(cur,config,network,'customer')==0:
@@ -1280,7 +1283,17 @@ class PipeSizingDlg(QDialog):
         
         #table in order to chack selectable pipes per sequence 
         self.table_sequences = QTableWidget(0,2)   
-        self.table_sequences.setHorizontalHeaderLabels([tr('@default','sequence'),tr('@default','select_considered_pipes')])   
+        self.table_sequences.setHorizontalHeaderLabels([tr('@default','sequence'),tr('@default','select_considered_pipes')])
+
+        #lines whose pipe bundle the sizing keeps
+        self.label_protected=QLabel(tr_msg('Protected lines'))
+        self.label_protected.setFont(font)
+        self.protected_lines=ProtectedLinesWidget(tr_msg('Line IDs whose pipe bundle the pipe sizing never changes. '
+                                                         'The same list as in the hydraulic balancing and the cost optimization, saved with the version at the start.'))
+        try:
+            self.protected_lines.setLines(loadProtectedLines(config))
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
           
         #buttons       
         #save reject buttons
@@ -1313,6 +1326,8 @@ class PipeSizingDlg(QDialog):
         layout_win.addWidget(self.table_circuits)
         layout_win.addWidget(self.label_sequences)
         layout_win.addWidget(self.table_sequences)
+        layout_win.addWidget(self.label_protected)
+        layout_win.addWidget(self.protected_lines)
         layout_win.addLayout(layout_buttons)
         layout_win.addWidget(self.progress)
         
@@ -1458,7 +1473,7 @@ class PipeSizingDlg(QDialog):
 
     def doSizing(self,cur,config,dlg,network,plugin_dir,dp,epsilon,rho,cp,kin_viscosity,ambient,pipe_bundles):
         dprint('++do-sizing++')
-        self.worker_pipeSizing=WorkerPipeSizing(cur=cur,config=config,dlg=dlg,network=network,plugin_dir=plugin_dir,dp=dp,epsilon=epsilon,rho=rho,cp=cp,kin_viscosity=kin_viscosity,ambient=ambient,pipe_bundles=pipe_bundles)
+        self.worker_pipeSizing=WorkerPipeSizing(cur=cur,config=config,dlg=dlg,network=network,plugin_dir=plugin_dir,dp=dp,epsilon=epsilon,rho=rho,cp=cp,kin_viscosity=kin_viscosity,ambient=ambient,pipe_bundles=pipe_bundles,protected=getattr(self,'sized_protected',[]))
         self.worker_pipeSizing.signals.error.connect(dlg.show_error_message)
         self.worker_pipeSizing.signals.progress.connect(dlg.update_progress)
         self.worker_pipeSizing.signals.finished.connect(self.update_finished)
