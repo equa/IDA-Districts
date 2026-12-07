@@ -1,4 +1,76 @@
-from qgis.PyQt.QtCore import QCoreApplication
+import configparser
+import json
+import os
+
+from qgis.PyQt.QtCore import QCoreApplication, QSettings, QTranslator
+
+SUPPORT_EMAIL = 'districts.support@equa.se'
+
+
+def languageCode(locale):
+    """two-letter language of a QGIS locale ('sv_SE' -> 'sv'); a missing or empty locale counts as English"""
+    return (locale or '')[:2].lower() or 'en'
+
+
+def languageFiles(plugin_dir, locale):
+    """.qm files to install, in order: English first, so Qt falls back to it for a text the language lacks
+    (and the key-based texts of @default never show as keys)"""
+    files = [os.path.join(plugin_dir, 'i18n', 'districts_en.qm')]
+    code = languageCode(locale)
+    path = os.path.join(plugin_dir, 'i18n', f'districts_{code}.qm')
+    if code != 'en' and os.path.exists(path):
+        files.append(path)
+    return [f for f in files if os.path.exists(f)]
+
+
+def installTranslators(plugin_dir, locale):
+    translators = []
+    for path in languageFiles(plugin_dir, locale):
+        translator = QTranslator()
+        if translator.load(path):
+            QCoreApplication.installTranslator(translator)
+            translators.append(translator)
+    return translators
+
+
+def removeTranslators(translators):
+    for translator in translators:
+        QCoreApplication.removeTranslator(translator)
+
+
+def loadLanguages(plugin_dir):
+    """{code: {'status': 'source'|'reviewed'|'draft', 'name': ..., 'reviewer': ..., 'date': ...}} of i18n/languages.json"""
+    with open(os.path.join(plugin_dir, 'i18n', 'languages.json'), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def languageStatus(plugin_dir, code):
+    return loadLanguages(plugin_dir).get(code, {}).get('status')
+
+
+def trackerUrl(plugin_dir):
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(os.path.join(plugin_dir, 'metadata.txt'), encoding='utf-8')
+    return parser.get('general', 'tracker', fallback='')
+
+
+def showDraftNotice(message_bar, plugin_dir, locale, level, settings=None):
+    """Once per profile and language: the active language is a draft translation. Returns True if shown."""
+    code = languageCode(locale)
+    languages = loadLanguages(plugin_dir)
+    if languages.get(code, {}).get('status') != 'draft':
+        return False
+    settings = settings if settings is not None else QSettings()
+    key = f'districts/draft_notice_{code}'
+    if settings.value(key, False, type=bool):
+        return False
+    text = tr_msg('The {} translation of the Districts Modeler is a draft. Please report wrong or unclear texts '
+                  'to {} or on the wiki page <a href="{}">Known bugs</a>.').format(
+        languages[code].get('name', code), SUPPORT_EMAIL, trackerUrl(plugin_dir))
+    message_bar.pushMessage('Districts Modeler', text, level=level, duration=0)
+    settings.setValue(key, True)
+    return True
+
 
 def tr(context,key):
     return QCoreApplication.translate(context, key)

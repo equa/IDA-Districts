@@ -181,7 +181,12 @@ say what each git command does before you run it.
 - `districts/simulation_tests` runs only when named; it takes long.
 - `test_static_mypy.py` runs mypy (`districts/mypy.ini`) against the known
   findings in `test/mypy_baseline.txt`; `test_messages.py` checks that every
-  `tr_msg` text has a German translation.
+  `tr_msg` text and every entry of `districts_en.ts` is translated in each
+  language of `i18n/languages.json` (placeholders and HTML tags as in the
+  English); terms in `i18n/glossary.md`; a draft language shows a notice once
+  (`translations.showDraftNotice`), English is always installed below it as
+  the fallback (`languageFiles`). `pylupdate` entries with the source
+  `@default` are leftovers of `tr(context, key)` and are not translated.
 - CI: `.github/workflows/plugin-tests.yml` runs on every push to `dev`, on a
   self-hosted Windows runner (`.github/RUNNER_SETUP.md`). A push tests only
   QGIS 4.2; QGIS 3.44 runs only on a manual run (`gh workflow run

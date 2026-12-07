@@ -136,6 +136,24 @@ C:\Users<User>\AppData\Roaming\QGIS\QGIS3\profiles\default\python\plugins
 ---
 
 
+## 🌐 Languages
+
+The plugin follows the language of QGIS (Settings → Options → General → User interface translation). Texts that a
+language lacks, and every language without a translation, are shown in English.
+
+| Language | Status | Reviewed by | Date |
+|---|---|---|---|
+| English | source | | |
+| Deutsch | reviewed | EQUA | |
+| Svenska | draft | | |
+
+A draft is a translation that a native speaker has not reviewed yet; the plugin says so once when it starts in that
+language. Please report wrong or unclear texts to districts.support@equa.se or on the wiki page
+[Known bugs](https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/Districts_Info_center/Districts_Known-bugs/).
+The terms of all languages are in `districts/i18n/glossary.md`, the status in `districts/i18n/languages.json`.
+
+---
+
 ## ⚙️ Requirements
 
 - QGIS >= 3.28

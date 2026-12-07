@@ -3998,7 +3998,7 @@
     Feld des Layers zugeordnet werden. Die Zuordnung wird im Feld
     &lt;strong&gt;„Mapping Ausdruck“&lt;/strong&gt; und den &lt;strong&gt;"Zuordnungsrichtungen"&lt;/strong&gt;
     &lt;strong&gt;&amp;lt;--&lt;/strong&gt; oder &lt;strong&gt;&amp;lt;--&amp;gt;&lt;/strong&gt; definiert.
-
+&lt;/p&gt;
 &lt;/div&gt;
 </translation>
         </message>
@@ -7456,7 +7456,11 @@ li.unchecked::marker { content: "\2610"; }
 li.checked::marker { content: "\2612"; }
 &lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;"&gt;
 &lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;info_setLoadAtttribute&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
-            <translation type="unfinished" />
+            <translation type="unfinished">&lt;div align=&quot;justify&quot;&gt; 
+  &lt;p&gt;
+    Die &lt;strong&gt;Auslegungskapazität&lt;/strong&gt; wird anhand der &lt;strong&gt;spezifischen Last&lt;/strong&gt; und der im Layer &lt;strong&gt;„Gebäude“&lt;/strong&gt; angegebenen &lt;strong&gt;Gebäudefläche&lt;/strong&gt; berechnet.
+  &lt;/p&gt;
+&lt;/div&gt;</translation>
         </message>
     </context>
     <context>
@@ -7619,6 +7623,10 @@ Mit Mutterversion vergleichen: zeigt statt des Durchmessers die Differenz des Ro
     </context>
     <context>
         <name>Messages</name>
+        <message>
+            <source>The {} translation of the Districts Modeler is a draft. Please report wrong or unclear texts to {} or on the wiki page &lt;a href=&quot;{}&quot;&gt;Known bugs&lt;/a&gt;.</source>
+            <translation>Die Übersetzung {} des Districts Modeler ist ein Entwurf. Bitte melde falsche oder unklare Texte an {} oder auf der Wiki-Seite &lt;a href=&quot;{}&quot;&gt;Known bugs&lt;/a&gt;.</translation>
+        </message>
         <message>
             <source>Save project as</source>
             <translation>Projekt speichern unter</translation>

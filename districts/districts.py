@@ -116,7 +116,7 @@ from .utility_functions.periods import loadPeriods
 from .utility_functions.reports import fillScenarioCombo, networkReport
 from .utility_functions.show_on_map import dropResultVisTables
 from .utility_functions.topology import getLayerAttributesName
-from .utility_functions.translations import tr, tr_msg
+from .utility_functions.translations import installTranslators, removeTranslators, showDraftNotice, tr, tr_msg
 from .utility_functions.utility import (
     checkToolPaths, load_plugin_settings, standardizePath, write_plugin_settings,
 )
@@ -149,20 +149,9 @@ class Districts:
             'IDA_Districts_Icon_QGIS.png'
         )
         # initialize locale
-        locale = QSettings().value('locale/userLocale')[0:2]
+        self.locale = QSettings().value('locale/userLocale')
+        self.translators = installTranslators(self.plugin_dir, self.locale)
 
-        locale_path = os.path.join(
-            self.plugin_dir,
-            'i18n',
-            f'districts_{locale}.qm'
-        )
-
-        if os.path.exists(locale_path):
-            self.translator = QTranslator()
-
-            loaded = self.translator.load(locale_path)
-            QCoreApplication.installTranslator(self.translator)
-            
         # Declare instance attributes
         self.actions = []
         self.menu = self.tr(u'&Districts Modeler')
@@ -415,6 +404,10 @@ class Districts:
             callback=self.showMcpConfiguration,
             add_to_toolbar=False,
             parent=self.iface.mainWindow())
+        try:
+            showDraftNotice(self.iface.messageBar(), self.plugin_dir, self.locale, MessageInfo)
+        except Exception as e:
+            QgsMessageLog.logMessage(f'draft notice: {e}', 'Districts Modeler')
 
     def toggleAiConnection(self, checked):
         from .mcp.bridge import Bridge
@@ -462,6 +455,8 @@ class Districts:
                 self.tr(u'&Districts Modeler'),
                 action)
             self.iface.removeToolBarIcon(action)
+        removeTranslators(self.translators)
+        self.translators = []
         shutdownDebugLog()
 
     def openMenu(self, position):

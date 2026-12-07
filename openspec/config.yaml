@@ -22,7 +22,7 @@ rules:
     - "Design gate: write tasks only after the user has confirmed the proposal and the design, the design has no open question, and every high risk has a mitigation the user accepted. Otherwise stop and resolve it with the user."
     - "Include a test task: each new or changed behaviour gets a pytest test in districts/test, with the marker e2e or ida when it needs the test DB or IDA Districts."
     - "Include a local validation task: from districts/, the QGIS Python runs `-m pytest` and it passes (with `-m \"not ida\"` when IDA Districts is not installed), including test_static_mypy.py and test_messages.py."
-    - "Include a translation task when the change adds or changes a user message or UI text: tr_msg with a German translation, translations de/en compiled."
+    - "Include a translation task when the change adds or changes a user message or UI text: tr_msg translated in every language of districts/i18n/languages.json (de, sv, ...; en where the source is a key), every translation compiled."
     - "Include a CI validation task: commit, push to dev, and watch the plugin-tests run (`gh run watch`, or the Actions tab) until both QGIS jobs pass."
     - "Include a documentation task: update README.md and CLAUDE.md for each new or changed command or file path, and .github/RUNNER_SETUP.md for a change to the runner's needs."
     - "Keep each task item on one line."
