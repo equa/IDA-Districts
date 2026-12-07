@@ -192,14 +192,6 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_pipes.setIconSize(QSize(btn_size, btn_size))
         self.btn_pipe_series.setIcon(QIcon(":/images/themes/default/mActionOpenTable.svg"))
         self.btn_pipe_series.setIconSize(QSize(btn_size, btn_size))
-        self.btn_statics_parameters.setIcon(QIcon(":/images/themes/default/mActionOptions.svg"))
-        self.btn_statics_parameters.setIconSize(QSize(btn_size, btn_size))
-        self.btn_statics_model.setIcon(QIcon(":/images/themes/default/mIconLineLayer.svg"))
-        self.btn_statics_model.setIconSize(QSize(btn_size, btn_size))
-        self.btn_statics_calculate.setIcon(QIcon(":/images/themes/default/mActionCalculateField.svg"))
-        self.btn_statics_calculate.setIconSize(QSize(btn_size, btn_size))
-        self.btn_statics_results.setIcon(QIcon(":/images/themes/default/mActionIdentify.svg"))
-        self.btn_statics_results.setIconSize(QSize(btn_size, btn_size))
         self.btn_ground_collectors.setIcon(QIcon(":/images/themes/default/mIconPolygonLayer.svg"))
         self.btn_ground_collectors.setIconSize(QSize(btn_size, btn_size))
         self.btn_pipe_bundle_types.setIcon(QIcon(os.path.join(plugin_dir, "icons/pipebundle.png")))
@@ -242,6 +234,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_modellingSettings.setIconSize(QSize(btn_size, btn_size))   
         self.btn_requestedOutputs.setIcon(QIcon(os.path.join(plugin_dir, "icons/Checkliste.png")))
         self.btn_requestedOutputs.setIconSize(QSize(btn_size, btn_size))   
+        self.btn_statics_parameters.setIcon(QIcon(":/images/themes/default/mActionOptions.svg"))
+        self.btn_statics_parameters.setIconSize(QSize(btn_size, btn_size))
         
         self.btn_parmMapping.setIcon(QIcon(os.path.join(plugin_dir, "icons/ParameterMapping.png")))
         self.btn_parmMapping.setIconSize(QSize(btn_size, btn_size))   
@@ -255,6 +249,10 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_boreholeFieldSettings.setIconSize(QSize(btn_size, btn_size))
         self.btn_calibration.setIcon(QIcon(os.path.join(plugin_dir, "icons/Calibration.png")))  
         self.btn_calibration.setIconSize(QSize(btn_size, btn_size))
+        self.btn_statics_model.setIcon(QIcon(":/images/themes/default/mIconLineLayer.svg"))
+        self.btn_statics_model.setIconSize(QSize(btn_size, btn_size))
+        self.btn_statics_calculate.setIcon(QIcon(":/images/themes/default/mActionCalculateField.svg"))
+        self.btn_statics_calculate.setIconSize(QSize(btn_size, btn_size))
         
         self.btn_buildModel.setIcon(QIcon(os.path.join(plugin_dir, "icons/BuildModel.png")))
         self.btn_buildModel.setIconSize(QSize(btn_size, btn_size))   
@@ -286,6 +284,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         
         self.btn_showDataOnMap.setIcon(QIcon(os.path.join(plugin_dir, "icons/map_plots.png")))
         self.btn_showDataOnMap.setIconSize(QSize(btn_size, btn_size))   
+        self.btn_statics_results.setIcon(QIcon(":/images/themes/default/mActionIdentify.svg"))
+        self.btn_statics_results.setIconSize(QSize(btn_size, btn_size))
         
         # Drag state
         self._drag_start_pos = None
