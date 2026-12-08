@@ -835,8 +835,9 @@ def openTemplate(main,type,dlg):
         else:
             template_name=template_name
                 
-        # the templates' climate macros follow the loaded version's climate file and settings
-        climate=getClimateData(main.cur,main.config,True)
+        # the templates' climate macros follow the loaded version's climate file and settings; templates belong to
+        # the project, so without a loaded version the macro stays as it is (no warning)
+        climate=getClimateData(main.cur,main.config,False)
         if climate and os.path.exists(climate['filename']):
             updateClimateTemplate(main,climate['filename'])
 
