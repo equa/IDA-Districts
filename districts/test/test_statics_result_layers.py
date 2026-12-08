@@ -148,6 +148,8 @@ class TestStaticsResults:
         create_project(results.plugin, errors, results.project_name, HEATING)
         plugin = results.plugin
         results.version = v = plugin.config['versionName']
+        from .test_statics_solve import coarseSolver
+        coarseSolver(plugin)
         statics_db.buildModel(plugin.cur, v)
         result = ssd.calculate(plugin.cur, v)
         ssd.writeResults(plugin.cur, v, result)

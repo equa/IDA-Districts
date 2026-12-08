@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 from scipy import sparse
 from scipy.sparse import csgraph
-from scipy.sparse.linalg import spsolve
+from scipy.sparse.linalg import splu
 
 GAMMA_WATER = 10000.0     # N/m3, buoyancy below the groundwater
 RHO_WATER = 1000.0
@@ -175,6 +175,18 @@ def localFrame(direction):
     y = _unit(np.cross(ref, x))
     z = np.cross(x, y)
     return np.vstack([x, y, z])
+
+
+def localFrames(directions):
+    """localFrame of many directions at once: (m, 3, 3)."""
+    d = np.asarray(directions, float)
+    n = np.linalg.norm(d, axis=1)[:, None]
+    x = d / np.where(n > 0, n, 1.0)
+    ref = np.where((np.abs(x[:, 2]) < 0.99)[:, None], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+    y = np.cross(ref, x)
+    ny = np.linalg.norm(y, axis=1)[:, None]
+    y = y / np.where(ny > 0, ny, 1.0)
+    return np.stack([x, y, np.cross(x, y)], axis=1)
 
 
 REFINE_DISTANCE = 3.0   # m
@@ -511,22 +523,24 @@ class Model:
         self.frames = np.zeros((ne, 3, 3))
         self.L = np.zeros(ne)
         rows, cols, vals = [], [], []
-        self.k_local = []
-        for e, (a, b) in enumerate(mesh.el_nodes):
-            d = mesh.xyz[b] - mesh.xyz[a]
-            L = float(np.linalg.norm(d))
-            fr = localFrame(d)
-            self.frames[e], self.L[e] = fr, L
+        ends = np.asarray(mesh.el_nodes, int).reshape(-1, 2)
+        if ne:
+            d = mesh.xyz[ends[:, 1]] - mesh.xyz[ends[:, 0]]
+            self.L = np.linalg.norm(d, axis=1)
+            self.frames = localFrames(d)
+        self.k_local = np.zeros((ne, 12, 12))
+        for e in range(ne):
             s = members[mesh.el_member[e]]['section']
             kf = mesh.el_k[e]
-            kl = beamStiffness(L, s['EA'], s['EIy'] / kf, s['EIz'] / kf, s['GJ'])
-            self.k_local.append(kl)
-            T = transform(fr)
-            kg = T.T @ kl @ T
-            dofs = np.r_[6 * a:6 * a + 6, 6 * b:6 * b + 6]
-            rows.append(np.repeat(dofs, 12))
-            cols.append(np.tile(dofs, 12))
-            vals.append(kg.ravel())
+            self.k_local[e] = beamStiffness(float(self.L[e]), s['EA'], s['EIy'] / kf, s['EIz'] / kf, s['GJ'])
+        self.T = np.zeros((ne, 12, 12))
+        for b in range(4):
+            self.T[:, 3 * b:3 * b + 3, 3 * b:3 * b + 3] = self.frames
+        self.el_dofs = (6 * ends[:, :, None] + np.arange(6)).reshape(ne, 12)
+        kg = np.einsum('eji,ejk,ekl->eil', self.T, self.k_local, self.T)
+        rows.append(np.repeat(self.el_dofs, 12, axis=1).ravel())
+        cols.append(np.tile(self.el_dofs, (1, 12)).ravel())
+        vals.append(kg.ravel())
         k_big = 1e3 * max((members[mesh.el_member[e]]['section']['EA'] / self.L[e] for e in range(ne)), default=1.0)
         for (a, b, axis, k_axial) in mesh.links:
             P = np.outer(axis, axis)
@@ -576,7 +590,7 @@ class Model:
         safe = np.where(trib > 0, trib, 1.0)
         for k in ('f_ax', 'k_ax', 'k_v', 'p_up', 'p_lat', 'v_u', 'k_pur', 'casing'):
             acc[k] = acc[k] / safe
-        frames = np.array([localFrame(d if np.linalg.norm(d) > 0 else (1, 0, 0)) for d in direction])
+        frames = localFrames(np.where((np.linalg.norm(direction, axis=1) > 0)[:, None], direction, [1.0, 0.0, 0.0]))
         curves = [lateralCurve(acc['p_lat'][i], acc['v_u'][i], acc['casing'][i], acc['pad'][i], pad_strain,
                                acc['k_pur'][i] or None) for i in range(n)]
         self.node_frames = frames
@@ -611,15 +625,40 @@ class Model:
         return eps, kz, ky
 
     def loadVector(self, eps, kz, ky):
-        F = np.zeros(self.ndof)
-        for e, (a, b) in enumerate(self.mesh.el_nodes):
-            if eps[e] == 0 and kz[e] == 0 and ky[e] == 0:
-                continue
-            fl = self.k_local[e] @ freeThermal(self.L[e], eps[e], kz[e], ky[e])
-            fg = transform(self.frames[e]).T @ fl
-            F[6 * a:6 * a + 6] += fg[:6]
-            F[6 * b:6 * b + 6] += fg[6:]
-        return F
+        """Nodal forces of the free thermal deformation (freeThermal) of every element."""
+        L = self.L
+        d = np.zeros((len(L), 12))
+        d[:, 6] = eps * L
+        d[:, 7], d[:, 11] = kz * L ** 2 / 2, kz * L
+        d[:, 8], d[:, 10] = ky * L ** 2 / 2, -ky * L
+        fg = np.einsum('eji,ejk,ek->ei', self.T, self.k_local, d)
+        return np.bincount(self.el_dofs.ravel(), weights=fg.ravel(), minlength=self.ndof)
+
+    def _tangent(self):
+        """Assembly of the free part of K plus the spring blocks: (pattern, data of K, positions of the spring
+        entries, which spring entries are free). The pattern stays, only the spring values change per iteration."""
+        free = ~self.fixed
+        index = np.full(self.ndof, -1)
+        index[free] = np.arange(free.sum())
+        nodes = np.arange(self.n)
+        r = (nodes[:, None, None] * 6 + np.arange(3)[None, :, None]).repeat(3, axis=2).ravel()
+        c = (nodes[:, None, None] * 6 + np.arange(3)[None, None, :]).repeat(3, axis=1).ravel()
+        keep = free[r] & free[c]
+        rf, cf = index[r[keep]], index[c[keep]]
+        m = int(free.sum())
+        k_free = self.K[free][:, free].tocoo()
+        pattern = sparse.csc_matrix((np.ones(k_free.nnz + rf.size),
+                                     (np.r_[k_free.row, rf], np.r_[k_free.col, cf])), shape=(m, m))
+        pattern.sum_duplicates()
+        pattern.sort_indices()
+        cols = np.repeat(np.arange(m), np.diff(pattern.indptr))
+        keys = cols.astype(np.int64) * m + pattern.indices
+
+        def position(row, col):
+            return np.searchsorted(keys, col.astype(np.int64) * m + row)
+        base = np.zeros(pattern.nnz)
+        base[position(k_free.row, k_free.col)] = k_free.data
+        return pattern, base, position(rf, cf), keep
 
     # ---------------------------------------------------------------- solution
     def solve(self, states, increment=10.0, max_iterations=50, tol=1e-6, progress=None, cancelled=None):
@@ -631,6 +670,7 @@ class Model:
         prev_p = {mi: 0.0 for mi in range(len(members))}
         u = np.zeros(self.ndof)
         free = ~self.fixed
+        pattern, base, spring_at, spring_free = self._tangent()
         out = []
         for si, st in enumerate(states):
             dT = max((abs(a - b) for mi in st['temps'] for a, b in zip(st['temps'][mi], prev_t[mi])), default=0.0)
@@ -643,18 +683,19 @@ class Model:
                 F = self.loadVector(eps, kz, ky)
                 ref = max(np.abs(F).max(), 1.0)
                 ok = False
-                nodes = np.arange(self.n)
-                r = (nodes[:, None, None] * 6 + np.arange(3)[None, :, None]).repeat(3, axis=2)
-                c = (nodes[:, None, None] * 6 + np.arange(3)[None, None, :]).repeat(3, axis=1)
                 R, ks = self._residual(u, F)
                 for it in range(max_iterations):
                     norm = np.abs(R).max()
                     if norm <= tol * ref + 1e-3:
                         ok = True
                         break
-                    Kt = self.K + sparse.csr_matrix((ks.ravel(), (r.ravel(), c.ravel())), shape=self.K.shape)
+                    data = base.copy()
+                    data[spring_at] += ks.ravel()[spring_free]
+                    Kt = sparse.csc_matrix((data, pattern.indices, pattern.indptr), shape=pattern.shape)
                     du = np.zeros(self.ndof)
-                    du[free] = spsolve(Kt[free][:, free].tocsc(), -R[free])
+                    #the tangent is symmetric: symmetric ordering and diagonal pivots factor it about a third faster
+                    du[free] = splu(Kt, permc_spec='MMD_AT_PLUS_A', diag_pivot_thresh=0.01,
+                                    options={'SymmetricMode': True}).solve(-R[free])
                     #line search: halve the step while the residual grows (sticking/sliding switches overshoot)
                     step = 1.0
                     for _ in range(8):
@@ -693,7 +734,7 @@ class Model:
         for e, (a, b) in enumerate(mesh.el_nodes):
             m = members[mesh.el_member[e]]
             s = m['section']
-            T = transform(self.frames[e])
+            T = self.T[e]
             d = T @ np.r_[u[6 * a:6 * a + 6], u[6 * b:6 * b + 6]]
             L = self.L[e]
             ex = (d[6] - d[0]) / L

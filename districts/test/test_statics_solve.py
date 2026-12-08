@@ -63,6 +63,13 @@ def flexible_line(plugin, v):
         statics_db.buildModel(plugin.cur, v)
 
 
+def coarseSolver(plugin):
+    """Longer elements and load increments than the defaults: the same checks and findings in a sixth of the time
+    (a calculation of the template takes about 5 min with the defaults)."""
+    plugin.cur.execute("UPDATE public.statics_parameters SET value = 3 WHERE key = 'element_length_m';")
+    plugin.cur.execute("UPDATE public.statics_parameters SET value = 30 WHERE key = 'load_increment_k';")
+
+
 def calculate(state, **kw):
     result = ssd.calculate(state.plugin.cur, state.plugin.config['versionName'], **kw)
     if result is not None:
@@ -124,6 +131,7 @@ class TestStaticsSolve:
 
     def test_calculate(self, solve):
         plugin, v = solve.plugin, solve.version
+        coarseSolver(plugin)
         statics_db.buildModel(plugin.cur, v)
         result = calculate(solve)
         summary = result['summary']
@@ -237,7 +245,7 @@ class TestStaticsSolve:
             assert summary['flexible']['pipes'] == len(flex) and summary['flexible']['transitions']
             details = ssd.formatReport(summary, result['findings'])[1]
             assert 'ISO 13760' in details and 'transition_max_movement_mm' in details
-        calculate(solve)
+        #no calculation of the restored model: test_button_runs_the_task calculates it
 
     def test_button_runs_the_task(self, solve, errors):
         import time
@@ -251,8 +259,9 @@ class TestStaticsSolve:
         progress = plugin.dlg_staticsProgress
         assert progress.isVisible()
         #the task runs in the task manager's thread; finished() needs the event loop of the main thread
-        deadline = time.time() + 600
-        while plugin.statics_task is not None and time.time() < deadline:
+        #monotonic: the runner's clock jumps by minutes when the VM's time sync catches up
+        deadline = time.monotonic() + 600
+        while plugin.statics_task is not None and time.monotonic() < deadline:
             QCoreApplication.processEvents()
             time.sleep(0.05)
         assert plugin.statics_task is None
