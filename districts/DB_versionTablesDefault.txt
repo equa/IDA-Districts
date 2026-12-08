@@ -127,6 +127,8 @@ CREATE TABLE "$versionName$".lines
     pipe_bundle_type_id integer DEFAULT 1,
     zeta numeric DEFAULT 0,
 	submodel integer[] DEFAULT ARRAY[1],
+	n_loops integer DEFAULT 1, --ground collector: parallel loops, each in its own trench
+	t_mean_init numeric, --ground collector: mean fluid temperature of the start state (empty = the resource's default)
 	CONSTRAINT lines_pkey PRIMARY KEY (id)
 );
 
@@ -166,6 +168,7 @@ CREATE TABLE "$versionName$".junction_connections
   id serial,
   jid integer,
   lid integer,
+  zeta numeric, --local loss coefficient added to the line at this junction (calculated from textbook values)
   CONSTRAINT junction_connections_pkey PRIMARY KEY (id)
 );
 
@@ -226,6 +229,7 @@ CREATE TABLE "$versionName$".streets
   costs_eur7m numeric DEFAULT 100,
   source integer,
   target integer,
+  surface text, --surface class of the trench cost curves (economic scenario); NULL = the scenario's default surface
   CONSTRAINT streets_pkey PRIMARY KEY (id)
 );
 
@@ -252,4 +256,209 @@ CREATE TABLE IF NOT EXISTS "$versionName$".invoked_sf
     type text,
     vars text[],
     CONSTRAINT invoked_sf_pkey PRIMARY KEY (id)
+);
+
+-------------------statics model (change statics-model): generated model, build record and overrides------------------------------------
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_nodes
+(
+  id serial,
+  geom geometry(PointZ,$srid$),
+  line_ids integer[],
+  vertex_index integer,
+  kind text,
+  junction_id integer,
+  junction_type text,
+  angle_deg numeric,
+  bend_class text,
+  radius_m numeric,
+  bend_id integer,
+  source text,
+  override_id integer,
+  override_kind text,
+  max_travel_mm numeric,
+  spring_rate_n_mm numeric,
+  bellows_area_cm2 numeric,
+  CONSTRAINT statics_model_nodes_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_sections
+(
+  id serial,
+  geom geometry(LineStringZ,$srid$),
+  line_id integer,
+  node_from integer,
+  node_to integer,
+  length_m numeric,
+  line_type integer,
+  override_id integer,
+  cover_m numeric,
+  soil_unit_weight_kn_m3 numeric,
+  friction_angle_deg numeric,
+  friction_coefficient numeric,
+  groundwater_depth_m numeric,
+  traffic_load_kn_m2 numeric,
+  laying_temperature_c numeric,
+  laying_method text,
+  friction_coefficient_min numeric,
+  design_temperature_c numeric,
+  design_pressure_bar numeric,
+  preheat_temperature_c numeric,
+  prestressed_legs boolean,
+  project_class text,
+  CONSTRAINT statics_model_sections_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_pipes
+(
+  id serial,
+  geom geometry(LineStringZ,$srid$),
+  section_id integer,
+  line_id integer,
+  sequences integer[],
+  pipe_ids integer[],
+  twin boolean,
+  system_type text,
+  series_id integer,
+  d_inner_m numeric[],
+  d_outer_m numeric[],
+  wall_m numeric[],
+  casing_d_m numeric,
+  cover_m numeric,
+  x_m numeric,
+  y_m numeric,
+  min_bend_radius_m numeric,
+  CONSTRAINT statics_model_pipes_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_build
+(
+  id serial,
+  built_at timestamp without time zone DEFAULT now(),
+  fingerprint text,
+  report jsonb,
+  CONSTRAINT statics_model_build_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_points
+(
+  id serial,
+  geom geometry(Point,$srid$),
+  kind text CHECK (kind IN ('fixed_point','compensator','one_time_compensator','valve','bend')),
+  bend_class text CHECK (bend_class IN ('none','kink','bend','elastic')),
+  radius_m numeric CHECK (radius_m > 0),
+  max_travel_mm numeric CHECK (max_travel_mm > 0),
+  spring_rate_n_mm numeric CHECK (spring_rate_n_mm > 0),
+  bellows_area_cm2 numeric CHECK (bellows_area_cm2 > 0),
+  note text,
+  CONSTRAINT statics_points_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_sections
+(
+  id serial,
+  geom geometry(LineString,$srid$),
+  cover_m numeric,
+  soil_unit_weight_kn_m3 numeric CHECK (soil_unit_weight_kn_m3 > 0),
+  friction_angle_deg numeric CHECK (friction_angle_deg >= 0),
+  friction_coefficient numeric CHECK (friction_coefficient >= 0),
+  groundwater_depth_m numeric,
+  traffic_load_kn_m2 numeric CHECK (traffic_load_kn_m2 >= 0),
+  laying_temperature_c numeric,
+  laying_method text,
+  friction_coefficient_min numeric CHECK (friction_coefficient_min >= 0),
+  design_temperature_c numeric,
+  design_pressure_bar numeric CHECK (design_pressure_bar >= 0),
+  preheat_temperature_c numeric,
+  prestressed_legs boolean,
+  project_class text CHECK (project_class IN ('A','B','C')),
+  note text,
+  CONSTRAINT statics_sections_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_run
+(
+  id serial,
+  run_at timestamp without time zone DEFAULT now(),
+  model_fingerprint text,
+  solver_fingerprint text,
+  parameters jsonb,
+  summary jsonb,
+  status text,
+  CONSTRAINT statics_result_run_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_elements
+(
+  id serial,
+  geom geometry(LineStringZ,$srid$),
+  model_pipe_id integer,
+  carrier integer,
+  load_step text,
+  friction_case text,
+  kind text,
+  sif numeric,
+  sigma_ax_n7mm2 numeric,
+  sigma_bend_n7mm2 numeric,
+  sigma_hoop_n7mm2 numeric,
+  sigma_eq_n7mm2 numeric,
+  stress_range_n7mm2 numeric,
+  utilisation numeric,
+  governing_check text,
+  fatigue_s_thermal_n7mm2 numeric,
+  fatigue_s_pressure_n7mm2 numeric,
+  fatigue_dt_model_k numeric,
+  fatigue_cycles numeric,
+  fatigue_cycles_source text,
+  fatigue_curve text,
+  gamma_fat numeric,
+  fatigue_damage numeric,
+  fatigue_utilisation numeric,
+  CONSTRAINT statics_result_elements_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_nodes
+(
+  id serial,
+  geom geometry(PointZ,$srid$),
+  model_node_id integer,
+  model_pipe_id integer,
+  load_step text,
+  friction_case text,
+  ux_mm numeric,
+  uy_mm numeric,
+  uz_mm numeric,
+  axial_mm numeric,
+  lateral_mm numeric,
+  axial_friction_n numeric,
+  pad_thickness_mm numeric,
+  pad_length_m numeric,
+  CONSTRAINT statics_result_nodes_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_findings
+(
+  id serial,
+  geom geometry(PointZ,$srid$),
+  rule text,
+  severity text,
+  model_node_id integer,
+  model_pipe_id integer,
+  line_id integer,
+  "values" jsonb,
+  text text,
+  CONSTRAINT statics_result_findings_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_flexible
+(
+  id serial,
+  geom geometry(LineStringZ,$srid$),
+  model_pipe_id integer,
+  carrier integer,
+  line_id integer,
+  system_type text,
+  series_id integer,
+  t_max_c numeric,
+  t_source text,
+  pressure_bar numeric,
+  p_max_bar numeric,
+  lifetime_a numeric,
+  damage_per_a numeric,
+  extrapolated boolean,
+  run_length_m numeric,
+  sigma_ax_n7mm2 numeric,
+  sigma_max_n7mm2 numeric,
+  utilisation numeric,
+  governing_check text,
+  CONSTRAINT statics_result_flexible_pkey PRIMARY KEY (id)
 );

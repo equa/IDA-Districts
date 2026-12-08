@@ -1,23 +1,47 @@
 from qgis.PyQt.QtWidgets import QTableWidgetItem, QComboBox, QCheckBox
 from qgis.PyQt.QtCore import Qt, QThreadPool
-from qgis.core import QgsDataSourceUri, QgsAuthMethodConfig, Qgis, QgsMessageLog
+from qgis.core import Qgis, QgsMessageLog
 from qgis.utils import iface
 
-from .update_boundaries import *
-from .ida_mosim import *
-from .utility_functions.db import *
-from .utility_functions.dialog import *
+import os
+import shutil
+import zipfile
+from pathlib import Path
+from .update_boundaries import updateTemplateBoundaryValues
+from .utility_functions.compat import MessageCritical, MessageInfo
+from .utility_functions.db import (
+    MATERIAL_MECHANICAL_COLUMNS, PIPE_SERIES_COLUMNS, PIPE_TWIN_COLUMNS, delIfNotInDBIds, ensureMaterialMechanicalColumns, ensurePipeSeriesTables, ensurePipeTwinColumns, getClimateData,
+    getDropDownItems, getMaxId, getMaxTableValue, materialInsertSql, materialMechanicalSelect, pipeSeriesNames, pipeTwinSelect, rowCountDB, setSeqIdToMax,
+)
+from .utility_functions.economic_data import BUNDLE_COST_COLUMNS, SURFACES
+from .utility_functions.dialog import (
+    TableDialog, addTableRowTrace, checkIDADistrictsInstallation, closeDialog, copyTableRow,
+    deleteTableRowTrace, getMaxTableId, get_item_flag, qt_item_flag,
+)
+from .utility_functions.files import (
+    copyFile, copyFileReplaceStr, createDir, districtsModelerTempDir, loadModellingSettings,
+    moveFileReplaceStr, readFileToString, writeModellingSettings, writeToFile,
+)
+from .utility_functions.climate_macro import climateColumns, writeClimateMacro
+from .utility_functions.ground_collectors import exportCollectors, importCollectors
+from .ida_ph import loadVersionLayers
+from .utility_functions.layer_visualization import setupFeatureLayerDialog
+from .utility_functions.sensor_signals import templatesensorSignals
+from .utility_functions.topology import getConnsValues, getTemplatesByConnBundleType, getTemplatesByConnType
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import (
+    checkSpecialCharacters, copy_tree_filter_extensions_and_folders, getTypeIdByName, isFloat, isNumber,
+    rmtree_long_path, strToDict,
+)
+from .utility_functions.workers import WorkerOpenModelCmd, show_error_message
 from .utility_functions.templateFiles import ExchangeConntypeFiles,WriteTemplateFiles, RenameTemplateFiles
-from .utility_functions.workers import *
 from .utility_functions.invoke import CopyTemplateFiles
-from .utility_functions.layer_visualization import *
-from .utility_functions.reports import *
-from .utility_functions.sensor_signals import *
-from .utility_functions.compat import *
 
 import traceback
+import re
 import pandas as pd
 import numpy as np
+from .utility_functions.debug_log import dprint, debug_enabled
 
 def sqlInsertQuery(dlg,table,row,db_table):
     return """INSERT INTO {} ({}) VALUES ({});""".format(  # nosec B608
@@ -28,15 +52,105 @@ def sqlInsertQuery(dlg,table,row,db_table):
                         f"'{table.item(row,col).data(Qt.ItemDataRole.UserRole)}'"  # nosec B608
                             for col in range(2,table.columnCount())])) # nosec B608
 
+def withoutBundleCostColumns(statement):
+    """INSERT of a pipe bundle exported from an older project without invest_costs and operation_costs (removed)."""
+    m=re.match(r"\s*INSERT INTO pipe_bundle_types \(([^)]*)\) VALUES \((.*)\);\s*$",statement,re.S)
+    if not m:
+        return statement
+    columns=[c.strip() for c in m.group(1).split(',')]
+    if not set(columns)&set(BUNDLE_COST_COLUMNS):
+        return statement
+    rest,values=m.group(2),[]
+    for n in range(len(columns)):
+        if n==len(columns)-1:
+            values.append(rest.strip())
+            break
+        # a quoted value may contain commas (quotes doubled)
+        v=re.match(r"\s*('(?:[^']|'')*'|[^,]*)\s*,(.*)$",rest,re.S)
+        if v is None:
+            return statement
+        values.append(v.group(1).strip())
+        rest=v.group(2)
+    kept=[(c,val) for c,val in zip(columns,values) if c not in BUNDLE_COST_COLUMNS]
+    return "INSERT INTO pipe_bundle_types ({}) VALUES ({});".format(','.join(c for c,_ in kept),','.join(val for _,val in kept)) # nosec B608
+
+def pipeInsertSql(i):
+    """INSERT of a pipe of the resource export; the ids of its construction and of the casing of a twin pipe are placeholders
+    replaced by the ids of the imported constructions."""
+    casing=i.get('casing_construction_id')
+    bend=i.get('min_bend_radius_m')
+    return "INSERT INTO pipes (name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description,series,casing_construction_id,min_bend_radius_m) VALUES ('{}',{},{},$pipe_construction_id$,{},'{}',{},{},{});".format( # nosec B608
+        i['pipe_name'] if i['pipe_name'] else '',i['innerpipediameter'],i['piperoughnessfactor'],i['costs'] if i['costs'] else 'NULL',i['pipe_description'] if i['pipe_description'] else '',
+        "'{}'".format(i['series'].replace("'","''")) if i.get('series') else 'NULL','NULL' if casing is None else '$casing_construction_id:{}$'.format(casing),
+        'NULL' if bend is None else bend)
+
+def _sqlValue(value):
+    if value is None:
+        return 'NULL'
+    if isinstance(value,str):
+        return "'{}'".format(value.replace("'","''"))
+    return str(value)
+
+def exportPipeSeries(cur,export_dict):
+    """The series of the exported pipes with their pressure ratings: export_dict['pipe_series'] {name: INSERT},
+    export_dict['pipe_series_pressure_ratings'] {name: [INSERT with $series_id$]} (nothing from a project without series)."""
+    export_dict.setdefault('pipe_series',{})
+    export_dict.setdefault('pipe_series_pressure_ratings',{})
+    if not export_dict['pipes']:
+        return
+    cur.execute("""SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('pipe_series','pipe_series_pressure_ratings');""")
+    if cur.fetchone()['n']<2:
+        return
+    cur.execute("""SELECT s.id, {} FROM public.pipe_series s WHERE s.name IN (SELECT p.series FROM public.pipes p WHERE p.id IN ({})) ORDER BY s.id;""".format( # nosec B608
+        ','.join('s.'+col for col in PIPE_SERIES_COLUMNS),','.join(str(int(i)) for i in export_dict['pipes'])))
+    for row in cur.fetchall():
+        export_dict['pipe_series'][row['name']]="INSERT INTO pipe_series ({}) VALUES ({});".format(','.join(PIPE_SERIES_COLUMNS),','.join(_sqlValue(row[col]) for col in PIPE_SERIES_COLUMNS)) # nosec B608
+        cur.execute("""SELECT years, temperature_c, pressure_bar FROM public.pipe_series_pressure_ratings WHERE series_id = %s ORDER BY years, temperature_c;""",(row['id'],))
+        export_dict['pipe_series_pressure_ratings'][row['name']]=["INSERT INTO pipe_series_pressure_ratings (series_id,years,temperature_c,pressure_bar) VALUES ($series_id$,{},{},{});".format( # nosec B608
+            _sqlValue(r['years']),_sqlValue(r['temperature_c']),_sqlValue(r['pressure_bar'])) for r in cur.fetchall()]
+
+def pipeSeriesImportSql(cur,import_dict):
+    """SQL creating the imported series the project does not have, with their ratings; a series of the same name is kept
+    unchanged. Exports of older versions have no series."""
+    ensurePipeSeriesTables(cur)
+    # the table dialogs insert explicit ids without advancing the sequences
+    setSeqIdToMax('pipe_series_id_seq','pipe_series','id',cur)
+    setSeqIdToMax('pipe_series_pressure_ratings_id_seq','pipe_series_pressure_ratings','id',cur)
+    existing=set(pipeSeriesNames(cur).values())
+    sql=''
+    for name,insert in import_dict.get('pipe_series',{}).items():
+        if name in existing:
+            continue
+        sql+=insert
+        series_id="(SELECT id FROM public.pipe_series WHERE name = {})".format(_sqlValue(name))
+        sql+=''.join(i.replace('$series_id$',series_id) for i in import_dict.get('pipe_series_pressure_ratings',{}).get(name,[]))
+    return sql
+
+def exportCasingConstructions(cur,export_dict,rows):
+    """The casing constructions of the twin pipes in rows are exported with their layers and materials."""
+    ids={str(i['casing_construction_id']) for i in rows if i.get('casing_construction_id') is not None}-set(export_dict['pipe_constructions'].keys())
+    if not ids:
+        return
+    cur.execute("""SELECT c.id AS pipe_construction_id, c.name AS construction_name, l.materialid, l.thickness, l.sequence,
+    m.name AS material_name, m.thermal_conductivity_w7mkelvin, m.specific_heat_j7kgkelvin, m.density_kg7m3, {}
+    FROM pipe_constructions c, pipe_layers l, materials m
+    WHERE c.id IN ({}) AND l.pipe_construction_id=c.id AND m.id=l.materialid
+    ORDER BY c.id, l.sequence;""".format(materialMechanicalSelect(cur),','.join(sorted(ids)))) # nosec B608
+    for i in cur.fetchall():
+        cid=str(i['pipe_construction_id'])
+        export_dict['pipe_constructions'].setdefault(cid,"INSERT INTO pipe_constructions (name) VALUES ('{}');".format(i['construction_name'] if i['construction_name'] else '')) # nosec B608
+        export_dict['pipe_layers'].setdefault(cid,{})[str(i['materialid'])]='INSERT INTO pipe_layers (pipe_construction_id,materialid,thickness,sequence) VALUES ($pipe_construction_id$,$materialid$,{},{});'.format(i['thickness'],i['sequence']) # nosec B608
+        export_dict['materials'].setdefault(str(i['materialid']),materialInsertSql(i,'material_name'))
+
 def importResources(dlg,main,import_all=False):
-    #print('importResources')
+    dprint('importResources')
     
     if dlg.rbtn_file.isChecked():
         file=dlg.lineEditFileName.text()
-        #print(file)
+        dprint(file)
         
         if zipfile.is_zipfile(file):
-            #print("Valid ZIP file")
+            dprint("Valid ZIP file")
             name = Path(file).stem
             #unzip
             temp_folder=districtsModelerTempDir()
@@ -52,12 +166,12 @@ def importResources(dlg,main,import_all=False):
         temp_folder=exportResources(dlg,dlg.cur,dlg.config,dlg.comboBox_db.currentText(),export_all=import_all,import_fromDB=True)
         
     if not os.path.exists(temp_folder):
-        iface.messageBar().pushMessage("Critical", "File to import the data!", level=Qgis.Error) 
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("File to import the data!"), level=Qgis.Error) 
         return
         
-    #print(temp_folder)
+    dprint(temp_folder)
     import_dict=strToDict(readFileToString(temp_folder+'export_dict.txt',skipFirstLine=False))
-    #print(import_dict)
+    dprint(import_dict)
     
     db_import=""
     
@@ -65,7 +179,10 @@ def importResources(dlg,main,import_all=False):
     for table in ['connections','connection_types','conn_bundle_types','materials','pipe_constructions','pipe_bundle_types']:
         if import_dict[table]:
             seq_id=setSeqIdToMax(table+'_id_seq',table,'id',main.cur)
-            db_import+=''.join(import_dict[table].values())
+            statements=import_dict[table].values()
+            if table=='pipe_bundle_types':
+                statements=[withoutBundleCostColumns(i) for i in statements]
+            db_import+=''.join(statements)
             dict_keys[table]={i: counter+seq_id for counter,i in enumerate(import_dict[table],1)}
         
     #connection_type_connections
@@ -91,7 +208,8 @@ def importResources(dlg,main,import_all=False):
     pipes_max_id=setSeqIdToMax('pipes_id_seq','pipes','id',main.cur)
     for pipe_key, pipe_value in import_dict['pipes'].items():
         for construction_key, construction_value in pipe_value.items():
-            db_import+=construction_value.replace('$pipe_construction_id$',str(dict_keys['pipe_constructions'][construction_key]))
+            db_import+=re.sub(r'\$casing_construction_id:(\d+)\$',lambda m: str(dict_keys['pipe_constructions'][m.group(1)]), #casing of a twin pipe
+                construction_value.replace('$pipe_construction_id$',str(dict_keys['pipe_constructions'][construction_key])))
             dict_keys['pipes']={i: pipes_max_id for i in import_dict['pipes']}
             pipes_max_id+=1
     
@@ -104,10 +222,10 @@ def importResources(dlg,main,import_all=False):
     #templates
     for template_type in ['customer_templates','energy_plant_templates']:
         setSeqIdToMax(template_type+'_id_seq',template_type,'id',main.cur)
-        template_max_id=getMaxTableValue(main.cur,'public',template_type,'template')+1
+        template_max_id=(getMaxTableValue(main.cur,'public',template_type,'template') or 0)+1  # None: no templates yet
         for template_key, template_value in import_dict[template_type].items():
             for bundle_type_key, bundle_type_value in template_value.items():
-                #print(bundle_type_key)
+                dprint(bundle_type_key)
                 db_import+=bundle_type_value[1].replace('$template$',str(template_max_id)).replace('$conn_bundle_type$',str(dict_keys['conn_bundle_types'][bundle_type_key]))
                 
                 template_name=bundle_type_value[0]
@@ -134,24 +252,32 @@ def importResources(dlg,main,import_all=False):
          
                 template_max_id+=1
 
-    #print(db_import)
+    ensureMaterialMechanicalColumns(main.cur)  # materials of a newer project have the mechanical properties
+    ensurePipeTwinColumns(main.cur)  # pipes of a newer project have the series and the twin pipe casing
+    db_import+=pipeSeriesImportSql(main.cur,import_dict)  # creates the series tables and the bend radius too
+    dprint(db_import)
     if db_import:
-        main.cur.execute(db_import)       
-        main.dlg.statusMessage.setText('Resources are imported successfully!')
+        main.cur.execute(db_import)
+    # after the pipes: a collector takes its loop pipe by name
+    no_pipe=importCollectors(main.cur,import_dict.get('ground_collectors')) if import_dict.get('ground_collectors') else []
+    if no_pipe:
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('Collector types without their loop pipe in this project: {}').format(', '.join(no_pipe)), level=MessageInfo)
+    if db_import or import_dict.get('ground_collectors'):
+        main.dlg.statusMessage.setText(tr_msg('Resources are imported successfully!'))
         main.dlg.progress.setValue(100)
     else:
-        main.dlg.statusMessage.setText('No import data available!')
+        main.dlg.statusMessage.setText(tr_msg('No import data available!'))
         main.dlg.progress.setValue(0)
     closeDialog(dlg)
     
                             
 def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=False,import_fromDB=False):   
     if not import_fromDB and not os.path.exists(dlg.lineEdit_pathExport.text()):
-        iface.messageBar().pushMessage("Info", "File not exists!", level=MessageInfo) 
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("File not exists!"), level=MessageInfo) 
         return
     
     if not import_fromDB and not dlg.lineEdit_filename.text():
-        iface.messageBar().pushMessage("Info", "Please enter a file name!", level=MessageInfo) 
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please enter a file name!"), level=MessageInfo) 
         return
         
     #connections, materials, customer_templates, energy_plant_templates
@@ -177,7 +303,7 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
         result=cur.fetchall()
         
         #check for missing connections
-        missing={str(i['connection_id']) : "INSERT INTO connections (type,p_ctrl,temp,p,mdot,description) VALUES ({},{},{},{},{},'{}');".format(i['type'],i['p_ctrl'],i['temp'],'NULL' if i['p']==None else i['p'],'NULL' if i['mdot']==None else i['mdot'],i['description'] if i['description'] else '') for i in result if str(i['connection_id']) not in export_dict['connections'].keys()} # nosec B608
+        missing={str(i['connection_id']) : "INSERT INTO connections (type,p_ctrl,temp,p,mdot,description) VALUES ({},{},{},{},{},'{}');".format(i['type'],i['p_ctrl'],i['temp'],'NULL' if i['p'] is None else i['p'],'NULL' if i['mdot'] is None else i['mdot'],i['description'] if i['description'] else '') for i in result if str(i['connection_id']) not in export_dict['connections'].keys()} # nosec B608
         export_dict['connections'] = export_dict['connections'] | missing
         
         #check for connection_type_connections
@@ -196,11 +322,11 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
             
     if export_dict['conn_bundle_types']:
         sql="""SELECT b_types.id, b_t_conns.sequence AS b_t_conns_seq, b_t_conns.conn_type_id, b_t_conns.description AS b_t_conns_description, c_type.description AS c_type_description,
-		ct_conns.sequence AS ct_conns_sequence, conns.id AS conn_id,
-		type, p_ctrl, temp, p, mdot, conns.description AS conn_description
-	FROM connection_type_connections ct_conns, connections conns, conn_bundle_types b_types, bundle_type_conns b_t_conns, connection_types c_type
-	WHERE b_types.id IN ({}) AND c_type.id=ct_conns.connection_type_id AND ct_conns.connection_id=conns.id AND b_t_conns.conn_bundle_type_id=b_types.id AND b_t_conns.conn_type_id=ct_conns.connection_type_id
-	ORDER BY b_types.id,ct_conns.connection_type_id,b_t_conns.sequence,ct_conns.sequence;""".format(','.join(export_dict['conn_bundle_types'].keys())) # nosec B608
+        ct_conns.sequence AS ct_conns_sequence, conns.id AS conn_id,
+        type, p_ctrl, temp, p, mdot, conns.description AS conn_description
+    FROM connection_type_connections ct_conns, connections conns, conn_bundle_types b_types, bundle_type_conns b_t_conns, connection_types c_type
+    WHERE b_types.id IN ({}) AND c_type.id=ct_conns.connection_type_id AND ct_conns.connection_id=conns.id AND b_t_conns.conn_bundle_type_id=b_types.id AND b_t_conns.conn_type_id=ct_conns.connection_type_id
+    ORDER BY b_types.id,ct_conns.connection_type_id,b_t_conns.sequence,ct_conns.sequence;""".format(','.join(export_dict['conn_bundle_types'].keys())) # nosec B608
         cur.execute(sql)
         result=cur.fetchall()
         
@@ -212,7 +338,7 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
                 export_dict['bundle_type_conns'][str(i['id'])]={str(i['conn_type_id']) : 'INSERT INTO bundle_type_conns (conn_bundle_type_id,sequence,conn_type_id) VALUES ($conn_bundle_type_id$,{},$conn_type_id$);'.format(i['b_t_conns_seq'])} # nosec B608
         
         #check for missing connections
-        missing={str(i['conn_id']) : "INSERT INTO connections (type,p_ctrl,temp,p,mdot,description) VALUES ({},{},{},{},{},'{}');".format(i['type'],i['p_ctrl'],i['temp'],'NULL' if i['p']==None else i['p'],'NULL' if i['mdot']==None else i['mdot'],i['conn_description'] if i['conn_description'] else '') for i in result if str(i['conn_id']) not in export_dict['connections'].keys()} # nosec B608
+        missing={str(i['conn_id']) : "INSERT INTO connections (type,p_ctrl,temp,p,mdot,description) VALUES ({},{},{},{},{},'{}');".format(i['type'],i['p_ctrl'],i['temp'],'NULL' if i['p'] is None else i['p'],'NULL' if i['mdot'] is None else i['mdot'],i['conn_description'] if i['conn_description'] else '') for i in result if str(i['conn_id']) not in export_dict['connections'].keys()} # nosec B608
         export_dict['connections'] = export_dict['connections'] | missing
       
         #check for missing connection types
@@ -240,7 +366,7 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
         result=cur.fetchall()
         
         #check for missing materials
-        missing={str(i['materialid']) : "INSERT INTO materials (name,thermal_conductivity_w7mkelvin,specific_heat_j7kgkelvin,density_kg7m3) VALUES ('{}',{},{},{});".format(i['name'] if i['name'] else '',i['thermal_conductivity_w7mkelvin'],i['specific_heat_j7kgkelvin'],i['density_kg7m3']) for i in result if str(i['materialid']) not in export_dict['materials'].keys()} # nosec B608
+        missing={str(i['materialid']) : materialInsertSql(i,'name') for i in result if str(i['materialid']) not in export_dict['materials'].keys()} # nosec B608
         export_dict['materials'] = export_dict['materials'] | missing
         
         #check for pipe_layers
@@ -253,25 +379,25 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
     #pipes
     pipe_ids=[dlg.tableWidget_pipes.item(i,1).data(Qt.ItemDataRole.UserRole) for i in range(dlg.tableWidget_pipes.rowCount()) if dlg.tableWidget_pipes.cellWidget(i,0).isChecked()]
     if pipe_ids:
-        sql="""SELECT p.id, p.name AS pipe_name, p.innerpipediameter, p.piperoughnessfactor, p.pipe_construction_id, p.costs, p.description AS pipe_description,
-	l.materialid, l.thickness, l.sequence, 
-	m.name AS material_name, m.thermal_conductivity_w7mkelvin, m.specific_heat_j7kgkelvin, m.density_kg7m3,
-	c.name AS construction_name
-	FROM pipes p, pipe_layers l, materials m, pipe_constructions c
-	WHERE p.id IN ({}) AND l.pipe_construction_id=p.pipe_construction_id AND l.materialid=m.id AND c.id=p.pipe_construction_id
-	ORDER BY p.id, l.sequence;""".format(','.join(pipe_ids)) # nosec B608
+        sql="""SELECT p.id, p.name AS pipe_name, p.innerpipediameter, p.piperoughnessfactor, p.pipe_construction_id, p.costs, p.description AS pipe_description, {},
+    l.materialid, l.thickness, l.sequence, 
+    m.name AS material_name, m.thermal_conductivity_w7mkelvin, m.specific_heat_j7kgkelvin, m.density_kg7m3, {},
+    c.name AS construction_name
+    FROM pipes p, pipe_layers l, materials m, pipe_constructions c
+    WHERE p.id IN ({}) AND l.pipe_construction_id=p.pipe_construction_id AND l.materialid=m.id AND c.id=p.pipe_construction_id
+    ORDER BY p.id, l.sequence;""".format(pipeTwinSelect(cur),materialMechanicalSelect(cur),','.join(pipe_ids)) # nosec B608
         cur.execute(sql)
         result=cur.fetchall()
         
         #check for pipes
         for i in result:
             if str(i['id']) in export_dict['pipes']:
-                export_dict['pipes'][str(i['id'])][str(i['pipe_construction_id'])] = "INSERT INTO pipes (name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description) VALUES ('{}',{},{},$pipe_construction_id$,{},'{}');".format(i['pipe_name'] if i['pipe_name'] else '',i['innerpipediameter'],i['piperoughnessfactor'],i['costs'] if i['costs'] else 'NULL',i['pipe_description'] if i['pipe_description'] else '') # nosec B608
+                export_dict['pipes'][str(i['id'])][str(i['pipe_construction_id'])] = pipeInsertSql(i) # nosec B608
             else:
-                export_dict['pipes'][str(i['id'])]={str(i['pipe_construction_id']) : "INSERT INTO pipes (name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description) VALUES ('{}',{},{},$pipe_construction_id$,{},'{}');".format(i['pipe_name'] if i['pipe_name'] else '',i['innerpipediameter'],i['piperoughnessfactor'],i['costs'] if i['costs'] else 'NULL',i['pipe_description'] if i['pipe_description'] else '')} # nosec B608
+                export_dict['pipes'][str(i['id'])]={str(i['pipe_construction_id']) : pipeInsertSql(i)} # nosec B608
 
         #check for missing materials
-        missing={str(i['materialid']) : "INSERT INTO materials (name,thermal_conductivity_w7mkelvin,specific_heat_j7kgkelvin,density_kg7m3) VALUES ('{}',{},{},{});".format(i['material_name'] if i['material_name'] else '',i['thermal_conductivity_w7mkelvin'],i['specific_heat_j7kgkelvin'],i['density_kg7m3']) for i in result if str(i['materialid']) not in export_dict['materials'].keys()} # nosec B608
+        missing={str(i['materialid']) : materialInsertSql(i,'material_name') for i in result if str(i['materialid']) not in export_dict['materials'].keys()} # nosec B608
         export_dict['materials'] = export_dict['materials'] | missing
       
         #check for missing pipe_layers
@@ -284,6 +410,7 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
         
         missing={str(i['pipe_construction_id']) : "INSERT INTO pipe_constructions (name) VALUES ('{}');".format(i['construction_name'] if i['construction_name'] else '') for i in result if str(i['pipe_construction_id']) not in export_dict['pipe_constructions'].keys()} # nosec B608
         export_dict['pipe_constructions'] = export_dict['pipe_constructions'] | missing
+        exportCasingConstructions(cur,export_dict,result)
 
     #pipe bundles
     for row in range(dlg.tableWidget_pipe_bundles.rowCount()):
@@ -292,22 +419,22 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
             
     if export_dict['pipe_bundle_types']:
         sql="""SELECT p_bundles.id, p_bundles.description, bp.sequence AS pipe_seq, x, y ,ambient ,
-	p.id AS pipe_id, p.name AS pipe_name, p.innerpipediameter, p.piperoughnessfactor, p.pipe_construction_id, p.costs, p.description AS pipe_description,
-	l.materialid, l.thickness, l.sequence AS layer_seq, 
-	m.name AS material_name, m.thermal_conductivity_w7mkelvin, m.specific_heat_j7kgkelvin, m.density_kg7m3,
-	c.name AS construction_name
-	FROM pipes p, pipe_layers l, materials m, pipe_constructions c, bundle_pipes bp, pipe_bundle_types p_bundles
-	WHERE p_bundles.id IN ({}) AND l.pipe_construction_id=p.pipe_construction_id AND l.materialid=m.id AND c.id=p.pipe_construction_id AND bp.pipe_bundle_type_id=p_bundles.id AND p.id=bp.pipe_id
-	ORDER BY p_bundles.id, bp.sequence, l.sequence;""".format(','.join(export_dict['pipe_bundle_types'].keys())) # nosec B608
+    p.id AS pipe_id, p.name AS pipe_name, p.innerpipediameter, p.piperoughnessfactor, p.pipe_construction_id, p.costs, p.description AS pipe_description, {},
+    l.materialid, l.thickness, l.sequence AS layer_seq, 
+    m.name AS material_name, m.thermal_conductivity_w7mkelvin, m.specific_heat_j7kgkelvin, m.density_kg7m3, {},
+    c.name AS construction_name
+    FROM pipes p, pipe_layers l, materials m, pipe_constructions c, bundle_pipes bp, pipe_bundle_types p_bundles
+    WHERE p_bundles.id IN ({}) AND l.pipe_construction_id=p.pipe_construction_id AND l.materialid=m.id AND c.id=p.pipe_construction_id AND bp.pipe_bundle_type_id=p_bundles.id AND p.id=bp.pipe_id
+    ORDER BY p_bundles.id, bp.sequence, l.sequence;""".format(pipeTwinSelect(cur),materialMechanicalSelect(cur),','.join(export_dict['pipe_bundle_types'].keys())) # nosec B608
         cur.execute(sql)
         result=cur.fetchall()
         
         #check for missing pipes
         for i in result:
             if str(i['pipe_id']) in export_dict['pipes']:
-                export_dict['pipes'][str(i['pipe_id'])][str(i['pipe_construction_id'])] = "INSERT INTO pipes (name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description) VALUES ('{}',{},{},$pipe_construction_id$,{},'{}');".format(i['pipe_name'] if i['pipe_name'] else '',i['innerpipediameter'],i['piperoughnessfactor'],i['costs'] if i['costs'] else 'NULL',i['pipe_description'] if i['pipe_description'] else '') # nosec B608
+                export_dict['pipes'][str(i['pipe_id'])][str(i['pipe_construction_id'])] = pipeInsertSql(i) # nosec B608
             else:
-                export_dict['pipes'][str(i['pipe_id'])]={str(i['pipe_construction_id']) : "INSERT INTO pipes (name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description) VALUES ('{}',{},{},$pipe_construction_id$,{},'{}');".format(i['pipe_name'] if i['pipe_name'] else '',i['innerpipediameter'],i['piperoughnessfactor'],i['costs'] if i['costs'] else 'NULL',i['pipe_description'] if i['pipe_description'] else '')} # nosec B608
+                export_dict['pipes'][str(i['pipe_id'])]={str(i['pipe_construction_id']) : pipeInsertSql(i)} # nosec B608
 
         #check for bundle_pipes
         for i in result:
@@ -317,7 +444,7 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
                 export_dict['bundle_pipes'][str(i['id'])]={str(i['pipe_seq']) : [str(i['pipe_id']),'INSERT INTO bundle_pipes (pipe_bundle_type_id,sequence,pipe_id,x,y,ambient) VALUES ($pipe_bundle_type_id$,{},$pipe_id$,{},{},{});'.format(i['pipe_seq'],i['x'],i['y'],i['ambient'])]} # nosec B608
 
         #check for missing materials
-        missing={str(i['materialid']) : "INSERT INTO materials (name,thermal_conductivity_w7mkelvin,specific_heat_j7kgkelvin,density_kg7m3) VALUES ('{}',{},{},{});".format(i['material_name'] if i['material_name'] else '',i['thermal_conductivity_w7mkelvin'],i['specific_heat_j7kgkelvin'],i['density_kg7m3']) for i in result if str(i['materialid']) not in export_dict['materials'].keys()} # nosec B608
+        missing={str(i['materialid']) : materialInsertSql(i,'material_name') for i in result if str(i['materialid']) not in export_dict['materials'].keys()} # nosec B608
         export_dict['materials'] = export_dict['materials'] | missing
       
         #check for missing pipe_layers
@@ -330,6 +457,12 @@ def exportResources(dlg,cur,config,projectName,export_all=False,close_dialog=Fal
         
         missing={str(i['pipe_construction_id']) : "INSERT INTO pipe_constructions (name) VALUES ('{}');".format(i['construction_name'] if i['construction_name'] else '') for i in result if str(i['pipe_construction_id']) not in export_dict['pipe_constructions'].keys()} # nosec B608
         export_dict['pipe_constructions'] = export_dict['pipe_constructions'] | missing
+        exportCasingConstructions(cur,export_dict,result)
+    exportPipeSeries(cur,export_dict)
+    from .ida_resources_dialog import checkedCollectors
+    names=checkedCollectors(dlg,export_all)
+    cur.execute("SELECT to_regclass('public.ground_collectors') IS NOT NULL AS ok;")
+    export_dict['ground_collectors']=exportCollectors(cur,names) if names and cur.fetchone()['ok'] else {}
         
     if import_fromDB:
         temp_name='resource_export'
@@ -375,11 +508,11 @@ WHERE type = {}
                     cur.execute(sql)
                     remove_sensor_ids[sensor_type]=cur.fetchall()
 
-                #print(remove_sensor_ids)
+                dprint(remove_sensor_ids)
                 templatesensorSignals(cur,config,temp_dir+template_type,template_name,type_id,[],[],remove_sensor_ids['source'],remove_sensor_ids['target'])
                 
     
-    #print(export_dict)
+    dprint(export_dict)
     writeToFile(str(export_dict),temp_dir,temp_dir+'\\export_dict.txt')
         
     #write zip to target folder
@@ -396,63 +529,50 @@ WHERE type = {}
     return temp_dir
 
     
+#the modelling settings calculateKusudaSettings derives from the climate file
+KUSUDA_KEYS=('kusuda_tsurfmean','kusuda_tsurfampl','kusuda_theta')
+
 def calculateKusudaSettings(file,modellingSettings):
     # --------------------------------------------------
     # Read climate file
     # --------------------------------------------------
+    
+    # the columns as the generated climate macro reads them (header by name, otherwise the IDA layout)
+    columns = climateColumns(file)
+    df = pd.read_csv(
+        file,
+        sep=r"\s+",
+        header=None,
+        skiprows=1 if columns.header else 0
+    )
+    tair_idx = columns.number('tair') - 1
 
-    # Try reading with header
-    df = pd.read_csv(file, sep=r"\s+")
-
-    # If no recognizable header exists,
-    # assume:
-    #   column 0 = time
-    #   column 1 = ambient air temperature
-    if "#Time" not in df.columns and "TAir" not in df.columns:
-
-        df = pd.read_csv(
-            file,
-            sep=r"\s+",
-            header=None
-        )
-
-        df = df.rename(
-            columns={
-                0: "#Time",
-                1: "TAir"
-            }
-        )
-
-    else:
-
-        # Handle possible variations
-        time_col = df.columns[0]
-
-        tair_col = None
-        for c in df.columns:
-            if c.lower() in ["tair", "tair", "airtemp", "temperature"]:
-                tair_col = c
-                break
-
-        if tair_col is None:
-            raise ValueError("Could not identify air temperature column.")
-
-        df = df.rename(
-            columns={
-                time_col: "#Time",
-                tair_col: "TAir"
-            }
-        )
+    df = df.rename(
+        columns={
+            0: "#Time",
+            tair_idx: "TAir"
+        }
+    )
 
     # --------------------------------------------------
     # Create datetime index
     # --------------------------------------------------
 
-    start = pd.Timestamp("2026-01-01 00:00:00")
-    df["datetime"] = start + pd.to_timedelta(df["#Time"], unit="h")
+    # The climate file covers one year (8760 h, or 8784 h in a leap year),
+    # optionally with an extra endpoint that duplicates the start of the
+    # next year. Determine the period from the data instead of a fixed year.
+    t = df["#Time"].astype(float)
+    t0 = t.iloc[0]
+    dt = t.diff().median() if len(t) > 1 else 1.0
+    period_h = 8784 if (t.iloc[-1] - t0 + dt) >= 8784 else 8760
 
     # Remove only the extra endpoint of the next year
-    df = df[df["datetime"] < "2027-01-01"]
+    df = df[(t - t0) < period_h].copy()
+
+    # Dummy calendar year: leap year for 8784 h data, otherwise non-leap.
+    # Only the hour offsets matter (daily blocks, day of year).
+    start = pd.Timestamp("2024-01-01 00:00:00" if period_h == 8784 else "2026-01-01 00:00:00")
+    df["datetime"] = start + pd.to_timedelta(df["#Time"], unit="h")
 
     df = df.set_index("datetime")
 
@@ -517,16 +637,16 @@ def calculateKusudaSettings(file,modellingSettings):
     # --------------------------------------------------
     # Results
     # --------------------------------------------------
-    #print(f"Annual mean temperature     = {Tm:.2f} °C")
-    #print(f"Mean daily amplitude        = {mean_daily_amplitude:.2f} °C")
-    #print(f"Kusuda phase shift          = {phase_shift:.2f} d")
-    #print(f"Minimum date               = {phase_date}")
+    dprint(f"Annual mean temperature     = {Tm:.2f} °C")
+    dprint(f"Mean daily amplitude        = {mean_daily_amplitude:.2f} °C")
+    dprint(f"Kusuda phase shift          = {phase_shift:.2f} d")
+    dprint(f"Minimum date               = {phase_date}")
     
     return modellingSettings
     
 def writeClimateDataToDB(dlg,main):
     """ write climate data into DB"""
-    #print('Write climate data to DB')
+    dprint('Write climate data to DB')
     main.dlg.update_progress(100)
     try:
         name=dlg.lineEdit_location.text()
@@ -542,16 +662,21 @@ def writeClimateDataToDB(dlg,main):
         file_name = \'{}\',
         timezone = {},
         height = {};""".format(main.config['versionName'],name,latitude,longitude,fileName,timezone,height) # nosec B608
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         
         #update climate template
         updateClimateTemplate(main,fileName)
         
-        main.dlg.statusMessage.setText('Climate data is successfully updated!')
+        main.dlg.statusMessage.setText(tr_msg('Climate data is successfully updated!'))
         main.dlg.update_progress(100)
         closeDialog(dlg)
-    except:
+    except ValueError as e:
+        # the dialog stays open: the user can choose another file
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The climate file cannot be used: {}").format(e),
+                                       level=MessageInfo)
+        main.dlg.update_progress(0)
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -560,114 +685,52 @@ def writeClimateDataToDB(dlg,main):
         main.dlg.update_progress(0)
         
 def updateClimateTemplate(main,fileName):
+    """Kusuda values from the climate file into the modelling settings, then the generated climate macro into the
+    project's climate folder and every customer and plant template of the project (they all hold a Climate-macro;
+    networks and the supervisory model copy the project's macro at their build)."""
     if os.path.exists(fileName):
-        dir_project=main.config['pathProjects']+main.config['projectName']
-        dir_climate=dir_project+'\\climate\\'
-        dir_climateMacro=dir_climate+'climate\\'
-        data=getClimateData(main.cur,main.config,True)
         modellingSettings=loadModellingSettings(main.plugin_dir,main.config)
         modellingSettings=calculateKusudaSettings(fileName,modellingSettings)
         writeModellingSettings(main.config,modellingSettings)
-        updateClimateMacro(data,dir_climateMacro,main.config,modellingSettings)
-    
-def updateClimateMacro(data,dir,config,modellingSettings):
-    fname=dir+'climate-macro.idm'
-    components_idm=propertyListCompsIDM(getIDAListComponents(readFileToString(fname)))
-    idm=[]
-    #print(data)
-    #print(modellingSettings)
-    for comp in components_idm:
-        #print(getCompTemplate(comp))
-        if getCompTemplate(comp)=='ENVIRONMENT':
-            new_comp=[]
-            for i in comp:
-                if getCompName(i)=='LAT':
-                    i=setCompValue(i,data['latitude'])
-                elif getCompName(i)=='LONG':
-                    i=setCompValue(i,data['longitude'])
-                elif getCompName(i)=='LONGTIMEZONE':
-                    i=setCompValue(i,float(data['timezone'])*15)
-                elif getCompName(i)=='HEIGHT':
-                    i=setCompValue(i,data['height'])
-                new_comp.append(i)
-            idm.append(new_comp)
-        elif getCompTemplate(comp)=='SOURCE-FILE':
-            #print(comp)
-            new_comp=[]
-            for i in comp:
-                if getCompClass(i)=='SOURCE-FILE':
-                    i[':DOCUMENT-PATH']='"'+data['filename'].replace('\\','\\\\')+'"'
-                    i[':SF']='"'+data['filename'].replace('\\','\\\\')+'"'
-                new_comp.append(i)
-            idm.append(new_comp)
-        elif getCompTemplate(comp)=='|kusuda|':
-            #print(comp)
-            new_comp=[]
-            for i in comp:
-                if getCompName(i)=='|TSurfMean|':
-                    i=setCompValue(i,modellingSettings['kusuda_tsurfmean'])
-                elif getCompName(i)=='|TSurfAmpl|':
-                    i=setCompValue(i,modellingSettings['kusuda_tsurfampl'])
-                elif getCompName(i)=='|Theta|':
-                    i=setCompValue(i,modellingSettings['kusuda_theta'])
-                elif getCompName(i)=='|cp|':
-                    i=setCompValue(i,modellingSettings['kusuda_cp'])
-                elif getCompName(i)=='|Rho|':
-                    i=setCompValue(i,modellingSettings['kusuda_rho'])
-                elif getCompName(i)=='|lambda|':
-                    i=setCompValue(i,modellingSettings['kusuda_lambda'])
-                elif getCompName(i)=='|Depth|':
-                    i=setCompValue(i,modellingSettings['kusuda_depth'])
-                new_comp.append(i)
-            idm.append(new_comp)
-        else:
-            idm.append(comp)
-    writePropertyListIDMToFile(idm,dir,fname,config)
+        writeProjectClimateMacros(main.cur,main.config,modellingSettings)
 
-def openClimateMacro(main):
-    dir_project=main.config['pathProjects']+main.config['projectName']
-    dir_climate=dir_project+'\\climate\\'
-    dir_climateMacro=dir_climate+'climate\\'
-    if main.config['versionName']:      
-        #update customer and energy plant templates
-        for feature in ['customer','energy_plant']:
-            sql="""Select * from {}_templates;""".format(feature) # nosec B608
-            main.cur.execute(sql)
-            for template in main.cur.fetchall():
-                template_name=str(template['template'])+'_'+template['template_name']
-                target_dir=dir_project+'\\{}_templates\\'.format(feature)+template_name+'\\'
-                copyFile(dir_climateMacro+'climate-macro.idm',target_dir,target_dir+'climate-macro.idm')
-                copyFile(dir_climateMacro+'climate-macro.idc',target_dir,target_dir+'climate-macro.idc')
+def writeProjectClimateMacros(cur,config,modellingSettings):
+    data=getClimateData(cur,config,True)
+    climate={'file_name':data['filename'],'latitude':data['latitude'],'longitude':data['longitude'],
+             'timezone':data['timezone'],'height':data['height']}
+    dir_project=os.path.join(config['pathProjects'],config['projectName'])
+    folders=[os.path.join(dir_project,'climate','climate')]
+    for feature in ['customer','energy_plant']:
+        cur.execute("""SELECT template,template_name FROM public.{}_templates;""".format(feature)) # nosec B608
+        for template in cur.fetchall():
+            folder=os.path.join(dir_project,'{}_templates'.format(feature),str(template['template'])+'_'+template['template_name'])
+            if os.path.isdir(folder):
+                folders.append(folder)
+    for folder in folders:
+        writeClimateMacro(folder,climate,modellingSettings)
 
-    
-    main.worker_openClimate = WorkerOpenModelCmd(dir_climate+'climate.idm',main.config)
-    QThreadPool.globalInstance().start(main.worker_openClimate) 
-    main.worker_openClimate.signals.error.connect(show_error_message)
-    main.worker_openClimate.signals.progress.connect(main.dlg.update_progress)  
-    #print('--open climate macro finished--')
-    
 
     
 def writeRenameExchangeConntype(config,cur,dlg,traceValue,table_name,plugin_dir):
-    #print('--writeRenameExchangeConntype--')
-    #print(table_name)
+    dprint('--writeRenameExchangeConntype--')
+    dprint(table_name)
     wroteTemplate=False
     if dlg.traceTableValues[traceValue][1]:
         if dlg.traceTableValues[traceValue][0]!=dlg.traceTableValues[traceValue][1]:
-            #print(dlg.traceTableValues[traceValue])
+            if debug_enabled(): dprint(dlg.traceTableValues[traceValue])
             if not dlg.traceTableValues[traceValue][0]:
                 if dlg.traceTableValues[traceValue][3]:
                     WriteTemplateFiles(config,dlg.traceTableValues[traceValue][1],table_name,cur,dlg.traceTableValues[traceValue][3],plugin_dir)
                 else:
-                    iface.messageBar().pushMessage("Error", "No template is set in: "+str(dlg.traceTableValues[traceValue]), level=MessageCritical)
+                    iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("No template is set in: ")+str(dlg.traceTableValues[traceValue]), level=MessageCritical)
                     return False
                 wroteTemplate=True
             else:
                 RenameTemplateFiles(config,dlg.traceTableValues[traceValue][0],table_name,dlg.traceTableValues[traceValue][1],cur)
     if dlg.traceTableValues[traceValue][3] and dlg.traceTableValues[traceValue][2] and not wroteTemplate:
         if dlg.traceTableValues[traceValue][2]!=dlg.traceTableValues[traceValue][3]:
-            #print('Changed conn bundle type')
-            #print(dlg.traceTableValues[traceValue])
+            dprint('Changed conn bundle type')
+            if debug_enabled(): dprint(dlg.traceTableValues[traceValue])
             if dlg.traceTableValues[traceValue][1]:
                 name=dlg.traceTableValues[traceValue][1]
             else:
@@ -676,7 +739,7 @@ def writeRenameExchangeConntype(config,cur,dlg,traceValue,table_name,plugin_dir)
   
 def saveAsTemplate(cur,config,dlg,table_name,dropdowns,trace):
     """Save as the template"""
-    #print('--saveAsTemplate--')
+    dprint('--saveAsTemplate--')
     row_idx=dlg.tableWidget.currentRow()
     
     if row_idx!=-1:
@@ -688,7 +751,7 @@ def saveAsTemplate(cur,config,dlg,table_name,dropdowns,trace):
         maxId=getMaxTableId(dlg.tableWidget)
         template_name=dlg.tableWidget.item(row_idx, 1).text()+' (copy)'
         conn_bundle_type_old=dlg.tableWidget.cellWidget(row_idx, 2).currentText()
-        #print(conn_bundle_type_old)
+        dprint(conn_bundle_type_old)
         file_name_old=str(template_id)+'_'+dlg.tableWidget.item(row_idx, 1).data(Qt.ItemDataRole.UserRole)
         file_name_new=str(maxId+1)+'_'+template_name
         if not os.path.exists(config['pathProjects']+"{}\\{}\\{}.idm".format(config['projectName'],table_name,file_name_new)): 
@@ -702,7 +765,7 @@ def saveAsTemplate(cur,config,dlg,table_name,dropdowns,trace):
         
         #replace values of dlg.traceTableValues [0] in order to trace the changed values         
         dlg.traceTableValues[0]=[file_name_new,'',conn_bundle_type_old.split(':')[0],'']
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
         
         #add sensor data to source and target templates and invoked signals
         sql="""INSERT INTO target_template(target_id,template,active) 
@@ -721,16 +784,16 @@ UPDATE invoked_sensor_target_signals
     str(maxId+1),template_id,dlg.type,# nosec B608
     str(maxId+1),template_id,dlg.type,# nosec B608
     str(maxId+1),template_id,dlg.type) # nosec B608
-        #print(sql)
+        dprint(sql)
         cur.execute(sql)
 
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo) 
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo) 
 
 
 def openTemplate(main,type,dlg):
     """ Open an template macro in IDA; copy the template from the installation folder"""
-    #print('Open Template')
+    dprint('Open Template')
     if not checkIDADistrictsInstallation(main.config):
         return
         
@@ -742,7 +805,7 @@ def openTemplate(main,type,dlg):
             sql="UPDATE public.{}_templates SET template_name='{}',conn_bundle_type={} WHERE template={};".format(type,dlg.tableWidget.item(row_index, 1).text(),dlg.tableWidget.cellWidget(row_index, 2).currentText().split(":")[0],template) # nosec B608
             main.cur.execute(sql)            
         sql="SELECT template_name,conn_bundle_type FROM public.{}_templates WHERE template={};".format(type,template) # nosec B608
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         template_=main.cur.fetchone()
         if template_:
@@ -752,18 +815,18 @@ def openTemplate(main,type,dlg):
             if dlg.tableWidget.item(row_index, 1) and dlg.tableWidget.item(row_index, 1).text():
                 template_name=dlg.tableWidget.item(row_index, 1).text()
             else:
-                iface.messageBar().pushMessage("Info", "Please enter an template name!", level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please enter an template name!"), level=MessageInfo)
                 return False
             conn_bundle_type=dlg.tableWidget.cellWidget(row_index, 2).currentText()
             conn_bundle_type=conn_bundle_type.split(":")[0]
         name=template+'_'+template_name
         dir=main.config['pathProjects']+"{}\\{}_templates\\".format(main.config['projectName'],type)
         file=dir+"{}.idm".format(name)
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
 
         if dlg.traceTableValues[row_index][1] and dlg.traceTableValues[row_index][0]:
             if dlg.traceTableValues[row_index][0]!=dlg.traceTableValues[row_index][1]:
-                #print('~~~~~~~~~~~~~~~rename~~~~~~~~~~')
+                dprint('~~~~~~~~~~~~~~~rename~~~~~~~~~~')
                 RenameTemplateFiles(main.config,dlg.traceTableValues[row_index][0],type,dlg.traceTableValues[row_index][1],main.cur)
                 file=dir+"{}.idm".format(dlg.traceTableValues[row_index][1])
                 template_name=dlg.traceTableValues[row_index][1]
@@ -772,8 +835,13 @@ def openTemplate(main,type,dlg):
         else:
             template_name=template_name
                 
+        # the templates' climate macros follow the loaded version's climate file and settings
+        climate=getClimateData(main.cur,main.config,True)
+        if climate and os.path.exists(climate['filename']):
+            updateClimateTemplate(main,climate['filename'])
+
         wroteTemplate=False
-        if not os.path.exists(file): 
+        if not os.path.exists(file):
             WriteTemplateFiles(main.config,name,type,main.cur,conn_bundle_type,main.plugin_dir)
             dlg.traceTableValues[row_index][0]=dlg.traceTableValues[row_index][1]
             dlg.traceTableValues[row_index][1]=''
@@ -785,19 +853,19 @@ def openTemplate(main,type,dlg):
         
         if dlg.traceTableValues[row_index][3] and dlg.traceTableValues[row_index][2] and not wroteTemplate: # override connection bundle only if template exists before
             if dlg.traceTableValues[row_index][2]!=dlg.traceTableValues[row_index][3]:
-                #print('Changed conn bundle type')
-                #print(dlg.traceTableValues[row_index])
+                dprint('Changed conn bundle type')
+                if debug_enabled(): dprint(dlg.traceTableValues[row_index])
                 ExchangeConntypeFiles(main.config,name,type,dlg.traceTableValues[row_index][3],dlg.traceTableValues[row_index][2],main.cur,plugin_dir=main.plugin_dir)
-                #print(dlg.traceTableValues[row_index])
+                if debug_enabled(): dprint(dlg.traceTableValues[row_index])
         if dlg.traceTableValues[row_index][3]:
             dlg.traceTableValues[row_index][2]=dlg.traceTableValues[row_index][3]
             dlg.traceTableValues[row_index][3]=''
             
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
 
         #write to DB
         sql="DELETE FROM public.{}_templates WHERE template={};".format(type,template) # nosec B608
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         if type=='customer':
             description_index=4
@@ -810,21 +878,21 @@ def openTemplate(main,type,dlg):
 
         sql="""INSERT INTO public.{}_templates (id, template,template_name,conn_bundle_type,description) VALUES({},{},'{}',{},'{}');\n""".format(# nosec B608
             type,getMaxId(main.cur,type+'_templates')+1,template,template_name,dlg.traceTableValues[row_index][3] if dlg.traceTableValues[row_index][3] else dlg.traceTableValues[row_index][2],description) # nosec B608
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         
-        #print(file)
+        dprint(file)
         main.worker_openTemplate = WorkerOpenModelCmd(file,main.config)
         QThreadPool.globalInstance().start(main.worker_openTemplate) 
         main.worker_openTemplate.signals.error.connect(show_error_message)
         main.worker_openTemplate.signals.progress.connect(main.dlg.update_progress)  
         
-        #print('finished open template')
+        dprint('finished open template')
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
         
 def show_templateDialog(main=False,type=False):
-    #print('Open current row dialog started: ')
+    dprint('Open current row dialog started: ')
     columns=['template','template_name','conn_bundle_type','description']
     headers=[tr('@default','id'), tr('@default','template'),tr('@default','connection_bundles'), tr('@default','description')]
     filter=''
@@ -836,7 +904,8 @@ def show_templateDialog(main=False,type=False):
     title=tr('@default','templates')+': '+tr('@default',type)
     table='{}_templates'.format(type)
     
-    dlg = TableDialog(title,headers,True,False,save_as,trace,type=getTypeIdByName(type))    
+    dlg = TableDialog(title,headers,True,False,save_as,trace,type=getTypeIdByName(type))
+    main.dlg_templates = dlg  # keep a reference (a dialog without parent is deleted by the garbage collector)
     dlg.btn_open.clicked.connect(lambda: openTemplate(main,type,dlg))
 
     dlg.btn_add.clicked.connect(lambda: addTableRowTrace(dlg,dropdowns,trace,deactivated,main.cur))
@@ -854,11 +923,11 @@ def show_templateDialog(main=False,type=False):
         
 def saveContent(plugin_dir,cur,config,dlg,id,table,columns,filter,dropdowns,trace):
     """" Save table to DB an close dialog"""
-    #print('Save table content to DB an close dialog')
+    dprint('Save table content to DB an close dialog')
     
     for traceValue in dlg.traceTableValues:
         if checkSpecialCharacters(dlg.traceTableValues[traceValue][1]):
-            iface.messageBar().pushMessage("Info", tr('@default','check_special_characters').format(dlg.traceTableValues[traceValue][1].split('_')[1]), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','check_special_characters').format(dlg.traceTableValues[traceValue][1].split('_')[1]), level=MessageInfo)
             return False
                 
     table_name="_".join(table.split('_')[0:-1])
@@ -869,46 +938,49 @@ def saveContent(plugin_dir,cur,config,dlg,id,table,columns,filter,dropdowns,trac
             oldConnValues_dict[template['t_name']]=getConnsValues(template['conn_bundle_type_id'],cur)
     
     sql="""DELETE FROM public.{} {} {};\n""".format(table,filter,id) # nosec B608
-    #print(sql)
+    dprint(sql)
     maxId=getMaxId(cur,table)
     counter=1
     for row in range(dlg.tableWidget.rowCount()):
-        #print(dlg.tableWidget.item(1,0).text())
+        if debug_enabled(): dprint(dlg.tableWidget.item(1,0).text())
         values=getValuesFromTableRow(dlg,dropdowns,row,columns,[])
-        #print(values)
+        dprint(values)
         if not values:
-            iface.messageBar().pushMessage("Error", "Invalid input!", level=MessageCritical)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Invalid input!"), level=MessageCritical)
             return False
         sql+="""INSERT INTO public.{} (id{},{}) VALUES({}{}{},{});\n""".format(table,','+filter.split(' ')[1] if id else '',','.join(i for i in columns),maxId+counter,',' if id else '',id,values) # nosec B608
         counter+=1
-    #print(sql)
+    dprint(sql)
     try:
         cur.execute(sql)
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
             MessageCritical
         )
+        # the dialog stays open: without a message the edits look saved and are lost when it is closed
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Invalid input!"), level=MessageCritical)
         return False
-    
+
     if trace in ['conn_type_trace','bt_conns_trace']:
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
         if [True for traceValue in dlg.traceTableValues if 
             dlg.traceTableValues[traceValue][1] and dlg.traceTableValues[traceValue][3] and (dlg.traceTableValues[traceValue][0]!=dlg.traceTableValues[traceValue][1] or dlg.traceTableValues[traceValue][2]!=dlg.traceTableValues[traceValue][3]) or
             dlg.traceTableValues[traceValue][1] and not dlg.traceTableValues[traceValue][0] or 
             dlg.traceTableValues[traceValue][3] and not dlg.traceTableValues[traceValue][2]]:
-            #print('ExchangeConntypeFiles')
+            dprint('ExchangeConntypeFiles')
             #get changed conn bundle types --> get changed templates
             templates=getTemplatesByConnType(cur,config,id) if trace=='conn_type_trace' else getTemplatesByConnBundleType(cur,config,id)
             for template in templates:
-                #print('*****************************************************************************')
-                #print(template['t_name'])
-                #print(oldConnValues_dict[template['t_name']])
+                if debug_enabled(): dprint(template['t_name'])
+                if debug_enabled(): dprint(oldConnValues_dict[template['t_name']])
                 ExchangeConntypeFiles(config,template['t_name'],template['type'],template['conn_bundle_type_id'],template['conn_bundle_type_id'],cur,oldConnValues=oldConnValues_dict[template['t_name']],plugin_dir=plugin_dir)
         
     elif trace:
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
+        # e.g. the empty project template has no template folders
+        os.makedirs(config['pathProjects']+config['projectName']+"\\{}_templates".format(table_name), exist_ok=True)
         for traceValue in dlg.traceTableValues:
             writeRenameExchangeConntype(config,cur,dlg,traceValue,table_name,plugin_dir)
         
@@ -925,11 +997,11 @@ def saveContent(plugin_dir,cur,config,dlg,id,table,columns,filter,dropdowns,trac
                 traceTableFiles.append(dlg.traceTableValues[traceValue][1])
             else:
                 traceTableFiles.append(dlg.traceTableValues[traceValue][0])
-        #print(traceTableFiles)
+        dprint(traceTableFiles)
         sql="""SELECT template::text || '_' || template_name AS template_name FROM {}_templates;""".format(table_name) # nosec B608
         cur.execute(sql)
         list_template_names=[i['template_name'] for i in cur.fetchall()]
-        #print(list_template_names)
+        dprint(list_template_names)
         for file in files:
             if file not in traceTableFiles and file not in list_template_names:
                 if os.path.exists(dir+'\\'+file+'.idm'):
@@ -941,18 +1013,15 @@ def saveContent(plugin_dir,cur,config,dlg,id,table,columns,filter,dropdowns,trac
                 if os.path.exists(dir+'\\'+file):
                     shutil.rmtree(dir+'\\'+file)
         
-        auth_cfg = QgsAuthMethodConfig()
-        QgsApplication.authManager().loadAuthenticationConfig(config["auth_id"], auth_cfg, True)
- 
-        uri = QgsDataSourceUri()
-        uri.setConnection(config['host'], config['port'], config['projectName'], auth_cfg.config("username"), auth_cfg.config("password"))
-        removeLayers()
-        loadProjectLayers(config['versionName'],uri,config,plugin_dir,cur,auth_cfg.config("username"))
+        # reload all layers of the version (the templates are shown in the forms/renderers of customers and energy plants);
+        # loadProjectLayers alone would drop the buildings, streets and terrain layers
+        if config['versionName']:
+            loadVersionLayers(config,cur,plugin_dir)
     dlg.close()
 
 def show_TableCurrentRowDialog(main,table,columns,dropdowns,dlg,id,openFnArg,trace=False):
     """ Show current row in table; openFnArg: 0) table; 1) columns in String; 2) headers in list; 3) filter in String; 4) dropdowns """
-    #print('Open current row dialog started: ')
+    dprint('Open current row dialog started: ')
     columns=openFnArg[1]
     headers=openFnArg[2]
     filter=openFnArg[3]
@@ -964,7 +1033,8 @@ def show_TableCurrentRowDialog(main,table,columns,dropdowns,dlg,id,openFnArg,tra
     if id!=-1:
         id=dlg.tableWidget.item(id, 0).text()
         title=tr('@default',openFnArg[0])+': ' + id
-        dlg = TableDialog(title,headers,openFnArg[6],False,save_as,trace,type=getTypeIdByName(openFnArg[7]))           
+        dlg = TableDialog(title,headers,openFnArg[6],False,save_as,trace,type=getTypeIdByName(openFnArg[7]))
+        main.dlg_tableRow = dlg  # keep a reference (a dialog without parent is deleted by the garbage collector)
         if openFnArg[6]:
             dlg.btn_open.clicked.connect(lambda: openFnArg[6](openFnArg[7],dlg,id))
         if columns[0]=='time_h':
@@ -983,12 +1053,22 @@ def show_TableCurrentRowDialog(main,table,columns,dropdowns,dlg,id,openFnArg,tra
             dlg.tableWidget.itemChanged.connect(dlg.changeItem)
         dlg.show() 
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo) 
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo) 
+
+# free-text columns whose built-in values are shown translated and saved as the key (a user-defined value stays as typed)
+TRANSLATED_VALUES={'surface':SURFACES}
+
+def displayValue(column,value):
+    return tr_msg(value) if value in TRANSLATED_VALUES.get(column,()) else value
+
+def storedValue(column,text):
+    keys={tr_msg(key):key for key in TRANSLATED_VALUES.get(column,())}
+    return keys.get(text.strip(),text) if isinstance(text,str) else text
 
 def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=[0]):
     """show table content"""
-    #print('show table content')
-    sql='SELECT {} FROM {} ORDER BY id;'.format('*' if columns==None else columns[1:-1],table)# nosec B608
+    dprint('show table content')
+    sql='SELECT {} FROM {} ORDER BY id;'.format('*' if columns is None else columns[1:-1],table)# nosec B608
     cur=conn.cursor()
     cur.execute(sql) 
     data = cur.fetchall()
@@ -996,27 +1076,35 @@ def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=
     dlg.tableWidget.setRowCount(rowCountDB(table,'',cur_dict))
     
     dropdownItems=getDropDownItems(cur_dict,dropdowns)
+    names=columns[1:-1].split(',') if columns else []
     rowPosition = 0
     traceTableValues={}
     for row in data:
-        #print(row)
+        dprint(row)
         if dlg.trace_type:
             traceTableValues[rowPosition]={}
         for col in range(len(row)):
             if col in list([i[0] for i in dropdowns]):
-                #print('dropdown: '+str(col))
+                dprint('dropdown: '+str(col))
                 comboBox = QComboBox()
-                comboBox.addItems(dropdownItems[col].values())
-                currentText=str([i for i in dropdownItems[col].values() if str(row[col]) == i.split(':')[0]][0])
-                comboBox.setCurrentText(currentText)
+                # the key as the data (as a new row): a fixed value is saved as it is, an id as the number
+                for key, text in dropdownItems[col].items():
+                    comboBox.addItem(text, key)
+                index=comboBox.findData(row[col])
+                if index<0:
+                    index=next((k for k,text in enumerate(dropdownItems[col].values()) if str(row[col]) == text.split(':')[0]),-1)
+                comboBox.setCurrentIndex(index)
+                currentText=comboBox.currentText()
                 dlg.tableWidget.setCellWidget(rowPosition, col, comboBox)   
                 if dlg.trace_type:
                     traceTableValues[rowPosition][col]=[currentText,'']
             else:
-                if row[col]==None:
+                if row[col] is None:
                     value=''
                 else:
                     value=str(row[col])
+                if col<len(names):
+                    value=displayValue(names[col],value)
                 item=QTableWidgetItem(value)
                 if col in deactivated:
                     item.setFlags(get_item_flag("ItemIsSelectable") | get_item_flag("ItemIsEnabled"))
@@ -1029,15 +1117,15 @@ def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=
 
 def showFilteredTableContent(cur_dict,conn,dlg,table,columns,filter,orderby,dropdowns,trace,deactivated):
     """show filtered table content"""
-    #print('show filtered table content')
-    #print(f'trace:{trace}')
+    dprint('show filtered table content')
+    dprint(f'trace:{trace}')
     cur=conn.cursor()
     dlg.tableWidget.setRowCount(rowCountDB(table,filter,cur_dict))
     sql='SELECT {} FROM public.{} {} {} ;'.format(','.join(i for i in columns),table,filter,orderby) # nosec B608
-    #print(sql)
+    dprint(sql)
     cur.execute(sql) 
     data = cur.fetchall()
-    #print(data)
+    dprint(data)
     dropdownItems=getDropDownItems(cur_dict,dropdowns)
     rowCount=0
     table_trace={}
@@ -1068,8 +1156,8 @@ def showFilteredTableContent(cur_dict,conn,dlg,table,columns,filter,orderby,drop
                 dlg.tableWidget.setCellWidget(rowCount, col, comboBox)   
             else:
                 item=QTableWidgetItem()
-                #print(str(row[col]))
-                #print(tr('@default',str(row[col])))
+                if debug_enabled(): dprint(str(row[col]))
+                if debug_enabled(): dprint(tr('@default',str(row[col])))
                 item.setText(tr('@default',str(row[col])))
                 item.setData(Qt.ItemDataRole.UserRole ,str(row[col]))
                 if col in deactivated:
@@ -1079,15 +1167,15 @@ def showFilteredTableContent(cur_dict,conn,dlg,table,columns,filter,orderby,drop
             table_trace[rowCount]= [str(row[0]),'',changedConnectionBundleType.split(':')[0],'']
         elif trace:
             table_trace[rowCount]= [str(row[0])+'_'+str(row[1]),'',changedConnectionBundleType.split(':')[0],'']
-            #print(table_trace)
+            dprint(table_trace)
         rowCount+=1
-    #print(table_trace)
+    dprint(table_trace)
     return table_trace
         
 def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdowns='',importFn=False,ok_fn=False,ok_fn_arg=[],openFn=False,openFnArg=['',[],[],'','',[],False,'',False,False,[0]],trace=False,deactivated=[0]):
     """Show types from table in DB"""
-    #print('Manage connection types')
-    #print(ok_fn)
+    dprint('Manage connection types')
+    dprint(ok_fn)
     openBtn=False
     if openFn:
         openBtn=True
@@ -1096,6 +1184,7 @@ def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdown
         importBtn=True
         
     dlg = TableDialog(title,headers,openBtn,importFn,True,trace)
+    main.dlg_table = dlg  # keep a reference (a dialog without parent is deleted by the garbage collector)
     dlg.btn_saveAs.clicked.connect(lambda: copyTableRow(main.cur,dlg,dlg.tableWidget.currentRow(),dropdowns,openFn,openFnArg))
     if openFn:
         dlg.btn_open.clicked.connect(lambda: openFn(main,table,columns,dropdowns,dlg,dlg.tableWidget.currentRow(),openFnArg,trace=trace))
@@ -1106,11 +1195,18 @@ def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdown
     dlg.btn_delete.clicked.connect(lambda: deleteTableRowTrace(dlg,trace))
     dlg.btn_add.clicked.connect(lambda: addTableRowTrace(dlg,dropdowns,trace,[0],main.cur))
     dlg.traceTableValues=showTableContent(main.cur,main.conn,dlg,table,dropdowns,columns=columns,deactivated=deactivated)
-    #print(dlg.traceTableValues)
+    dprint(dlg.traceTableValues)
     if trace:
         dlg.tableWidget.itemChanged.connect(dlg.changeItem)
     dlg.show()
     
+#columns saved as NULL if the cell is empty
+NULLABLE_COLUMNS=['p','mdot','costs','maintenance_pct','lifetime_a','p_max_bar','example',
+    'start_price','escalation_pct','interest_pct','period_a','pump_costs_eur7kw','pump_maintenance_pct','pump_lifetime_a','el_profile_file','default_surface','min_bend_radius_m',
+    'value','source']+MATERIAL_MECHANICAL_COLUMNS+list(PIPE_TWIN_COLUMNS)+PIPE_SERIES_COLUMNS[1:-1]  # value, source: statics_parameters (an empty limit is not set)
+
+DECIMAL_COMMA=re.compile(r'^\s*[-+]?\d*,\d+\s*$')
+
 def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
     values=[]
     p=False
@@ -1120,77 +1216,87 @@ def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
             value=dlg.tableWidget.cellWidget(row, col).currentData()
             if not value:
                 value=dlg.tableWidget.cellWidget(row, col).currentText()
+            if not value and columns[col].lower() in NULLABLE_COLUMNS:  # the empty entry of an optional dropdown
+                value='Null'
                 
-            #print(value)
+            dprint(value)
         elif col in checkBoxes:
-            #print('check box')
+            dprint('check box')
             value=dlg.tableWidget.cellWidget(row, col).isChecked()
-            #print(value)
+            dprint(value)
         else:
             if dlg.tableWidget.item(row,col):
-                #print(dlg.tableWidget.item(row,col).text())
+                if debug_enabled(): dprint(dlg.tableWidget.item(row,col).text())
                 value=dlg.tableWidget.item(row,col).data(Qt.ItemDataRole.UserRole)
+                # a sub table shows the translated value and keeps the stored one in UserRole: an edited cell no longer
+                # shows the translation of the stored value, its text is the new value
+                if value and dlg.tableWidget.item(row,col).text()!=tr('@default',str(value)):
+                    value=None
                 if not value or col==0:
-                    value=dlg.tableWidget.item(row,col).text()
-                #print(value)
+                    value=storedValue(columns[col],dlg.tableWidget.item(row,col).text())
+                dprint(value)
                 if value and columns[col]=='p':
                     p=True
                 if value and columns[col]=='mdot':
                     mdot=True
-                if not value and (columns[col].lower() in ['p','mdot','costs','invest_costs','operation_costs']):
+                if not value and (columns[col].lower() in NULLABLE_COLUMNS):
                     value='Null'
             else:
-                if columns[col].lower() in ['p','mdot','costs','invest_costs','operation_costs']:
+                if columns[col].lower() in NULLABLE_COLUMNS:
                     value='Null'
                 else:
                     value=''
         if isinstance(value, str) and ':' in value and value.split(':')[0].isnumeric():
             value=value.split(':')[0]
+        # a decimal comma (German locale) would be saved as text and make the INSERT into a numeric column fail
+        if isinstance(value, str) and DECIMAL_COMMA.match(value):
+            value=value.strip().replace(',','.')
         if col not in checkBoxes and not value and columns[col] not in ['description']:
             return False
         if not isFloat(value) and value!='Null' or columns[col] in ['description']:
             value="'"+value + "'" 
         values.append(value)
     if mdot and p:
-        iface.messageBar().pushMessage("Error", "It is not possible to set the pressure and mass flow as boundary!", level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("It is not possible to set the pressure and mass flow as boundary!"), level=MessageCritical)
         return False
     return ','.join(str(i) for i in values)
  
  
 def saveTable(config,dlg,table,columns,dropdowns,openFnArg,checkBoxes,ok_fn,ok_fn_arg,trace=False,main=None):
     """" Save table to DB an close dialog"""
-    #print('Save table to DB an close dialog')
+    dprint('Save table to DB an close dialog')
     sql="""TRUNCATE {} CASCADE;\n""".format(table)# nosec B608
     row_dict={}
     for row in range(dlg.tableWidget.rowCount()):
         values= getValuesFromTableRow(dlg,dropdowns,row,columns[1:-1].split(','),checkBoxes)
         if not values:
-            #print('return')
+            dprint('return')
             return False
         row_dict[int(dlg.tableWidget.item(row, 0).text())]= """INSERT INTO {} {} VALUES ({});""".format(table,columns,values)# nosec B608
 
     try:
         sql+='\n'.join(dict(sorted(row_dict.items())).values())
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
             MessageCritical
         )
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Invalid input!"), level=MessageCritical)
         return False
     delIfNotInDBIds(table,openFnArg,main.cur)
     if ok_fn:
-        #print('----ok-fn---')
+        dprint('----ok-fn---')
         ok_fn(*ok_fn_arg)
         
     if trace =='building_template':
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
         for row in dlg.traceTableValues:
             if not dlg.traceTableValues[row][1][0] and dlg.traceTableValues[row][1][1]:
                 #add default building (located project handling)
-                #print('***added building type***')
+                dprint('***added building type***')
                 src_dir=config['pathDistricts']+'lib\\ice\\building\\'
                 templates_dir=main.plugin_dir+'\\{}\\building_templates\\'.format(main.config['projectName'])
                 copyFile(src_dir+'default.idm',templates_dir,templates_dir+'{}.idm'.format(dlg.traceTableValues[row][1][1]))
@@ -1199,7 +1305,7 @@ def saveTable(config,dlg,table,columns,dropdowns,openFnArg,checkBoxes,ok_fn,ok_f
             elif dlg.traceTableValues[row][1][0] and dlg.traceTableValues[row][1][1]:
                 if dlg.traceTableValues[row][1][0]!= dlg.traceTableValues[row][1][1]:
                     #rename building template
-                    #print('***updated building type name***')
+                    dprint('***updated building type name***')
                     templates_dir=main.plugin_dir+'\\{}\\building_templates\\'.format(main.config['projectName'])
                     if os.path.exists(templates_dir):
                         file_src=templates_dir+'{}.idm'.format(dlg.traceTableValues[row][1][0])
@@ -1207,8 +1313,8 @@ def saveTable(config,dlg,table,columns,dropdowns,openFnArg,checkBoxes,ok_fn,ok_f
                         try:
                             os.rename(file_src, file_tar)
                             os.rename(templates_dir+'{}'.format(dlg.traceTableValues[row][1][0]), templates_dir+'{}'.format(dlg.traceTableValues[row][1][1]))
-                        except:
-                            iface.messageBar().pushMessage("Error", tr('@default','file_not_found!').format(file_src), level=MessageCritical)     
+                        except Exception:
+                            iface.messageBar().pushMessage(tr_msg("Error"), tr('@default','file_not_found').format(file_src), level=MessageCritical)     
     main.dlg.statusMessage.setText(tr('@default','data_saved_successfully'))
     dlg.close()
         
@@ -1227,13 +1333,15 @@ def checkConnsInputValues(dlg):
         if (dlg.tableWidget.cellWidget(row,2).isChecked() and not isNumber(dlg.tableWidget.item(row,5).text()) or #m
             not dlg.tableWidget.cellWidget(row,2).isChecked() and not isNumber(dlg.tableWidget.item(row,4).text()) or #p
             not isNumber(dlg.tableWidget.item(row,3).text())): #T
-                iface.messageBar().pushMessage("Error", tr('@default','please_enter_number_table_row').format(row), level=MessageCritical)
+                iface.messageBar().pushMessage(tr_msg("Error"), tr('@default','please_enter_number_table_row').format(row), level=MessageCritical)
                 return False
     return True
          
 def addConnectionsTableRow(dlg,dropdowns,row,cur):
     """Insert table row"""
     rowPosition = 0
+    # no itemChanged while the row is built: its trace values are added at the end
+    dlg.tableWidget.blockSignals(True)
     dlg.tableWidget.insertRow(rowPosition)
     dropdownItems=getDropDownItems(cur,dropdowns)
     values=[]
@@ -1262,35 +1370,36 @@ def addConnectionsTableRow(dlg,dropdowns,row,cur):
             else:
                 item=QTableWidgetItem('')
                 dlg.tableWidget.setItem(0,col,item)
-    #add row to dlg.traceTableValues in order to trace the changed values     
+    dlg.tableWidget.blockSignals(False)
+    #add row to dlg.traceTableValues in order to trace the changed values
     for row in reversed(sorted(dlg.traceTableValues)):
         dlg.traceTableValues[row+1]=dlg.traceTableValues[row]
-    #print(dlg.traceTableValues)
+    dprint(dlg.traceTableValues)
     dlg.traceTableValues[0]=['',dlg.tableWidget.item(0,4).text(),'',dlg.tableWidget.item(0,5).text(),'',dlg.tableWidget.item(0,3).text(),'',False,dlg.tableWidget.cellWidget(0,1).currentText().split(':')[0],''] #p_old,p_new,m_old,m_new,t_old,t_new,ctrl_old,ctrl_new,type_old,type_new
-    #print(dlg.traceTableValues)
+    dprint(dlg.traceTableValues)
         
 def showConnectionsContent(dlg,dropdowns,conn,cur_dict): 
     """show connections table content"""
-    #print('show connections table content')
+    dprint('show connections table content')
     table='connections'
     dlg.tableWidget.setRowCount(rowCountDB(table,'',cur_dict))
     sql='SELECT id,type,p_ctrl,temp,p,mdot,description FROM public.connections ORDER BY id;'
-    #print(sql)
+    dprint(sql)
     cur=conn.cursor()
     cur.execute(sql) 
     data = cur.fetchall()
     dropdowns=[[1,'public','prefered_conn_dir','id','name']]
     dropdownItems=getDropDownItems(cur_dict,dropdowns)
-    #print(dropdownItems)
-    #print(list([i[0] for i in dropdowns]))
+    dprint(dropdownItems)
+    if debug_enabled(): dprint(list([i[0] for i in dropdowns]))
     rowCount=0
 
     for row in data:
-        #print('--row--')
-        #print(row)
+        dprint('--row--')
+        dprint(row)
         for col in range(len(row)):
-            #print('--col--')
-            #print(col)
+            dprint('--col--')
+            dprint(col)
             if col in list([i[0] for i in dropdowns]):
                 comboBox = QComboBox()
                 comboBox.addItems(dropdownItems[col].values())
@@ -1304,33 +1413,33 @@ def showConnectionsContent(dlg,dropdowns,conn,cur_dict):
                 comboBox.currentIndexChanged.connect(dlg.changedDropdownItem)            
             elif col==2:
                 checkBox=QCheckBox()
-                if row[col]==True:
+                if row[col]:
                     checkBox.setChecked(True)
                 checkBox.stateChanged.connect(dlg.changedCheckboxState)
                 dlg.tableWidget.setCellWidget(rowCount, col, checkBox)
             else:
-                #print('--else--')
-                #print(col)
-                #print(row[col])
-                item=QTableWidgetItem('' if row[col]==None else str(row[col]))
+                dprint('--else--')
+                dprint(col)
+                if debug_enabled(): dprint(row[col])
+                item=QTableWidgetItem('' if row[col] is None else str(row[col]))
                 if col == 0:
                     item.setFlags(get_item_flag("ItemIsSelectable") | get_item_flag("ItemIsEnabled"))
-                elif col == 4 and row[2]==True:
+                elif col == 4 and row[2]:
                     item.setFlags(item.flags() & ~qt_item_flag("ItemIsEnabled"))
 
-                elif col == 5 and row[2]==False:
+                elif col == 5 and row[2] is not None and not row[2]:
                     item.setFlags(item.flags() & ~qt_item_flag("ItemIsEnabled"))
 
                 dlg.tableWidget.setItem(rowCount , col, item)
         
-        dlg.traceTableValues[rowCount]= ['' if row[4]==None else str(row[4]),'','' if row[5]==None else str(row[5]),'',str(row[3]),'',row[2],'',str(row[1]),''] #p_old,p_new,m_old,m_new,t_old,t_new,ctrl_old,ctrl_new,type_old,type_new
+        dlg.traceTableValues[rowCount]= ['' if row[4] is None else str(row[4]),'','' if row[5] is None else str(row[5]),'',str(row[3]),'',row[2],'',str(row[1]),''] #p_old,p_new,m_old,m_new,t_old,t_new,ctrl_old,ctrl_new,type_old,type_new
         rowCount+=1
-    #print(dlg.traceTableValues)
+    dprint(dlg.traceTableValues)
         
 def showDefaults(dlg,defaults,template_name,cur,config):
     """show the default values of a table in the GUI"""
-    #print('--showDefaults--')
-    #print(defaults)
+    dprint('--showDefaults--')
+    dprint(defaults)
     for default in defaults:
         if default['column_name'] in ['template','pipe_bundle_type_id','network','type']:
             if default['column_name'] =='template':
@@ -1346,7 +1455,7 @@ def showDefaults(dlg,defaults,template_name,cur,config):
                 
                 try:
                     items={key : text.split(':')[0]+':'+tr("@default",text.split(':')[1]) for key,text in dropdownItems[0].items()}
-                except:
+                except Exception:
                     items={key : tr("@default",text) for key,text in dropdownItems[0].items()}
                 
                 # Add items to the combobox, storing the original key as user data
@@ -1360,12 +1469,14 @@ def writeDefaultsToDB(dlg,table,cur,config,plugin_dir,main):
         value=""
         try:
             value=dlg.input[input].currentText()
-        except:
-            if dlg.input[input].text().isnumeric():
-                value=dlg.input[input].text()
+        except Exception:
+            # the value goes unquoted into SET DEFAULT: only a finite number passes, also negative or decimal
+            text=dlg.input[input].text().strip()
+            if re.fullmatch(r'[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?',text):
+                value=text
         try:
             value=value.split(':')[0]
-        except:
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
@@ -1373,12 +1484,12 @@ def writeDefaultsToDB(dlg,table,cur,config,plugin_dir,main):
             )
         if value:
             if value==tr("@default",'no_selection'):
-                sql='ALTER TABLE "{}".{} ALTER COLUMN {} DROP DEFAULT;'.format(config['versionName'],table,input,value) # nosec B608
-                #print(sql)
+                sql='ALTER TABLE "{}".{} ALTER COLUMN {} DROP DEFAULT;'.format(config['versionName'],table,input) # nosec B608
+                dprint(sql)
                 cur.execute(sql)    
             else:
                 sql='ALTER TABLE "{}".{} ALTER COLUMN {} SET DEFAULT {};'.format(config['versionName'],table,input,value) # nosec B608
-                #print(sql)
+                dprint(sql)
                 cur.execute(sql)
     dlg.close()
 

@@ -1,8 +1,86 @@
-from qgis.PyQt.QtCore import QCoreApplication
+import configparser
+import json
+import os
+
+from qgis.PyQt.QtCore import QCoreApplication, QSettings, QTranslator
+
+SUPPORT_EMAIL = 'districts.support@equa.se'
+
+
+def languageCode(locale):
+    """two-letter language of a QGIS locale ('sv_SE' -> 'sv'); a missing or empty locale counts as English"""
+    return (locale or '')[:2].lower() or 'en'
+
+
+def languageFiles(plugin_dir, locale):
+    """.qm files to install, in order: English first, so Qt falls back to it for a text the language lacks
+    (and the key-based texts of @default never show as keys)"""
+    files = [os.path.join(plugin_dir, 'i18n', 'districts_en.qm')]
+    code = languageCode(locale)
+    path = os.path.join(plugin_dir, 'i18n', f'districts_{code}.qm')
+    if code != 'en' and os.path.exists(path):
+        files.append(path)
+    return [f for f in files if os.path.exists(f)]
+
+
+def installTranslators(plugin_dir, locale):
+    translators = []
+    for path in languageFiles(plugin_dir, locale):
+        translator = QTranslator()
+        if translator.load(path):
+            QCoreApplication.installTranslator(translator)
+            translators.append(translator)
+    return translators
+
+
+def removeTranslators(translators):
+    for translator in translators:
+        QCoreApplication.removeTranslator(translator)
+
+
+def loadLanguages(plugin_dir):
+    """{code: {'status': 'source'|'reviewed'|'draft', 'name': ..., 'reviewer': ..., 'date': ...}} of i18n/languages.json"""
+    with open(os.path.join(plugin_dir, 'i18n', 'languages.json'), encoding='utf-8') as f:
+        return json.load(f)
+
+
+def languageStatus(plugin_dir, code):
+    return loadLanguages(plugin_dir).get(code, {}).get('status')
+
+
+def trackerUrl(plugin_dir):
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(os.path.join(plugin_dir, 'metadata.txt'), encoding='utf-8')
+    return parser.get('general', 'tracker', fallback='')
+
+
+def showDraftNotice(message_bar, plugin_dir, locale, level, settings=None):
+    """Once per profile and language: the active language is a draft translation. Returns True if shown."""
+    code = languageCode(locale)
+    languages = loadLanguages(plugin_dir)
+    if languages.get(code, {}).get('status') != 'draft':
+        return False
+    settings = settings if settings is not None else QSettings()
+    key = f'districts/draft_notice_{code}'
+    if settings.value(key, False, type=bool):
+        return False
+    text = tr_msg('The {} translation of the Districts Modeler is a draft. Please report wrong or unclear texts '
+                  'to {} or on the wiki page <a href="{}">Known bugs</a>.').format(
+        languages[code].get('name', code), SUPPORT_EMAIL, trackerUrl(plugin_dir))
+    message_bar.pushMessage('Districts Modeler', text, level=level, duration=0)
+    settings.setValue(key, True)
+    return True
+
 
 def tr(context,key):
     return QCoreApplication.translate(context, key)
-    
+
+def tr_msg(text):
+    """Translation of a message for the user (state message, info, warning, error): the english text is the source
+    (context 'Messages' of i18n/districts_*.ts), so a text without translation is shown in english.
+    Placeholders are filled after the translation: tr_msg("Version {} does already exist!").format(name)"""
+    return QCoreApplication.translate('Messages', text)
+
 def _register_translation_keys():
     #general
     tr("description")
@@ -14,6 +92,11 @@ def _register_translation_keys():
     tr("variables")
     tr("alias")
     tr("sequence")
+    tr("no_pipe")
+    tr("no_pipe_bundles_found")
+    tr("compare_with_parent_version")
+    tr("no_parent_version")
+    tr("no_pipe_in_parent_version")
     tr("name")
     tr("networks")
     tr("templates")
@@ -103,6 +186,7 @@ def _register_translation_keys():
     tr("qsup_c")
     
     tr("qamb")
+    tr("qcoll")
     tr("volume")
     
     tr("qsup_heat_spec_c")
@@ -161,6 +245,9 @@ def _register_translation_keys():
     tr("n_connections")
     tr("length_m")
     tr("costs_eur7m")
+    tr("surface")
+    tr("n_loops")
+    tr("t_mean_init")
     tr("b_id")
     tr("z_id")
     tr("substation_id")
@@ -201,6 +288,58 @@ def _register_translation_keys():
     #buttons
     tr("set_load_attribute")
     tr("set_gfa_attribute")
+    tr("style_pipe_diameter")
+    tr("height_check")
+
+    #height check
+    tr("height")
+    tr("points")
+    tr("z_missing")
+    tr("dz_node_line")
+    tr("dz_line_line")
+    tr("vertical_jump")
+    tr("too_steep")
+    tr("no_heights_found")
+    tr("no_height_issues")
+    tr("height_check_failed")
+
+    #zeta values
+    tr("calculate_junction_zeta")
+    tr("calculate_junction_zeta_tooltip")
+    tr("zeta_reference_info")
+    tr("zeta_tee")
+    tr("zeta_cross")
+    tr("zeta_run")
+    tr("zeta_branch")
+    tr("zeta_default_values")
+    tr("zeta_values_tooltip")
+    tr("pipe_laying_info")
+    tr("network_topology_info")
+    tr("pipe_sizing_info")
+    tr("dynamic_pipe_sizing_info")
+    tr("cost_optimization_info")
+    tr("version_npv_info")
+    tr("economic_scenarios_info")
+    tr("show_on_map_info")
+    tr("load_results_info")
+    tr("network_report_info")
+    tr("zeta_values")
+    tr("zeta_values_info")
+    tr("zeta_values_failed")
+    tr("zeta_labels")
+    tr("with_zeta")
+    tr("junction_connections")
+    tr("zeta_pipe_friction")
+    tr("zeta_pipe_friction_tooltip")
+    tr("flow_velocity")
+    tr("zeta_kinematic_viscosity")
+    tr("zeta_color_by_share")
+    tr("zeta_local_share_median")
+    tr("layers")
+    tr("style")
+    tr("color_ramp")
+    tr("invert_color_ramp")
+    tr("classes")
     tr("customer_data_sheet")
     tr("disconnect")
     tr("import")
@@ -223,6 +362,7 @@ def _register_translation_keys():
     tr("low_temperature_network")
     tr("secondary_network")
     tr("hc_network")
+    tr("dynamic_optimization")
     
     #descriptions
     tr("description_importPRNData")
@@ -252,6 +392,7 @@ def _register_translation_keys():
     tr("Qamb")
     tr("time")
     tr("energy")
+    tr("specific_dp")
     
     #pipe laying algroithm dialog
     tr("pipe_laying_algorithm")
@@ -484,11 +625,27 @@ def _register_translation_keys():
     tr("innerpipediameter")
     tr("piperoughnessfactor")
     tr("pipe_costs")
+    tr("pipe_series")
+    tr("casing_construction_id")
+    tr("pipe_series_pressure_ratings")
+    tr("statics_model")
+    tr("statics_model_nodes")
+    tr("statics_model_pipes")
+    tr("statics_points")
+    tr("statics_sections")
+    tr("bend_class_none")
+    tr("bend_class_kink")
+    tr("bend_class_bend")
+    tr("bend_class_elastic")
     
     #materials
     tr("thermal_conductivity_w7mkelvin")
     tr("specific_heat_j7kgkelvin")
     tr("density_kg7m3")
+    tr("youngs_modulus_n7mm2")
+    tr("thermal_expansion_17kelvin")
+    tr("yield_strength_n7mm2")
+    tr("poissons_ratio")
 
     #defaults dialog
     tr("defaults_layer_lines")
@@ -532,6 +689,7 @@ def _register_translation_keys():
     tr('no_project_selected')
     tr('no_version_selected')
     tr('no_version_loaded')
+    tr('no_network_selected')
     tr('no_layer_selected')
     tr('no_item_selected')
     tr('please_enter_number_table_row')

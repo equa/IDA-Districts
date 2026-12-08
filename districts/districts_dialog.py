@@ -1,3 +1,4 @@
+from .utility_functions.translations import tr_msg
 from qgis.PyQt import QtWidgets, QtCore, uic
 from qgis.PyQt.QtCore import QSettings,QObject,pyqtSignal
 import os
@@ -11,9 +12,12 @@ from qgis.PyQt.QtSvg import QSvgRenderer
 from qgis.PyQt.QtWidgets import QWidget
 from qgis.PyQt.QtGui import QPainter
 
-from .utility_functions.compat import *
-from .utility_functions.utility import *
-from .utility_functions.dialog import *
+from qgis.utils import iface
+from .utility_functions.compat import MessageCritical, get_event_pos
+from .utility_functions.utility import getAuthNames, load_plugin_settings
+from .utility_functions.debug_log import log_dir as debug_log_dir, log_file as debug_log_file
+from qgis.PyQt.QtCore import QUrl
+from qgis.PyQt.QtGui import QDesktopServices
 import sys
 
 current_dir = os.path.dirname(__file__)
@@ -66,6 +70,10 @@ class FloatingTabDialog(QtWidgets.QDialog):
 
 
 class DistrictsSettingsDialog(QtWidgets.QDialog):
+    def addAiKeyBox(self, config):
+        layout = self.layout()
+        layout.insertWidget(max(0, layout.count() - 1), aiKeyBox(self, config))
+
     def __init__(self,main):
         super().__init__()
 
@@ -77,8 +85,12 @@ class DistrictsSettingsDialog(QtWidgets.QDialog):
         self.lineEdit_pathProjects.setText(config["pathProjects"].replace('////','//'))
         self.lineEdit_pathDistricts.setText(config["pathDistricts"].replace('////','//'))
         self.lineEdit_pathPostgresql.setText(config["pathPostgresql"].replace('////','//'))
-        self.lineEdit_districts_api_delay.setText(config["districts_api_delay"])
         self.checkBox_debug.setChecked(config["debug"])
+        self.checkBox_debug_console.setChecked(config["debug_console"])
+        self.checkBox_debug_console.setEnabled(config["debug"])
+        self.checkBox_debug.toggled.connect(self.checkBox_debug_console.setEnabled)
+        self.lineEdit_debugLogFile.setText(debug_log_file())
+        self.btn_openDebugLogFolder.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(debug_log_dir())))
         self.groupBox_autosave.setChecked(config["autosave"])
         self.lineEdit_autosave_dt.setText(config["autosave_dt"])
         self.checkBox_exportInvokedFeatures.setChecked(config["exportInvokedFeatures"])
@@ -91,11 +103,33 @@ class DistrictsSettingsDialog(QtWidgets.QDialog):
         self.btn_fileChoserPostgresqlPath.clicked.connect(lambda: main.folderDialog(self, self.lineEdit_pathPostgresql.text(),self.lineEdit_pathPostgresql))
         self.btn_fileChoserProjectPath.clicked.connect(lambda: main.folderDialog(self, self.lineEdit_pathProjects.text(),self.lineEdit_pathProjects))
         
+        self.addAiKeyBox(config)
         self.auth_dict=getAuthNames()
         self.comboBox_AuthId.addItems(self.auth_dict)
         auth_name=[i for i in config["auth_id"] if i==config["auth_id"]]
         if auth_name:
             self.comboBox_AuthId.setCurrentText(auth_name)   
+
+def aiKeyBox(dialog, config):
+    """group 'AI assistant' of the settings dialog: the Anthropic API key, stored in the QGIS authentication database"""
+    from .ai.access import storedApiKey
+    box = QtWidgets.QGroupBox(tr_msg('AI assistant'))
+    layout = QtWidgets.QFormLayout(box)
+    dialog.lineEdit_aiKey = QtWidgets.QLineEdit()
+    dialog.lineEdit_aiKey.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
+    stored = bool(storedApiKey(config))
+    dialog.lineEdit_aiKey.setPlaceholderText(tr_msg('stored (enter a new key to replace it)') if stored else tr_msg('sk-ant-...'))
+    dialog.checkBox_aiKeyRemove = QtWidgets.QCheckBox(tr_msg('Remove the stored key'))
+    dialog.checkBox_aiKeyRemove.setEnabled(stored)
+    note = QtWidgets.QLabel(tr_msg('API key from an Anthropic Console account (platform.claude.com, billed per use) for the tab AI assistant, stored encrypted in the QGIS authentication database. '
+                                   'If the field is empty, the tab uses the environment variable ANTHROPIC_API_KEY, if this computer has one. '
+                                   'A Claude subscription (Pro, Max, Team) has no API key: with a subscription, use the MCP connection instead (Plugins → Districts Modeler → MCP configuration ...).'))
+    note.setWordWrap(True)
+    layout.addRow(tr_msg('API key'), dialog.lineEdit_aiKey)
+    layout.addRow('', dialog.checkBox_aiKeyRemove)
+    layout.addRow(note)
+    return box
+
 
 class CloseSignals(QObject):
     close=pyqtSignal(bool)
@@ -114,6 +148,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_createProject.setIcon(QIcon(":/images/themes/default/symbologyAdd.svg"))
         self.btn_addVersion.setIcon(QIcon(":/images/themes/default/symbologyAdd.svg"))
         self.btn_deleteProject.setIcon(QIcon(":/images/themes/default/symbologyRemove.svg"))
+        # the icon of "save as" in the table dialogs (materials, pipes, ...)
+        self.btn_saveAsProject.setIcon(QIcon(":/images/themes/default/mActionEditCopy.svg"))
         self.btn_deleteVersion.setIcon(QIcon(":/images/themes/default/symbologyRemove.svg"))
         self.btn_sridProject.setIcon(QIcon(":/images/themes/default/mActionCustomProjection.svg"))
         self.btn_importProject.setIcon(QIcon(":/images/themes/default/mActionSharingImport.svg"))
@@ -154,14 +190,19 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_pipe_constructions.setIconSize(QSize(btn_size, btn_size))
         self.btn_pipes.setIcon(QIcon(os.path.join(plugin_dir, "icons/pipe.png")))
         self.btn_pipes.setIconSize(QSize(btn_size, btn_size))
+        self.btn_pipe_series.setIcon(QIcon(":/images/themes/default/mActionOpenTable.svg"))
+        self.btn_pipe_series.setIconSize(QSize(btn_size, btn_size))
+        self.btn_ground_collectors.setIcon(QIcon(":/images/themes/default/mIconPolygonLayer.svg"))
+        self.btn_ground_collectors.setIconSize(QSize(btn_size, btn_size))
         self.btn_pipe_bundle_types.setIcon(QIcon(os.path.join(plugin_dir, "icons/pipebundle.png")))
         self.btn_pipe_bundle_types.setIconSize(QSize(btn_size, btn_size))
-        self.btn_climateTemplate.setIcon(QIcon(os.path.join(plugin_dir, "icons/climate.png")))  
-        self.btn_climateTemplate.setIconSize(QSize(btn_size, btn_size))
 
 
         
         #import icons
+        self.btn_importFromOSM.setIcon(QIcon(":/images/themes/default/mActionSharingImport.svg"))
+        self.btn_importFromOSM.setIconSize(QSize(20, 20))
+        
         btn_size=30
         self.btn_importElevationData.setIcon(QIcon(":/images/themes/default/mActionElevationProfile.svg"))
         self.btn_importElevationData.setIconSize(QSize(btn_size, btn_size))
@@ -172,10 +213,6 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_importMeasurements.setIcon(QIcon(":/images/themes/default/mActionMeasure.svg"))  
         self.btn_importMeasurements.setIconSize(QSize(btn_size, btn_size))
         
-        self.btn_importStreetsFromOSM.setIcon(QIcon(os.path.join(plugin_dir, "icons/streets.png")))
-        self.btn_importStreetsFromOSM.setIconSize(QSize(btn_size, btn_size))
-        self.btn_importBuildingsFromOSM.setIcon(QIcon(os.path.join(plugin_dir, "icons/Customer.png")))
-        self.btn_importBuildingsFromOSM.setIconSize(QSize(btn_size, btn_size))
 
         #preprocessing
         self.btn_manageNetworks.setIcon(QIcon(os.path.join(plugin_dir, "icons/Manage Networks.png")))
@@ -197,6 +234,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_modellingSettings.setIconSize(QSize(btn_size, btn_size))   
         self.btn_requestedOutputs.setIcon(QIcon(os.path.join(plugin_dir, "icons/Checkliste.png")))
         self.btn_requestedOutputs.setIconSize(QSize(btn_size, btn_size))   
+        self.btn_statics_parameters.setIcon(QIcon(":/images/themes/default/mActionOptions.svg"))
+        self.btn_statics_parameters.setIconSize(QSize(btn_size, btn_size))
         
         self.btn_parmMapping.setIcon(QIcon(os.path.join(plugin_dir, "icons/ParameterMapping.png")))
         self.btn_parmMapping.setIconSize(QSize(btn_size, btn_size))   
@@ -210,6 +249,10 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_boreholeFieldSettings.setIconSize(QSize(btn_size, btn_size))
         self.btn_calibration.setIcon(QIcon(os.path.join(plugin_dir, "icons/Calibration.png")))  
         self.btn_calibration.setIconSize(QSize(btn_size, btn_size))
+        self.btn_statics_model.setIcon(QIcon(":/images/themes/default/mIconLineLayer.svg"))
+        self.btn_statics_model.setIconSize(QSize(btn_size, btn_size))
+        self.btn_statics_calculate.setIcon(QIcon(":/images/themes/default/mActionCalculateField.svg"))
+        self.btn_statics_calculate.setIconSize(QSize(btn_size, btn_size))
         
         self.btn_buildModel.setIcon(QIcon(os.path.join(plugin_dir, "icons/BuildModel.png")))
         self.btn_buildModel.setIconSize(QSize(btn_size, btn_size))   
@@ -218,8 +261,12 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_featureModels.setIcon(QIcon(os.path.join(plugin_dir, "icons/FeatureModels.png")))
         self.btn_featureModels.setIconSize(QSize(btn_size, btn_size))   
         self.btn_runModel.setIcon(QIcon(":/images/themes/default/mTemporalNavigationAnimated.svg"))
-        self.btn_runModel.setIconSize(QSize(btn_size, btn_size))   
-        
+        self.btn_runModel.setIconSize(QSize(btn_size, btn_size))
+        self.btn_dynamicPipeSizing.setIcon(QIcon(os.path.join(plugin_dir, "icons/HydraulicBalancing.svg")))
+        self.btn_dynamicPipeSizing.setIconSize(QSize(btn_size, btn_size))
+        self.btn_costOptimization.setIcon(QIcon(os.path.join(plugin_dir, "icons/CostOptimization.svg")))
+        self.btn_costOptimization.setIconSize(QSize(btn_size, btn_size))
+
         #results & visualization
         btn_size=100
         self.btn_loadResults.setIcon(QIcon(":/images/themes/default/dbmanager.svg"))
@@ -231,10 +278,14 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_plotLoadProfiles.setIconSize(QSize(btn_size, btn_size))  
         
         self.btn_networkReport.setIcon(QIcon(":/images/themes/default/mIconReport.svg"))
-        self.btn_networkReport.setIconSize(QSize(btn_size, btn_size))   
+        self.btn_networkReport.setIconSize(QSize(btn_size, btn_size))
+        self.btn_versionNpv.setIcon(QIcon(os.path.join(plugin_dir, "icons/VersionNpv.svg")))
+        self.btn_versionNpv.setIconSize(QSize(btn_size, btn_size))
         
         self.btn_showDataOnMap.setIcon(QIcon(os.path.join(plugin_dir, "icons/map_plots.png")))
         self.btn_showDataOnMap.setIconSize(QSize(btn_size, btn_size))   
+        self.btn_statics_results.setIcon(QIcon(":/images/themes/default/mActionIdentify.svg"))
+        self.btn_statics_results.setIconSize(QSize(btn_size, btn_size))
         
         # Drag state
         self._drag_start_pos = None
@@ -260,7 +311,7 @@ class DistrictsDialog(QtWidgets.QDialog):
         
     def show_error_message(self, message):
         # Show the error message in a messageBar
-        iface.messageBar().pushMessage("Error", message, level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
         
     # ---------------- DRAG TAB TO FLOAT ----------------
     def eventFilter(self, source, event):

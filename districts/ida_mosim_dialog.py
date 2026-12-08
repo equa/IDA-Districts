@@ -2,24 +2,33 @@ from qgis.utils import iface
 from qgis.PyQt import uic
 from qgis.PyQt import QtWidgets
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtWidgets import QStatusBar,QDialog,QSpacerItem,QGroupBox, QButtonGroup,QSpinBox,QShortcut,QListWidgetItem,QListWidget, QTabWidget, QTableWidgetItem,QTableWidget,QTreeView,QPushButton,QHBoxLayout,QVBoxLayout,QLabel,QLineEdit,QCheckBox,QComboBox, QProgressBar, QCheckBox,QRadioButton
+from qgis.PyQt.QtWidgets import QStatusBar, QDialog, QSpacerItem, QGroupBox, QButtonGroup, QSpinBox, QShortcut, QListWidgetItem, QListWidget, QTabWidget, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QCheckBox, QComboBox, QProgressBar, QRadioButton
 from qgis.PyQt import QtCore,QtGui
 from qgis.PyQt.QtGui import QIcon
 
-from .utility_functions.dialog import *
-from .utility_functions.files import *
-from .utility_functions.db import *
-from .calibrate_customers import *
+from qgis.PyQt.QtWidgets import QSizePolicy, QTextEdit
+from .calibrate_customers import updateParmruns
+from .utility_functions.compat import MessageCritical, MessageInfo
+from .utility_functions.db import (
+    getFeatureSubmodels, getLineNetworks, getLineSubmodels, getSupervisorySubmodel, getTableAttr,
+    getUsedNetworkSubmodels,
+)
+from .utility_functions.dialog import CheckableComboBox, closeDialog, qt_item_flag
+from .energy_use_dialog import EnergyUseDialog
+from .network_pumps_dialog import NetworkPumpsDialog
+from .utility_functions.files import loadNetworkSimData
+from .utility_functions.hidden_simulation import hideSimulationCheckBox
+from .utility_functions.translations import tr, tr_msg
 
 import os
 import psycopg2
 import psycopg2.extras
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
-from qgis.utils import iface
 from qgis.core import Qgis,QgsMessageLog
 from qgis.PyQt.QtGui import QKeySequence
 import matplotlib.pyplot as plt   
 import traceback
+from .utility_functions.debug_log import dprint, debug_enabled
   
         
 class SensorSignalsDialog(QDialog):
@@ -28,8 +37,6 @@ class SensorSignalsDialog(QDialog):
         super().__init__()
         self.plugin_dir=plugin_dir
         self.config=config
-        self.conn=dbConnect(self.config,True)
-        self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.process_running=False
         self.dlg_main=dlg_main
         self.setWindowTitle(self.tr("sensor_signals_dlg"))
@@ -38,6 +45,7 @@ class SensorSignalsDialog(QDialog):
 
         #info
         info_sensors=QTextEdit(tr('@default','info_sensors'))
+        info_sensors.setReadOnly(True)
         
         #action buttons     
         layout_action_buttons = QHBoxLayout()
@@ -100,16 +108,31 @@ class SensorSignalsDialog(QDialog):
         self.process_running=False
 
 class RequestedOutputsDialog(QDialog):
-    def __init__(self,requestedOutputs):
+    def __init__(self,requestedOutputs,config=None,cur=None):
         super().__init__()
 
         self.process_running=False
         self.requestedOutputs_old=requestedOutputs.copy()
-        
+        self.config=config
+        self.cur=cur
+        self.pump_list_changed=False
+        self.energy_list_changed=False
+
         # Load UI
         ui_path = os.path.join(os.path.dirname(__file__), "RequestedOutputs_dialog.ui")
         uic.loadUi(ui_path, self)
-        
+        self.info_requested_ouputs.setReadOnly(True)
+        self.checkBoxSubstationPumpPower.setChecked(bool(requestedOutputs.get('ppump_c')))
+        self.checkBoxPlantPumpPower.setChecked(bool(requestedOutputs.get('ppump_ep')))
+        for button in (self.btn_network_pumps_c,self.btn_network_pumps_ep):
+            button.setEnabled(config is not None and cur is not None)
+            button.clicked.connect(self.showNetworkPumps)
+        self.checkBoxSubstationEnergy.setChecked(bool(requestedOutputs.get('energy_c')))
+        self.checkBoxPlantEnergy.setChecked(bool(requestedOutputs.get('energy_ep')))
+        for button,feature in ((self.btn_energy_use_c,'customer'),(self.btn_energy_use_ep,'energy_plant')):
+            button.setEnabled(config is not None and cur is not None)
+            button.clicked.connect(lambda _,feature=feature: self.showEnergyUse(feature))
+
         #------------------temporal results----------------------        
         #--Customers--  
         if requestedOutputs['power_c']:
@@ -146,6 +169,8 @@ class RequestedOutputsDialog(QDialog):
             self.checkBoxTempPipe.setChecked(True)
         if requestedOutputs['qamb_lines']:
             self.checkBoxQambPipe.setChecked(True)
+        if requestedOutputs.get('coll_lines'):
+            self.checkBoxCollPipe.setChecked(True)
             
         #------------------System----------------------
         if requestedOutputs['heatbalance_system']:
@@ -221,6 +246,8 @@ class RequestedOutputsDialog(QDialog):
         #lines
         if requestedOutputs['qamb_kpi']:
             self.checkBoxQambLines.setChecked(True)
+        if requestedOutputs.get('qcoll_kpi'):
+            self.checkBoxCollLines.setChecked(True)
         if requestedOutputs['volume_kpi']:
             self.checkBoxVolumeLines.setChecked(True)
             
@@ -286,6 +313,16 @@ class RequestedOutputsDialog(QDialog):
             self.groupBox_network_kpis.show()
             self.groupBox_system_kpis.show()
             
+    def showNetworkPumps(self):
+        dlg=NetworkPumpsDialog(self.config,self.cur,self)
+        if dlg.exec() and dlg.changed:
+            self.pump_list_changed=True
+
+    def showEnergyUse(self,feature=None):
+        dlg=EnergyUseDialog(self.config,self.cur,self,feature)
+        if dlg.exec() and dlg.changed:
+            self.energy_list_changed=True
+
     def select_all(self,check):
         tab_name = self.tabWidget.currentWidget().objectName()        
         if tab_name=='tab_customers':
@@ -376,11 +413,15 @@ class BuildNetworkModelDialog(QDialog):
         layout_win.addWidget(self.checkbox_reinvokeFeatures)
         layout_win.addLayout(layout_buttons)
         layout_win.addWidget(self.progress)
-        
+
         self.setLayout(layout_win)
-                  
+
     def update_progress(self,progress):
         self.progress.setValue(progress)
+
+    def update_status(self,text):
+        """show the current build step in the progress bar"""
+        self.progress.setFormat('%p%  ' + text.replace('%','%%') if text else '%p%')
 
     def update_finished(self,message):
         self.process_running=False
@@ -483,7 +524,7 @@ class RunNetworkModelDialog(QDialog):
         super().__init__()
         self.setWindowTitle(self.tr("run_network_model")) 
         self.networkSimData=loadNetworkSimData(plugin_dir,config)
-        #print(self.networkSimData)
+        dprint(self.networkSimData)
         self.finished_sims=0
         self.process_running=False
         
@@ -589,7 +630,7 @@ class RunNetworkModelDialog(QDialog):
                 
         self.dateedit_calcFrom = QtWidgets.QDateTimeEdit(calendarPopup=True)
         if self.networkSimData['calc_time_from']:
-            #print(self.networkSimData['calc_time_from'])
+            if debug_enabled(): dprint(self.networkSimData['calc_time_from'])
             date_time=self.networkSimData['calc_time_from']
         else:
             date_time=str(QtCore.QDate.currentDate().year())+'-01-01 00:00:00'
@@ -602,7 +643,7 @@ class RunNetworkModelDialog(QDialog):
                 
         self.dateedit_calcTo = QtWidgets.QDateTimeEdit(calendarPopup=True)
         if self.networkSimData['calc_time_to']:
-            #print(self.networkSimData['calc_time_to'])
+            if debug_enabled(): dprint(self.networkSimData['calc_time_to'])
             date_time=self.networkSimData['calc_time_to']
         else:
             date_time=str(QtCore.QDate.currentDate().year())+'-12-31 23:59:59'
@@ -619,7 +660,9 @@ class RunNetworkModelDialog(QDialog):
         layout_simtime.addLayout(layout_startup)
         layout_simtime.addLayout(layout_numb_periods)
         layout_simtime.addLayout(layout_calctime)
-        
+        self.check_hidden = hideSimulationCheckBox()
+        layout_simtime.addWidget(self.check_hidden)
+
         #status bar
         self.status_bar = QStatusBar()
         self.status_bar.setStyleSheet("""
@@ -630,7 +673,7 @@ class RunNetworkModelDialog(QDialog):
                 border: 1px solid grey;
             }
 """)
-        self.status_bar.showMessage("Ready")
+        self.status_bar.showMessage(tr_msg("Ready"))
         
         #buttons     
         layout_buttons = QHBoxLayout()
@@ -662,7 +705,7 @@ class RunNetworkModelDialog(QDialog):
             self.rbtn_startup_type_dynamic.setChecked(True)
                     
     def onClickedRadioCalcType(self,s):
-        #print(s)
+        dprint(s)
         
         if self.rbtn_calc_type_dynamic.isChecked():
             self.label_startup.setHidden(False)
@@ -688,7 +731,7 @@ class RunNetworkModelDialog(QDialog):
             self.numb_periods.setHidden(False)    
 
     def onClickedRadioStartupType(self,s):
-        #print(s)
+        dprint(s)
         if self.rbtn_calc_type_dynamic.isChecked():
             if self.rbtn_startup_type_dynamic.isChecked():
                 self.label_calcStartupFrom.setHidden(False)
@@ -703,17 +746,17 @@ class RunNetworkModelDialog(QDialog):
                 self.numb_periods.setHidden(False)
             
     def updateStatusBar(self,message):
-        #print(f"signal:{message}")
-        if message=="Simulation finished" and self.status_bar.currentMessage()!="Simulation failed":
+        dprint(f"signal:{message}")
+        if message==tr_msg("Simulation finished") and self.status_bar.currentMessage()!=tr_msg("Simulation failed"):
             self.finished_sims+=1
-            #print(f'finished_sims: {self.finished_sims}; n_sims: {self.n_sims}')
+            dprint(f'finished_sims: {self.finished_sims}; n_sims: {self.n_sims}')
             if self.finished_sims==self.n_sims:
                 self.status_bar.showMessage(message) 
         else:
             self.status_bar.showMessage(message)
     
     def show_error_message(self,message):
-        self.status_bar.showMessage("Simulation failed")
+        self.status_bar.showMessage(tr_msg("Simulation failed"))
         
     def update_finished(self,message):
         self.process_running=False
@@ -728,6 +771,8 @@ class CalibrateCustomers(QDialog):
         self.process_running=False
         
         self.textEdit=QTextEdit(tr('@default','info_calibration'))
+        self.textEdit.setReadOnly(True)
+
             
         #table templates
         layout_templates = QVBoxLayout()
@@ -761,6 +806,8 @@ class CalibrateCustomers(QDialog):
         self.btn_startCallibration.setIcon(QIcon(os.path.join(plugin_dir, "icons/Calibration.png")))
         self.btn_startCallibration.setToolTip(tr('@default','tooltip_startCallibration'))
         layout_customer_btn.addWidget(self.btn_startCallibration)
+        self.check_hidden = hideSimulationCheckBox()
+        layout_customer_btn.addWidget(self.check_hidden)
         layout_customer_btn.addItem(QSpacerItem(0,0,QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Minimum))
         layout_selectCustomers.addLayout(layout_customer_btn)
         self.tableWidget_customer = QTableWidget(0,3)   
@@ -812,14 +859,15 @@ class CalibrateCustomers(QDialog):
         
     def show_error_message(self, message):
         # Show the error message in a messageBar
-        iface.messageBar().pushMessage("Error", message, level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
         
 class FeatureModelParmDlg(QDialog):
     def __init__(self,cur,config):
         """Constructor."""
         super().__init__()
         self.setWindowTitle(tr('@default',"title_feature_model_parameter_mapping")) 
-        self.loadedMappingParms={}
+        self.loadedMappingParms={}  # {type: {id: parameters}} as stored in the DB
+        self.editedMappingParms={}  # {type: {id: parameters}} unsaved table state of the type not shown
         self.cur=cur
         self.config=config
         
@@ -828,12 +876,13 @@ class FeatureModelParmDlg(QDialog):
         self.rbtn_customers = QRadioButton(tr('@default','customers'))
         self.rbtn_customers.setChecked(True)
         self.rbtn_plants = QRadioButton(tr('@default','energy_plants'))
+        self.currentType=self.currentParmType()
         self.rbtn_customers.toggled.connect(self.onClickedRadio)
         self.rbtn_plants.toggled.connect(self.onClickedRadio)
-        
+
         layout_rbtn.addWidget(self.rbtn_customers)
         layout_rbtn.addWidget(self.rbtn_plants)
-        
+
         #list widget for layer attributes
         layout_listWidget_featureFields = QVBoxLayout()
         label_listWidget_featureFields=QLabel(tr('@default',"fields"))
@@ -843,6 +892,8 @@ class FeatureModelParmDlg(QDialog):
         self.listWidget_featureFields.itemDoubleClicked.connect(self.mapAttributesDoubleClick)
         
         info_feature_parm_mapping=QTextEdit(tr('@default','info_feature_parm_mapping'))
+        info_feature_parm_mapping.setReadOnly(True)
+
        
         #---------------ok/cancel buttons     
         layout_buttons_conns = QHBoxLayout()
@@ -885,44 +936,83 @@ class FeatureModelParmDlg(QDialog):
         if table_index!=-1:
             self.tableWidget_parameters.setItem(table_index,1,QTableWidgetItem('"'+s.text()+'"'))
         else:
-            iface.messageBar().pushMessage("Info", "No model parameter selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No model parameter selected!"), level=MessageInfo)
             
+    def currentParmType(self):
+        """model_parms.type of the selected radio button: 1 customers, 2 energy plants"""
+        return 1 if self.rbtn_customers.isChecked() else 2
+
     def onClickedRadio(self,s):
-        #print(s)
-        self.loadedMappingParms={}
+        # toggled is emitted by both radio buttons -> only react once per type change
+        new_type=self.currentParmType()
+        if new_type==self.currentType:
+            return
+        # keep the (unsaved) table content of the previous type until the dialog is saved
+        self.editedMappingParms[self.currentType]=self.readTable()
+        self.currentType=new_type
         self.loadParm()
         self.loadFieldAttributes()
-        
+
     def loadFieldAttributes(self):
         self.listWidget_featureFields.clear()
         attrs=getTableAttr(self.cur,self.config,'customer' if self.rbtn_customers.isChecked() else 'energy_plant')
         self.listWidget_featureFields.addItems(attrs)
 
     def loadParm(self):
-        self.tableWidget_parameters.setRowCount(0)
+        """Fill the table with the parameters of the current type: the edited state if the type was shown before, else from the DB"""
+        parm_type=self.currentType
+        if parm_type not in self.loadedMappingParms:
+            sql="""SELECT * FROM model_parms WHERE type={} ORDER BY id;""".format(parm_type) # nosec B608
+            self.cur.execute(sql)
+            self.loadedMappingParms[parm_type]={parm['id'] : {'parm_name' : parm['parm_name'],'model_name' : parm['model_name'],'mapping_expression' : parm['mapping_expression'],'macro_name' : parm['macro_name'],'mapping_direction' : parm['mapping_direction'],'description' : parm['description']} for parm in self.cur.fetchall()}
+        rows=self.editedMappingParms.get(parm_type,self.loadedMappingParms[parm_type])
 
-        sql="""SELECT * FROM model_parms WHERE type={} ORDER BY id;""".format(1 if self.rbtn_customers.isChecked() else 2) # nosec B608
-        self.cur.execute(sql)
         table=self.tableWidget_parameters
-        for i,parm in enumerate(self.cur.fetchall()):
-            self.loadedMappingParms[parm['id']]={'parm_name' : parm['parm_name'],'model_name' : parm['model_name'],'mapping_expression' : parm['mapping_expression'],'macro_name' : parm['macro_name'],'mapping_direction' : parm['mapping_direction'],'description' : parm['description']}
+        table.setRowCount(0)
+        for i,(parm_id,parm) in enumerate(rows.items()):
             table.insertRow(i)
-            item = QTableWidgetItem(str(parm['id']))
+            item = QTableWidgetItem(str(parm_id))
             item.setFlags(item.flags() & ~qt_item_flag("ItemIsEditable"))
 
             table.setItem(i,0,item)
             table.setItem(i,1,QTableWidgetItem(parm['mapping_expression']))
-                        
+
             comboBox = QComboBox()
             comboBox.addItems(['<-->','<--','-->'])
             #comboBox.addItems(['-->'])
             comboBox.setCurrentText(parm['mapping_direction'])
-            table.setCellWidget(i, 2, comboBox)  
-            
+            table.setCellWidget(i, 2, comboBox)
+
             table.setItem(i,3,QTableWidgetItem(parm['parm_name']))
             table.setItem(i,4,QTableWidgetItem(parm['model_name']))
-            table.setItem(i,5,QTableWidgetItem(parm['macro_name'])) 
-            table.setItem(i,6,QTableWidgetItem(parm['description'])) 
+            table.setItem(i,5,QTableWidgetItem(parm['macro_name']))
+            table.setItem(i,6,QTableWidgetItem(parm['description']))
+
+    def readTable(self):
+        """Return the table content as {id: parameters} (in table order)"""
+        table=self.tableWidget_parameters
+        def text(row,col):
+            item=table.item(row,col)
+            return item.text() if item else ''
+        rows={}
+        for row in range(table.rowCount()):
+            rows[int(text(row,0))]={'parm_name' : text(row,3),'model_name' : text(row,4),'mapping_expression' : text(row,1),'macro_name' : text(row,5),'mapping_direction' : table.cellWidget(row,2).currentText(),'description' : text(row,6)}
+        return rows
+
+    def mappingParmsByType(self):
+        """Return {type: {id: parameters}} of all types which were shown in the dialog (edited state)"""
+        edited=dict(self.editedMappingParms)
+        edited[self.currentType]=self.readTable()
+        return edited
+
+    def maxUsedId(self):
+        """Highest id in the table or kept (unsaved) for the other type"""
+        return max([0]+[parm_id for rows in self.mappingParmsByType().values() for parm_id in rows])
+
+    def markSaved(self):
+        """After saving: the edited state is the new DB state"""
+        self.loadedMappingParms=self.mappingParmsByType()
+        self.editedMappingParms={}
 
 class FeatureDecouplingDlg(QDialog):
     def __init__(self,plugin_dir,cur,config):
@@ -997,7 +1087,7 @@ class FeatureDecouplingDlg(QDialog):
         self.listWidget_featureModels.insertItem(0, item)    
         
     def onClickedRadio(self,s):
-        #print(s)
+        dprint(s)
         self.listWidget_featureModels.clear()
         self.feature_template.clear()
         
@@ -1005,12 +1095,12 @@ class FeatureDecouplingDlg(QDialog):
             sql="""SELECT template,template_name FROM customer_templates ORDER BY template;"""
         else:
             sql="""SELECT template,template_name FROM energy_plant_templates ORDER BY template;"""
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         self.feature_template.addItems([i['template_name'] for i in self.cur.fetchall()])
 
     def onClickedTemplate(self,s):
-        #print(s)
+        dprint(s)
         self.listWidget_featureModels.clear()
         if self.rbtn_customers.isChecked():
             sql="""SELECT f_dec.comp_name
@@ -1022,22 +1112,22 @@ class FeatureDecouplingDlg(QDialog):
     FROM energy_plant_templates ep_t, "{}".feature_decoupling f_dec
     WHERE ep_t.template_name='{}' AND f_dec.template=ep_t.template AND type='energy_plant';
 """.format(self.config['versionName'],self.feature_template.itemText(s)) # nosec B608
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         self.listWidget_featureModels.addItems([i['comp_name'] for i in self.cur.fetchall()])
         
     def saveListContent(self):
-        #print('Save list conetent')
+        dprint('Save list conetent')
         if self.rbtn_customers.isChecked():
             type='customer'
         else:
             type='energy_plant'
 
-        sql="""SELECT template FROM public.{}_templates WHERE template_name='{}';""".format(type,template)# nosec B608
-        #print(sql)
+        sql="""SELECT template FROM public.{}_templates WHERE template_name='{}';""".format(type,self.feature_template.currentText())# nosec B608
+        dprint(sql)
         self.cur.execute(sql)
         template_id=self.cur.fetchone()['template']
-        #print(template_id)
+        dprint(template_id)
         
         sql="""DELETE FROM "{}".feature_decoupling WHERE template={};\n""".format(self.config['versionName'],template_id) # nosec B608
         sql+='\n'.join(["""INSERT INTO "{}".feature_decoupling (template,comp_name,type) VALUES ({},'{}','{}');""".format(self.config['versionName'],template_id,self.listWidget_featureModels.item(i).text(),type) for i in range(self.listWidget_featureModels.count())]) # nosec B608
@@ -1061,8 +1151,8 @@ class FeatureDecouplingDlg(QDialog):
             elif no_submodels==0:
                 sql+='UPDATE "{}".{}s f SET submodel = s_m.submodel::int FROM (SELECT * FROM "{}".submodels) s_m WHERE ST_DWithin(s_m.geom,f.geom,0.001);'.format(self.config['versionName'],type,self.config['versionName']) # nosec B608
             else:
-                iface.messageBar().pushMessage("Error", "Please enter a positive integer number in number of feature submodels!", level=MessageCritical)
-        except:
+                iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a positive integer number in number of feature submodels!"), level=MessageCritical)
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
@@ -1070,7 +1160,7 @@ class FeatureDecouplingDlg(QDialog):
             )
 
         
-        #print(sql)
+        dprint(sql)
         if sql:
             self.cur.execute(sql)
             
@@ -1334,12 +1424,12 @@ class ModellingSettings(QDialog):
         
     def getTimeseriesIds(self,table_name):
         sql="""SELECT id FROM {} ORDER BY id;""".format(table_name)# nosec B608
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         return [str(i['id']) for i in self.cur.fetchall()]
               
     def showDuctModelParameter(self,s):
-        #print(s)
+        dprint(s)
         if s=='Timeseries':
             self.amb_duct_profile.setHidden(False)
             self.label_amb_duct_profile.setHidden(False)
@@ -1354,7 +1444,7 @@ class ModellingSettings(QDialog):
         self.adjustSize()
                 
     def showGroundModelParameter(self,s):
-        #print(s)
+        dprint(s)
         if s=='Kusuda':
             self.amb_kusuda_rho.setHidden(False)
             self.amb_kusuda_cp.setHidden(False)

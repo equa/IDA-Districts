@@ -2,3 +2,11 @@ plugin_reloader
 __pycache__
 QGIS-legendView-main
 qgis_weather_time_profile
+.qgis-settings/
+.pytest_cache/
+
+# Node (OpenSpec CLI)
+node_modules/
+
+# MCP client configuration with the paths of one computer (written by the dialog "MCP configuration ...")
+.mcp.json

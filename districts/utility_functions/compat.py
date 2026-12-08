@@ -28,9 +28,9 @@ if QT6:
     MessageCritical = Qgis.MessageLevel.Critical
     MessageSuccess = Qgis.MessageLevel.Success
 else:
-    MessageInfo = MessageInfo
-    MessageWarning = MessageWarning
-    MessageCritical = MessageCritical
+    MessageInfo = Qgis.Info
+    MessageWarning = Qgis.Warning
+    MessageCritical = Qgis.Critical
     MessageSuccess = Qgis.Success
     
 if QT6:
@@ -60,3 +60,8 @@ if QT6:
 else:
     PolygonPropertyHeight = QgsPolygon3DSymbol.PropertyHeight
     PolygonPropertyExtrusionHeight = (QgsPolygon3DSymbol.PropertyExtrusionHeight)
+from qgis.PyQt.QtNetwork import QNetworkReply
+if QT6:
+    NetworkNoError = QNetworkReply.NetworkError.NoError
+else:
+    NetworkNoError = QNetworkReply.NoError

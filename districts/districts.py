@@ -28,37 +28,103 @@ from qgis.PyQt.QtCore import Qt,QSettings, QTranslator, QCoreApplication
 from qgis.PyQt.QtGui import QIcon,QPixmap
 from qgis.core import QgsRasterLayer, QgsMapSettings, QgsMapRendererParallelJob, QgsCoordinateTransform, QgsProject, Qgis, QgsMessageLog
 from qgis.PyQt.QtGui import QImage
-from qgis.PyQt.QtCore import Qt  # Qt.GlobalColor lives here
 from functools import partial
 from qgis.PyQt.QtWidgets import QShortcut  
 
 # Import the code for the dialog
-from .utility_functions.switch_debug_mode import *
-from .utility_functions.compat import *
-from .districts_dialog import *
-from .ida_ph_dialog import *
-from .ida_resources_dialog import *
-from .ida_pp_dialog import *
-from .ida_mosim_dialog import *
-from .ida_pp import *
-from .ida_ph import *
-from .ida_mosim import *
-from .ida_resources import *
-from .ida_import import *
-from .ida_import_dialog import *
-from .ida_rv import *
-from .ida_rv_dialog import *
-from .osm import *
-from .load_results import *
-from .elevation_data import *
-from .update_sensors import *
-from .utility_functions.dialog import *
-from .utility_functions.db import *
-from .utility_functions.invoke import *
-from .utility_functions.files import *
+import psycopg2
+from qgis.PyQt.QtCore import QThreadPool
+from qgis.PyQt.QtGui import QKeySequence
+from qgis.PyQt.QtWidgets import QMessageBox
+from qgis.core import QgsApplication, QgsAuthMethodConfig
+from qgis.utils import iface
+from .calibrate_customers import (
+    loadCustomerCalibrationData, openResult, openTemplateParmrun, saveCalibValues, startCalibration,
+)
+from .districts_dialog import DistrictsDialog, DistrictsSettingsDialog
+from .elevation_data import WorkerImportElevationData
+from .ida_import import generatePipebundleTyps, getImportLayer, importLayerToDb, setLayerListAttributes
+from .ida_import_dialog import (
+    ImportGeoDataDlg, ImportNetworkTopologyFromLayer, ImportOSMDlg, ImportPointLayer, PipeBundleEditor,
+)
+from .ida_mosim import (
+    addBoreholefieldTableRow, buildModel, openModel, openSupervisoryCtrl, runModel, setBoreholeFieldSettings,
+    setModellingSettings, setRequestedOutputs, showBoreholeFieldSettingsData,
+)
+from .ida_mosim_dialog import (
+    BuildNetworkModelDialog, CalibrateCustomers, FeatureModelParmDlg, ModellingSettings, OpenModelDialog,
+    RequestedOutputsDialog, RunNetworkModelDialog,
+)
+from .ida_ph import (
+    addBaseVersion, createNewProject, deleteProject, exportProject, finishedImportProject, getDescription,
+    getVersionData, importData, loadVersion, saveProjectAs, saveProjectConfigSettings, showProjectConfigData, treeItem_add,
+    treeItem_delete, treeItem_load, treeItem_rename, treeItem_saveAs,
+)
+from .ida_ph_dialog import (
+    ApproveDialog, ExportProjectDialog, IDA_Districts_NameDialog, NewProjectDlg, ProjectConfigDialog,
+    ProjectSaveAsDialog,
+)
+from .ida_pp_dialog import MapFeaturesDialog, NetworkTopologyDialog, PipeLayingDialog, PipeSizingDlg
+from .ida_resources import (
+    addConnectionsTableRow, exportResources, importResources, saveConnectionsTable,
+    showConnectionsContent, showDefaults, show_TableCurrentRowDialog, show_TableDialog, show_templateDialog,
+    writeClimateDataToDB, writeDefaultsToDB,
+)
+from .ida_resources_dialog import (
+    ClimateDialog, ConnectionsDialog, DefaultsDialog, ExportResourcesDialog, ImportResourcesDialog,
+)
+from .ida_rv import (
+    addID, addSelectedIDs, dataSourceDialog, deleteIDs, importMeasurementData, loadFeatureIds, loadResults,
+    plotLoadProfiles, runPathReports, showOnMap,
+)
+from .ida_rv_dialog import (
+    IDADistrictsPathReportsDialog, ImportMeasuremntsDialog, LoadResultsDialog, NetworkReportDialog,
+    PlotLoadProfilesDialog, ShowOnMapDialog,
+)
+from .osm import WorkerOSMImport, get_overpass_bbox, osmTilesReachable
+from .pipe_sizing import loadPipes, rejectPipeSizingResults, savePipeSizingResults, startPipeSizing
+from .dynamic_pipe_sizing import DynamicPipeSizingDialog
+from .update_sensors import UpdateSensors
+from .utility_functions.compat import ApplicationShortcut, MessageCritical, MessageInfo, QAction
+from .utility_functions.db import (
+    MATERIAL_MECHANICAL_COLUMNS, closeIdleDistrictsConnections, connectDBPostgres, dbConnect, ensureMaterialMechanicalColumns,
+    PIPE_SERIES_SYSTEM_TYPES, ensurePipeSeriesTables, ensurePipeTwinColumns, pipeSeriesNames, renamePipeSeries,
+    getClimateData, getNetworks, getUsedNetworkSubmodels,
+    updateProjectNamesList,
+)
+from .utility_functions.dialog import (
+    TableDialog, addParmTableRow, checkIDADistrictsInstallation, checkPostgresqlInstallation, closeDialog, closeOtherDistrictsDialogs, deleteSelectedTableRow,
+    deleteTableRow, deleteTableRowTrace, load_image, runWithButtonDisabled,
+)
+from .utility_functions.files import (
+    districtsModelerTempDir, getBuildingFileSubmodels, getNetworkFileSubmodels, loadModellingSettings,
+    loadProjectConfig, loadRequestedOutputs,
+)
+from .utility_functions.invoke import InvokeFeatures, setFeatureParm
+from .utility_functions.layer_visualization import getDefaults, loadFeatureLayer, removeLayers
+from .economic_scenarios_dialog import EconomicScenariosDialog
+from .cost_optimization import CostOptimizationDialog
+from .version_npv_dialog import VersionNpvDialog
+from .utility_functions.economic_data import ensurePipeCostColumns
+# aliased: ida_mosim.buildModel (network model) is imported above under the plain name
+from .utility_functions.statics_db import buildModel as buildStaticsModelTables, ensureStaticsParameters, formatReport
+from .utility_functions.statics_layers import loadStaticsLayers
+from .utility_functions.statics_result_layers import loadStaticsResultLayers, refreshStaticsResultLayers
+from .utility_functions import statics_solve_db
+from .utility_functions.statics_task import StaticsTask
+from .utility_functions.periods import loadPeriods
+from .utility_functions.reports import fillScenarioCombo, networkReport
+from .utility_functions.show_on_map import dropResultVisTables
+from .utility_functions.topology import getLayerAttributesName
+from .utility_functions.translations import installTranslators, removeTranslators, showDraftNotice, tr, tr_msg
+from .utility_functions.utility import (
+    checkToolPaths, load_plugin_settings, standardizePath, write_plugin_settings,
+)
+from .utility_functions.workers import WorkerImportProject, WorkerOpenModelCmd, show_error_message
 import os.path
 import webbrowser
 import traceback
+from .utility_functions.debug_log import dprint, debug_enabled, configure as configureDebugLog, shutdown as shutdownDebugLog
 
 
 class Districts:
@@ -83,20 +149,9 @@ class Districts:
             'IDA_Districts_Icon_QGIS.png'
         )
         # initialize locale
-        locale = QSettings().value('locale/userLocale')[0:2]
+        self.locale = QSettings().value('locale/userLocale')
+        self.translators = installTranslators(self.plugin_dir, self.locale)
 
-        locale_path = os.path.join(
-            self.plugin_dir,
-            'i18n',
-            f'districts_{locale}.qm'
-        )
-
-        if os.path.exists(locale_path):
-            self.translator = QTranslator()
-
-            loaded = self.translator.load(locale_path)
-            QCoreApplication.installTranslator(self.translator)
-            
         # Declare instance attributes
         self.actions = []
         self.menu = self.tr(u'&Districts Modeler')
@@ -111,11 +166,12 @@ class Districts:
         self.conn_postgres=None
         self.cur_postgres=None
         self.config=load_plugin_settings()
-        self.projectConfig = loadProjectConfig(self.config)  
+        configureDebugLog(self.config["debug"], self.config["debug_console"])
+        self.projectConfig = loadProjectConfig(self.config)
         self.timer=None
         self.process_running=False
         
-        #print('shortcuts')
+        dprint('shortcuts')
         # 1. Kontext & Speicher sicherstellen
         ctx = ApplicationShortcut
 
@@ -175,7 +231,7 @@ class Districts:
             tab_widgets = self.dlg.findChildren(QTabWidget)
 
             if not tab_widgets:
-                #print("No QTabWidget found")
+                dprint("No QTabWidget found")
                 return
 
             tab_widget = tab_widgets[0]  # adjust if you have multiple
@@ -185,11 +241,11 @@ class Districts:
                 widget = tab_widget.widget(i)
                 if widget.objectName() == tab_name:
                     tab_widget.setCurrentIndex(i)
-                    #print(f"Switched to tab: {tab_name}")
+                    dprint(f"Switched to tab: {tab_name}")
                     return
 
-            #print(f"Tab not found: {tab_name}")
-        except:
+            dprint(f"Tab not found: {tab_name}")
+        except Exception:
             QgsMessageLog.logMessage(
                                     traceback.format_exc(),
                                     "Districts",
@@ -208,7 +264,7 @@ class Districts:
         self.run()
 
     def activeLayer(self,layer_name):
-        #print('active Layer: '+layer_name)
+        dprint('active Layer: '+layer_name)
         layer=QgsProject.instance().mapLayersByName(layer_name)
         if layer:
             iface.setActiveLayer(layer[0])
@@ -217,22 +273,22 @@ class Districts:
         layer = iface.activeLayer() 
         if layer and layer.isEditable() is False:
             layer.startEditing()
-            #print(f"Editing mode started for layer: {layer.name()}")
+            if debug_enabled(): dprint(f"Editing mode started for layer: {layer.name()}")
 
     def saveLayer(self):
         layer = iface.activeLayer() 
         if layer.isEditable():
             layer.commitChanges()
-            #print(f"Edits committed for layer: {layer.name()}")
+            if debug_enabled(): dprint(f"Edits committed for layer: {layer.name()}")
 
     def rollBackLayerEdits(self):
         layer = iface.activeLayer() 
         if layer.isEditable():
             layer.rollBack()
-            #print(f"Edits rolled back for layer: {layer.name()}")
+            if debug_enabled(): dprint(f"Edits rolled back for layer: {layer.name()}")
 
     def selectionMode(self):
-        #print('selection mode')
+        dprint('selection mode')
         iface.actionSelect().trigger()
         
     # noinspection PyMethodMayBeStatic
@@ -333,14 +389,75 @@ class Districts:
             text=self.tr(u'Districts Modeler'),
             callback=self.run,
             parent=self.iface.mainWindow())
+        # AI connection (OpenSpec ai-mcp-connection): off at every start, the user switches it on
+        self.ai_bridge = None
+        self.action_ai = self.add_action(
+            self.icon_path,
+            text=tr_msg('AI connection (MCP)'),
+            callback=self.toggleAiConnection,
+            add_to_toolbar=False,
+            parent=self.iface.mainWindow())
+        self.action_ai.setCheckable(True)
+        self.add_action(
+            self.icon_path,
+            text=tr_msg('MCP configuration ...'),
+            callback=self.showMcpConfiguration,
+            add_to_toolbar=False,
+            parent=self.iface.mainWindow())
+        try:
+            showDraftNotice(self.iface.messageBar(), self.plugin_dir, self.locale, MessageInfo)
+        except Exception as e:
+            QgsMessageLog.logMessage(f'draft notice: {e}', 'Districts Modeler')
+
+    def toggleAiConnection(self, checked):
+        from .mcp.bridge import Bridge
+        bridge = self.ai_bridge
+        if checked:
+            try:
+                if bridge is None:
+                    bridge = self.ai_bridge = Bridge(self)
+                port = bridge.start()
+                self.iface.messageBar().pushMessage(tr_msg('AI connection'), tr_msg('switched on (127.0.0.1:{}); the AI tools only read.').format(port), level=MessageInfo)
+            except Exception as e:
+                self.action_ai.setChecked(False)
+                self.iface.messageBar().pushMessage(tr_msg('AI connection'), str(e), level=MessageCritical)
+        elif bridge is not None:
+            bridge.stop()
+            self.iface.messageBar().pushMessage(tr_msg('AI connection'), tr_msg('switched off.'), level=MessageInfo)
+
+    def addAiTab(self):
+        """tab 'AI assistant' (OpenSpec ai-chat-panel): created with the dialog, so a conversation lasts for the QGIS session"""
+        try:
+            from .ai.chat_widget import AiAssistantTab
+            self.ai_tab = AiAssistantTab(self)
+            self.ai_tab.setObjectName('tab_ai_assistant')
+            self.dlg.tabWidget.addTab(self.ai_tab, tr_msg('AI assistant'))
+        except Exception:
+            # the plugin works without the assistant
+            QgsMessageLog.logMessage(traceback.format_exc(), "Districts", MessageCritical)
+
+    def showMcpConfiguration(self):
+        from .mcp.config_dialog import McpConfigDialog
+        try:
+            self.dlg_mcpConfig = McpConfigDialog(self.iface.mainWindow())
+            self.dlg_mcpConfig.show()
+        except Exception as e:
+            self.iface.messageBar().pushMessage(tr_msg('AI connection'), str(e), level=MessageCritical)
 
     def unload(self):
         """Removes the plugin menu item and icon from QGIS GUI."""
+        bridge = getattr(self, 'ai_bridge', None)
+        if bridge is not None:
+            bridge.stop()
+            self.ai_bridge = None
         for action in self.actions:
             self.iface.removePluginMenu(
                 self.tr(u'&Districts Modeler'),
                 action)
             self.iface.removeToolBarIcon(action)
+        removeTranslators(self.translators)
+        self.translators = []
+        shutdownDebugLog()
 
     def openMenu(self, position):
         """Function to add right click menu to treeview item"""
@@ -373,21 +490,25 @@ class Districts:
 
     def treeItem_addDialog(self,level, mdlIdx):
         """Project version add dialog --> connects to the TreeItem_Add function, which does the adding"""
-        #print('Add dialog started')
+        dprint('Add dialog started')
         if self.conn:
+            if not checkPostgresqlInstallation(self.config, self.dlg):
+                return
             title=tr('@default','add_child_version')
             label_text=tr('@default','child_version_name')
             self.dlg_addVersion = IDA_Districts_NameDialog(title,label_text,'','')
-            self.dlg_addVersion.btn_ok.clicked.connect(lambda: treeItem_add(level,mdlIdx,self.dlg_addVersion,self))
+            self.dlg_addVersion.btn_ok.clicked.connect(lambda: runWithButtonDisabled(self.dlg_addVersion.btn_ok,treeItem_add,level,mdlIdx,self.dlg_addVersion,self))
             self.dlg_addVersion.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_addVersion))
             self.dlg_addVersion.show()               
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def treeItem_saveAsDialog(self,level, mdlIdx):
         """Project version Save As dialog --> connects to the TreeItem_SaveAs function, which does the Save As"""
-        #print('Save As dialog started')
+        dprint('Save As dialog started')
         if self.conn:
+            if not checkPostgresqlInstallation(self.config, self.dlg):
+                return
             title=tr('@default','save_project_version_as')
             label_text=tr('@default','project_version_name')
             self.dlg_saveAsVersion = IDA_Districts_NameDialog(title,label_text,'','')
@@ -395,22 +516,22 @@ class Districts:
             self.dlg_saveAsVersion.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_saveAsVersion))
             self.dlg_saveAsVersion.show()               
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def showDeleteVersionDialog(self):
         try:
-            #print(self.model)
-            #print(self.dlg.treeViewVersions.selectedIndexes())
+            dprint(self.model)
+            if debug_enabled(): dprint(self.dlg.treeViewVersions.selectedIndexes())
             item=self.model.itemFromIndex(self.dlg.treeViewVersions.selectedIndexes()[0])
-            #print(item)
+            dprint(item)
             self.deleteVersionDialog(item)
-        except:
-            iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
-            #print('No item selected!')
+        except Exception:
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
+            dprint('No item selected!')
 
     def deleteVersionDialog(self,item):
         """Delete project version dialog"""
-        #print('Delete project version dialog started')
+        dprint('Delete project version dialog started')
         versionName=item.text()
         if self.conn_postgres != '':
             title=tr('@default','delete_version')
@@ -420,7 +541,7 @@ class Districts:
             self.dlg_deleteVersion.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_deleteVersion))
             self.dlg_deleteVersion.show()               
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
             
     def addBaseVersionDialog(self):
@@ -433,16 +554,16 @@ class Districts:
             self.dlg_addBase.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_addBase))
             self.dlg_addBase.show()               
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def loadSelectedVersion(self):
         try:
             mdlIdx=self.dlg.treeViewVersions.selectedIndexes()[0]
             item=self.model.itemFromIndex(mdlIdx)
             treeItem_load(item, mdlIdx,self)
-        except:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
-            #print('No item selected!')
+        except Exception:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
+            dprint('No item selected!')
 
     def renameVersion(self):
         try:
@@ -454,13 +575,13 @@ class Districts:
                 index = index.parent()
                 level += 1
             self.treeItem_renameDialog(level, mdlIdx,item)
-        except:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
-            #print('No item selected!')
+        except Exception:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
+            dprint('No item selected!')
 
     def treeItem_renameDialog(self, level, mdlIdx,item):
         """Project version rename dialog --> connects to the TreeItem_Rename function, which does the renameing"""
-        #print('Rename dialog started')
+        dprint('Rename dialog started')
         title=tr('@default','rename_version')
         label_text=tr('@default','new_version_name')
         if self.conn:
@@ -470,10 +591,10 @@ class Districts:
             self.dlg_renameVersion.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_renameVersion))
             self.dlg_renameVersion.show()               
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def fileDialog(self,dlg,dir,extensions):
-        #print(dir)
+        dprint(dir)
         filename, _filter = QFileDialog.getOpenFileName(
             dlg, tr('@default','select_file'),dir, extensions)
         if filename:
@@ -490,7 +611,7 @@ class Districts:
             lineEdit.setText(standardizePath(folder)) 
     
     def openImportDlg(self,default_path='',title='',ok_fn='',extensions=''):
-        #print(default_path)
+        dprint(default_path)
         if self.conn:
             if self.config['versionName']:
                 self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
@@ -501,41 +622,46 @@ class Districts:
                 self.dlg_import.btn_fileDialog.clicked.connect(lambda: self.fileDialog(self.dlg_import,default_path,extensions))            
                 self.dlg_import.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)           
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)        
 
-    def importBuildingsFromOSM(self,dlg):
+    def openImportOSMDlg(self):
         if self.conn:
             if self.config['versionName']:
-                osmBuildingsFileName=dlg.lineEditFileName.text()
-                clearOldBuildings=dlg.checkBoxClearOldFeatures.isChecked()     
-                dlg.process_running=True
-                self.worker_importBuildings = WorkerOSMBuildingsImport(filePath=osmBuildingsFileName,clearOldFeatures=clearOldBuildings,config=self.config,plugin_dir=self.plugin_dir)
-                QThreadPool.globalInstance().start(self.worker_importBuildings)
-                self.worker_importBuildings.signals.error.connect(show_error_message)
-                self.worker_importBuildings.signals.progress.connect(dlg.update_progress)    
-                self.worker_importBuildings.signals.finished.connect(lambda s: dlg.update_finished(s,self.dlg))    
+                self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
+                self.dlg_osm_import=ImportOSMDlg()
+                self.dlg_osm_import.btn_import.clicked.connect(lambda: self.importFromOSM(self.dlg_osm_import))
+                self.dlg_osm_import.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_osm_import))
+                
+                self.dlg_osm_import.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)           
+
+    def importFromOSM(self,dlg):
+        if self.conn:
+            if self.config['versionName']:
+                if not dlg.checkBox_buildings.isChecked() and not dlg.checkBox_streets.isChecked():
+                    self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('Please select an import option!'), level=MessageInfo)
+                    return
+                importType='both' if dlg.checkBox_buildings.isChecked() and dlg.checkBox_streets.isChecked() else ('buildings' if dlg.checkBox_buildings.isChecked() else 'streets')
+                clearOldBuildings=dlg.checkBoxClearOldFeatures.isChecked()
+                
+                dlg.progress.setValue(1)
+                dlg.process_running=True
+                self.worker_importOSM = WorkerOSMImport(clearOldFeatures=clearOldBuildings,config=self.config,plugin_dir=self.plugin_dir,importType=importType,bbox=get_overpass_bbox())
+                QThreadPool.globalInstance().start(self.worker_importOSM)
+                self.worker_importOSM.signals.error.connect(show_error_message)
+                self.worker_importOSM.signals.progress.connect(dlg.update_progress)    
+                self.worker_importOSM.signals.finished.connect(lambda s: dlg.update_finished(s,self.dlg))    
+            else:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
   
-    def importStreetsFromOSM(self,dlg):
-        if self.conn:
-            if self.config['versionName']:
-                osmStreetFileName=dlg.lineEditFileName.text()
-                clearOldStreets=dlg.checkBoxClearOldFeatures.isChecked() 
-                dlg.process_running=True
-                self.worker_importStreets = WorkerOSMStreetsImport(filePath=osmStreetFileName,clearOldFeatures=clearOldStreets,config=self.config,plugin_dir=self.plugin_dir)
-                QThreadPool.globalInstance().start(self.worker_importStreets) 
-                self.worker_importStreets.signals.error.connect(show_error_message)
-                self.worker_importStreets.signals.progress.connect(dlg.update_progress)
-                self.worker_importStreets.signals.finished.connect(lambda s: dlg.update_finished(s,self.dlg))
-            else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
-        else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+
         
     def importElevationData(self,dlg):
         if self.conn:
@@ -547,17 +673,12 @@ class Districts:
                 QThreadPool.globalInstance().start(self.worker_importElevevationData) 
                 self.worker_importElevevationData.signals.error.connect(show_error_message)
                 self.worker_importElevevationData.signals.progress.connect(dlg.update_progress)
-                self.worker_importElevevationData.signals.finished.connect(lambda s: dlg.update_finished(s,self.dlg))
+                self.worker_importElevevationData.signals.finished.connect(lambda s: dlg.update_finished('elevation data',self.dlg,message=s))
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)     
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)     
         
-    def show_manageClimateTemplate(self):
-        if not checkIDADistrictsInstallation(self.config):
-            return
-        openClimateMacro(self)
-
     def show_setClimateVersionDialog(self):
         """ show set climate dialog"""
         if self.conn:
@@ -570,9 +691,9 @@ class Districts:
                 self.dlg_climate.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_climate))
                 self.dlg_climate.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)        
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)        
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)     
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)     
 
     def show_exportResources(self):
         """ show export resources dialog"""
@@ -584,7 +705,7 @@ class Districts:
             self.dlg_exportResources.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_exportResources))
             self.dlg_exportResources.show()     
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def show_importResources(self):
         """ show import resources dialog"""
@@ -596,7 +717,7 @@ class Districts:
             self.dlg_importResources.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_importResources))
             self.dlg_importResources.show()     
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)     
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)     
 
     def showExportProject(self):
         if self.conn:
@@ -605,12 +726,12 @@ class Districts:
             self.dlg_export.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_export))
             self.dlg_export.show()               
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
   
 
     def importProject(self):
         """ import a project from a sql file and write the data center and modelling files to the folders"""
-        #print("--importProject--")
+        dprint("--importProject--")
         if self.cur_postgres:
             zip_file, _ = QFileDialog.getOpenFileName(
                 self.dlg,
@@ -631,12 +752,12 @@ class Districts:
                 self.worker_import.signals.finished.connect(lambda: finishedImportProject(dlg=None,main=self,projectName=zip_file.split('\\')[-1].split('.')[0]))                  
                 QThreadPool.globalInstance().start(self.worker_import)    
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
 
     def deleteProjectDialog(self):
         """Delete project dialog --> connects to the deleteProject function, which deletes the project"""
-        #print('--deleteProjectDialog--')
+        dprint('--deleteProjectDialog--')
         projectName=self.dlg.selectProject.currentText()
         if self.conn_postgres != '':
             if projectName:
@@ -647,12 +768,27 @@ class Districts:
                 self.dlg_deleteProject.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_deleteProject))
                 self.dlg_deleteProject.show()               
             else:
-                iface.messageBar().pushMessage("Info", tr('@default','no_project_selected'), level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_project_selected'), level=MessageInfo)
         else:
-            iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+
+    def showSaveProjectAs(self):
+        """Save the active project under a new name (copy of its database and project folder)"""
+        if not self.cur_postgres or self.dlg.projectNames is None:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['projectName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_project_selected'), level=MessageInfo)
+            return
+        if not checkPostgresqlInstallation(self.config, self.dlg):
+            return
+        self.dlg_saveProjectAs=ProjectSaveAsDialog(self.config['projectName'])
+        self.dlg_saveProjectAs.btn_ok.clicked.connect(lambda: saveProjectAs(self.dlg_saveProjectAs,self))
+        self.dlg_saveProjectAs.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_saveProjectAs))
+        self.dlg_saveProjectAs.show()
 
     def importPointLayer(self):
-        #print('Import plant or customer from point layer')
+        dprint('Import plant or customer from point layer')
         if self.conn:
             if self.config['versionName']:
                 self.dlg_importPointLayer=ImportPointLayer(self.config,self.plugin_dir)
@@ -662,9 +798,9 @@ class Districts:
                 self.dlg_importPointLayer.btn_cancel.pressed.connect(lambda: closeDialog(self.dlg_importPointLayer))
                 self.dlg_importPointLayer.show()     
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)   
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)   
 
     def showGeneratePipebundleTyps(self,dlg):
         """Generate pipe bundle types based on layer attributes"""
@@ -675,10 +811,10 @@ class Districts:
             self.dlg_pipeBundleEditor.btn_generate.pressed.connect(lambda: generatePipebundleTyps(dlg,self.dlg_pipeBundleEditor, layer,self))
             self.dlg_pipeBundleEditor.show() 
         else:
-            iface.messageBar().pushMessage("Info", tr('@default','no_layer_selected'), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_layer_selected'), level=MessageInfo)
             
     def importNetworkTopologyFromLayer(self):
-        #print('Import Network topology from layer')
+        dprint('Import Network topology from layer')
         if self.conn:
             if self.config['versionName']:
                 self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
@@ -690,13 +826,20 @@ class Districts:
                 self.dlg_importNetworkTopologyFromLayer.btn_generate_pipe_bundles.pressed.connect(lambda: self.showGeneratePipebundleTyps(self.dlg_importNetworkTopologyFromLayer))
                 self.dlg_importNetworkTopologyFromLayer.show() 
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)   
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)   
            
     def showCreateNewProject(self):
         """Creates a new Project"""
-        
+        # the postgres connection may have failed at startup (e.g. DB server not running yet) -> try again
+        if not self.cur_postgres or self.dlg.projectNames is None:
+            self.conn_postgres,self.cur_postgres,self.dlg.projectNames=connectDBPostgres(self.config,self.dlg)
+        if not self.cur_postgres or self.dlg.projectNames is None:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not checkPostgresqlInstallation(self.config, self.dlg):
+            return
         self.dlg_createNewProject=NewProjectDlg(self.dlg,self.config)
         self.dlg_createNewProject.btn_ok.clicked.connect(lambda: createNewProject(self.dlg_createNewProject,self))
         self.dlg_createNewProject.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_createNewProject))
@@ -706,7 +849,7 @@ class Districts:
         """Open Wiki page"""
         try:
             tab_name=self.dlg.tabWidget.currentWidget().objectName()
-            #print(tab_name)
+            dprint(tab_name)
                 
             if tab_name=='tab_project_handling':
                 url="https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/Districts_help/Districts_Modeler_help/Districts_Project_handling/"
@@ -720,9 +863,19 @@ class Districts:
                 url="https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/Districts_help/Districts_Modeler_help/Districts_Modeling-Simulation/"
             elif tab_name=='tab_results_visualization':
                 url="https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/Districts_help/Districts_Modeler_help/Districts_Results-Visualization/"
-        except:
+        except Exception:
             url = "https://equa.cloud.xwiki.com/xwiki/bin/view/IDA_Districts/Districts_GS/"
         webbrowser.open(url)
+
+    def saveAiKey(self, dlg, settings):
+        """the API key of the settings dialog into the QGIS authentication database; an empty field keeps the stored key"""
+        from .ai.access import storeApiKey
+        key = dlg.lineEdit_aiKey.text().strip()
+        if not key and not dlg.checkBox_aiKeyRemove.isChecked():
+            return
+        auth_id = storeApiKey(self.config, '' if dlg.checkBox_aiKeyRemove.isChecked() else key)
+        settings.setValue("ai_auth_id", auth_id)
+        self.config['ai_auth_id'] = auth_id
 
     def showDistrictsSettings(self):
         """Show districts settings"""
@@ -736,7 +889,7 @@ class Districts:
         """ show the efaultsLinesDialog"""
         if self.conn:
             defaults=getDefaults("lines",self.cur,self.config)
-            #print(defaults)
+            dprint(defaults)
             self.dlg_defaultsLines=DefaultsDialog('line',tr('@default','defaults_layer_lines'),[{'label': tr('@default','type'),'value': ['type',0,'general']},{'label': tr('@default','pipe_bundle'),'value': ['pipe_bundle_type_id',0,'general']},{'label': tr('@default','network'),'value': ['network',0,'general']}],self.cur)
             self.dlg_defaultsLines.btn_ok.clicked.connect(lambda: writeDefaultsToDB(self.dlg_defaultsLines,'lines',self.cur,self.config,self.plugin_dir,self))
             self.dlg_defaultsLines.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_defaultsLines))
@@ -747,7 +900,7 @@ class Districts:
         """ show the efaultsLinesDialog"""
         if self.conn:
             defaults=getDefaults("customers",self.cur,self.config)
-            #print(defaults)
+            dprint(defaults)
             self.dlg_defaultsCustomers=DefaultsDialog('customer',tr('@default','defaults_layer_customers'),[{'label': tr('@default','template'),'value': ['template',0,'general']}],self.cur)
             self.dlg_defaultsCustomers.btn_ok.clicked.connect(lambda: writeDefaultsToDB(self.dlg_defaultsCustomers,'customers',self.cur,self.config,self.plugin_dir,self))
             self.dlg_defaultsCustomers.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_defaultsCustomers))
@@ -766,11 +919,12 @@ class Districts:
 
     def manageConnections(self):
         if self.conn:
-            #print('Manage connections')
+            dprint('Manage connections')
             dropdowns=[[1,'public','prefered_conn_dir','id','name']]
             checkBoxes=[2]
             columns='(id,type,p_ctrl,temp,p,mdot,description)'
             dlg = ConnectionsDialog(tr('@default','connections'),[tr('@default','connection_id'),tr('@default','type'),tr('@default','massflow_set_asboundary_condition'),tr('@default','design_temperature'),tr('@default','design_pressure'),tr('@default','design_massflow'),tr('@default','description')])
+            self.dlg_connections = dlg  # keep a reference (a dialog without parent is deleted by the garbage collector)
             dlg.btn_ok.clicked.connect(lambda: saveConnectionsTable(dlg,'connections',columns,dropdowns,False,checkBoxes,self))
             dlg.btn_cancel.clicked.connect(lambda: closeDialog(dlg))
             dlg.btn_delete.clicked.connect(lambda: deleteTableRowTrace(dlg,True))
@@ -781,13 +935,18 @@ class Districts:
 
     def showImportMeasurements(self):                  
         if self.conn:
-            self.dlg_importMeasurements=ImportMeasuremntsDialog()
-            
-            self.dlg_importMeasurements.btn_file_source.clicked.connect(lambda: dataSourceDialog(self.dlg_importMeasurements,tr('@default','select_file'),'file'))
-            self.dlg_importMeasurements.btn_dir_source.clicked.connect(lambda: dataSourceDialog(self.dlg_importMeasurements,tr('@default','select_directory'),'directory'))
-            self.dlg_importMeasurements.btn_import.clicked.connect(lambda: importMeasurementData(self.dlg_importMeasurements,self.config,self.cur,self.plugin_dir,self.conn))
-            self.dlg_importMeasurements.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_importMeasurements))
-            self.dlg_importMeasurements.show()
+            if self.config['versionName']:
+                self.dlg_importMeasurements=ImportMeasuremntsDialog()
+                
+                self.dlg_importMeasurements.btn_file_source.clicked.connect(lambda: dataSourceDialog(self.dlg_importMeasurements,tr('@default','select_file'),'file'))
+                self.dlg_importMeasurements.btn_dir_source.clicked.connect(lambda: dataSourceDialog(self.dlg_importMeasurements,tr('@default','select_directory'),'directory'))
+                self.dlg_importMeasurements.btn_import.clicked.connect(lambda: importMeasurementData(self.dlg_importMeasurements,self.config,self.cur,self.plugin_dir,self.conn))
+                self.dlg_importMeasurements.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_importMeasurements))
+                self.dlg_importMeasurements.show()
+            else:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)   
         
     def manageConnectionTypes(self):
         if self.conn:
@@ -799,11 +958,12 @@ class Districts:
 
     def managePipeBundlesTypes(self):
         if self.conn:
-            show_TableDialog(main=self,title=tr('@default','pipe_bundle'),table='pipe_bundle_types',headers=[tr('@default','pipe_bundle_id'),tr('@default','investment_costs'),tr('@default','operating_costs'),tr('@default','description')],columns='(id,invest_costs,operation_costs,description)', openFn=show_TableCurrentRowDialog, openFnArg=['bundle_pipes',['sequence','pipe_id','x','y','ambient'],[tr('@default','sequence'),tr('@default','pipe_id'),tr('@default','x_coord'),tr('@default','y_coord'),tr('@default','ambient')],'WHERE pipe_bundle_type_id =','ORDER BY sequence',[[1,'public','pipes','id','name'],[4,'public','pipe_ambient','id','ambient']],False,'',False,False,[0]]) 
+            show_TableDialog(main=self,title=tr('@default','pipe_bundle'),table='pipe_bundle_types',headers=[tr('@default','pipe_bundle_id'),tr('@default','description')],columns='(id,description)', openFn=show_TableCurrentRowDialog, openFnArg=['bundle_pipes',['sequence','pipe_id','x','y','ambient'],[tr('@default','sequence'),tr('@default','pipe_id'),tr('@default','x_coord'),tr('@default','y_coord'),tr('@default','ambient')],'WHERE pipe_bundle_type_id =','ORDER BY sequence',[[1,'public','pipes','id','name'],[4,'public','pipe_ambient','id','ambient']],False,'',False,False,[0]]) 
             
     def manageMaterials(self):
         if self.conn:
-            show_TableDialog(main=self,title=tr('@default','materials'),table='materials',headers=[tr('@default','id'),tr('@default','name'),tr('@default','thermal_conductivity'),tr('@default','specific_heat'),tr('@default','density')],columns='(id,name,thermal_conductivity_w7mkelvin,specific_heat_j7kgkelvin,density_kg7m3)') 
+            ensureMaterialMechanicalColumns(self.cur)  # projects created before do not have the mechanical properties
+            show_TableDialog(main=self,title=tr('@default','materials'),table='materials',headers=[tr('@default','id'),tr('@default','name'),tr('@default','thermal_conductivity'),tr('@default','specific_heat'),tr('@default','density')]+[tr('@default',col) for col in MATERIAL_MECHANICAL_COLUMNS],columns='(id,name,thermal_conductivity_w7mkelvin,specific_heat_j7kgkelvin,density_kg7m3,{})'.format(','.join(MATERIAL_MECHANICAL_COLUMNS))) 
 
     def managePipeConstructions(self):
         if self.conn:
@@ -811,7 +971,145 @@ class Districts:
 
     def managePipes(self):
         if self.conn:
-            show_TableDialog(main=self,title=tr('@default','pipes'),table='pipes',headers=[tr('@default','id'),tr('@default','name'),tr('@default','inner_diameter'),tr('@default','absolute_roughness'),tr('@default','pipe_construction_id'),tr('@default','pipe_costs'),tr('@default','description')],columns='(id,name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description)',dropdowns=[[4,'public','pipe_constructions','id','name']]) 
+            ensurePipeTwinColumns(self.cur)  # projects created before do not have the series and the twin pipe casing
+            ensurePipeCostColumns(self.cur)  # nor maintenance, lifetime, p_max and example
+            ensurePipeSeriesTables(self.cur)  # nor the bend radius
+            show_TableDialog(main=self,title=tr('@default','pipes'),table='pipes',headers=[tr('@default','id'),tr('@default','name'),tr('@default','inner_diameter'),tr('@default','absolute_roughness'),tr('@default','pipe_construction_id'),tr('@default','pipe_costs'),tr('@default','description'),tr('@default','pipe_series'),tr('@default','casing_construction_id'),tr_msg('Maintenance [%/a]'),tr_msg('Lifetime [a]'),tr_msg('p max [bar]'),tr_msg('Example values'),tr_msg('Min. bend radius [m]')],columns='(id,name,innerpipediameter,piperoughnessfactor,pipe_construction_id,costs,description,series,casing_construction_id,maintenance_pct,lifetime_a,p_max_bar,example,min_bend_radius_m)',dropdowns=[[4,'public','pipe_constructions','id','name']])
+
+    def managePipeSeries(self):
+        if self.conn:
+            ensurePipeSeriesTables(self.cur)
+            old_names=pipeSeriesNames(self.cur)
+            show_TableDialog(main=self,title=tr_msg('Pipe series'),table='pipe_series',
+                headers=[tr('@default','id'),tr_msg('Name'),tr_msg('System type'),tr_msg('Standard'),tr_msg('T max continuous [°C]'),tr_msg('T max peak [°C]'),
+                         tr_msg('T min [°C]'),tr_msg('Allowed axial stress [N/mm²]'),tr_msg('Safety factor'),tr('@default','description')],
+                columns='(id,name,system_type,standard,t_max_continuous_c,t_max_peak_c,t_min_c,sigma_ax_max_n7mm2,safety_factor,description)',
+                dropdowns=[[2,None,('',)+tuple(PIPE_SERIES_SYSTEM_TYPES)]],
+                ok_fn=renamePipeSeries,ok_fn_arg=[self.cur,old_names],openFn=show_TableCurrentRowDialog,
+                openFnArg=['pipe_series_pressure_ratings',['years','temperature_c','pressure_bar'],[tr_msg('Operating time [a]'),tr_msg('Temperature [°C]'),tr_msg('Pressure [bar]')],
+                           'WHERE series_id =','ORDER BY years, temperature_c',[],False,'',False,False,[]])
+
+    def manageGroundCollectors(self):
+        if self.conn:
+            from .ground_collectors_dialog import GroundCollectorsDialog
+            self.dlg_ground_collectors=GroundCollectorsDialog(self)
+            self.dlg_ground_collectors.show()
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+
+    def manageStaticsParameters(self):
+        if self.conn:
+            ensureStaticsParameters(self.cur)
+            show_TableDialog(main=self,title=tr_msg('Statics parameters'),table='public.statics_parameters',
+                headers=[tr('@default','id'),tr_msg('Parameter'),tr_msg('Value'),tr_msg('Unit'),tr('@default','description'),tr_msg('Source')],
+                columns='(id,key,value,unit,description,source)',dropdowns=[],deactivated=[0,1,3,4,5])
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+
+    def buildStaticsModel(self):
+        """Builds the statics model of the loaded version, loads its layer group and shows the report."""
+        if not self.conn:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['versionName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+            return
+        try:
+            report=buildStaticsModelTables(self.cur,self.config['versionName'])
+        except Exception as e:
+            QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageCritical)
+            self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('Building the statics model failed: {}').format(e), level=MessageCritical)
+            return
+        loadStaticsLayers(self.config)
+        #a shown result group follows the new model state ("out of date")
+        refreshStaticsResultLayers(self.config,self.cur)
+        summary,details=formatReport(report)
+        #not modal: the user checks the report against the map
+        self.dlg_staticsReport=QMessageBox(self.dlg)
+        self.dlg_staticsReport.setWindowTitle(tr_msg('Statics model'))
+        self.dlg_staticsReport.setText(summary)
+        self.dlg_staticsReport.setDetailedText(details)
+        self.dlg_staticsReport.setModal(False)
+        self.dlg_staticsReport.show()
+
+    def calculateStatics(self):
+        """Calculates the rigid steel pipes of the loaded version in the background and shows the report."""
+        if not self.conn:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['versionName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+            return
+        if getattr(self, 'statics_task', None) is not None:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('The statics calculation is already running.'), level=MessageInfo)
+            return
+        state=statics_solve_db.sdb.modelState(self.cur,self.config['versionName'])
+        if state!=statics_solve_db.sdb.STATE_CURRENT:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('The statics model is {}; build it first.').format(
+                tr_msg(state)), level=MessageInfo)
+            return
+        #the task gets a connection of its own, opened here: the authentication manager belongs to the main thread
+        conn=dbConnect(self.config,True)
+        if not conn:
+            return
+        version=self.config['versionName']
+
+        def done(ok,payload):
+            self.statics_task=None
+            progress_dlg=getattr(self,'dlg_staticsProgress',None)
+            if progress_dlg is not None:
+                if ok:
+                    progress_dlg.finish(True,statics_solve_db.formatReport(payload['summary'],[])[0])
+                elif payload is None:
+                    progress_dlg.finish(False,tr_msg('Statics calculation cancelled; the previous results are kept.'))
+                elif payload[0]=='refused':
+                    progress_dlg.finish(False,tr_msg('The statics model is {}; build it first.').format(tr_msg(payload[1])))
+                else:
+                    progress_dlg.finish(False,tr_msg('The statics calculation failed; the previous results are kept. See the message log.'))
+            if ok:
+                results_dlg=getattr(self,'dlg_staticsResults',None)
+                if results_dlg is not None and results_dlg.isVisible():
+                    results_dlg.refresh(load_layers=True)
+                else:
+                    loadStaticsResultLayers(self.config,self.cur)
+            elif payload is None:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('Statics calculation cancelled; the previous results are kept.'), level=MessageInfo)
+            elif payload[0]=='refused':
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('The statics model is {}; build it first.').format(tr_msg(payload[1])), level=MessageInfo)
+            else:
+                QgsMessageLog.logMessage(payload[1],"Districts",MessageCritical)
+                self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('The statics calculation failed; the previous results are kept. See the message log.'), level=MessageCritical)
+        self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done,periods=loadPeriods(self.config))
+        from .statics_progress_dialog import StaticsProgressDialog
+        from .utility_functions.iteration_report import openReport
+        previous=getattr(self,'dlg_staticsProgress',None)
+        if previous is not None:
+            previous.close()
+        progress_window=StaticsProgressDialog(self.statics_task,version,self.dlg)
+        progress_window.btn_report.clicked.connect(lambda: openReport(progress_window,self.cur,self.config,'statics'))
+        self.dlg_staticsProgress=progress_window
+        progress_window.show()
+        QgsApplication.taskManager().addTask(self.statics_task)
+
+    def showStaticsResults(self):
+        """Opens the results dialog of the loaded version; it loads the result group."""
+        if not self.conn:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['versionName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+            return
+        from .statics_results_dialog import StaticsResultsDialog
+        previous=getattr(self,'dlg_staticsResults',None)
+        if previous is not None:
+            previous.close()
+        self.dlg_staticsResults=StaticsResultsDialog(self)
+        self.dlg_staticsResults.show()
+
+    def manageEconomicScenarios(self):
+        if self.conn:
+            self.dlg_economicScenarios=EconomicScenariosDialog(self)
+            self.dlg_economicScenarios.show()
 
     def manageTemplates(self,type):
         if self.conn:
@@ -824,66 +1122,66 @@ class Districts:
                 columns='(id,liq_type,t_freeze,t_ref,description)'
                 show_TableDialog(main=self,title=tr('@default','networks'),table='"{}".network'.format(self.config['versionName']),headers=headers,columns=columns,ok_fn=loadFeatureLayer,ok_fn_arg=[self.config['versionName'],self.config,self.plugin_dir,'lines',self.cur],deactivated=[],dropdowns=[[1,'public','liquids','id','liquid']]) 
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)   
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)   
             
     def pipeLayingAlgorithm(self):
-        #print('--pipeLayingAlgorithm--')
+        dprint('--pipeLayingAlgorithm--')
         if self.conn:
             if self.config['versionName']:
                 self.dlg_pipeLayingAlgorithm=PipeLayingDialog(self.config,self.plugin_dir)
                 self.dlg_pipeLayingAlgorithm.show()   
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)   
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)   
             
     def generateNetworkTopology(self):
         """ Generate network topology"""
-        #print('--generateNetworkTopology--')
+        dprint('--generateNetworkTopology--')
         if self.conn:
             if self.config['versionName']:
                 self.window_topology=NetworkTopologyDialog(self.config,self.plugin_dir)
                 self.window_topology.show() 
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def pipeSizing(self):
         """Pipe sizing"""
-        #print('--pipeSizing--')
+        dprint('--pipeSizing--')
         if self.conn: 
             if self.config['versionName']:
                 self.dlg_pipeSizing=PipeSizingDlg(self.config,self.plugin_dir,self.cur)
                 self.dlg_pipeSizing.btn_save.pressed.connect(lambda: savePipeSizingResults(self.config,self.conn,self.dlg_pipeSizing))
-                self.dlg_pipeSizing.btn_start.pressed.connect(lambda: startPipeSizing(self.config,self.dlg_pipeSizing,self.plugin_dir))
+                self.dlg_pipeSizing.btn_start.pressed.connect(lambda: runWithButtonDisabled(self.dlg_pipeSizing.btn_start,startPipeSizing,self.config,self.dlg_pipeSizing,self.plugin_dir))
                 self.dlg_pipeSizing.btn_reject.pressed.connect(lambda: rejectPipeSizingResults(self.config,self.conn,self.dlg_pipeSizing))
                 
                 loadPipes(self.config, self.cur,self.dlg_pipeSizing)
                 self.dlg_pipeSizing.show()  
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
         
     
     def mapFeatures(self):
         """Map Features to lines"""
-        #print('--mapFeatures--')
+        dprint('--mapFeatures--')
         if self.conn:
             if self.config['versionName']:
                 self.window_mapPlants=MapFeaturesDialog(self.config,self.plugin_dir)
                 self.window_mapPlants.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
             
     def setProjectConfig(self):
         """ open Dialog to set Project configuration data"""
-        #print("Project config dialog")
+        dprint("Project config dialog")
         self.dlg_projectConfig = ProjectConfigDialog()
         self.dlg_projectConfig.btn_ok.clicked.connect(lambda: saveProjectConfigSettings(self.dlg_projectConfig,self))
         self.dlg_projectConfig.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_projectConfig))
@@ -898,8 +1196,8 @@ class Districts:
         settings.setValue("pathProjects",pathProjects)
         if not os.path.exists(pathProjects):
             dlg_question = QMessageBox(dlg)
-            dlg_question.setWindowTitle('IDA Project Path does not exist!')
-            dlg_question.setText("""Do you want to create the project folder?""")
+            dlg_question.setWindowTitle(tr_msg('IDA Project Path does not exist!'))
+            dlg_question.setText(tr_msg("Do you want to create the project folder?"))
             dlg_question.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
             dlg_question.setIcon(QMessageBox.Icon.Question)
             button = dlg_question.exec()
@@ -913,12 +1211,15 @@ class Districts:
         pathPostgresql=standardizePath(dlg.lineEdit_pathPostgresql.text())
         if not os.path.exists(pathDistricts):
             self.config['pathDistricts']=pathDistricts
-            self.iface.messageBar().pushMessage("Info", "IDA Districts Path does not exist!", level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("IDA Districts Path does not exist!"), level=MessageInfo)
             checkIDADistrictsInstallation(self.config)
+        # saved anyway: PostgreSQL may be installed later
+        checkPostgresqlInstallation({'pathPostgresql': pathPostgresql}, dlg)
         settings.setValue("pathDistricts", pathDistricts)
         settings.setValue("pathPostgresql", pathPostgresql)
-        settings.setValue("districts_api_delay", dlg.lineEdit_districts_api_delay.text())
-        settings.setValue("debug", dlg.checkBox_debug.checkState())
+        self.saveAiKey(dlg, settings)
+        settings.setValue("debug", dlg.checkBox_debug.isChecked())
+        settings.setValue("debug_console", dlg.checkBox_debug_console.isChecked())
         settings.setValue("autosave", dlg.groupBox_autosave.isChecked())
         settings.setValue("autosave_dt", dlg.lineEdit_autosave_dt.text())
         settings.setValue("exportInvokedFeatures", dlg.checkBox_exportInvokedFeatures.checkState())
@@ -927,16 +1228,15 @@ class Districts:
         settings.setValue("host", dlg.lineEdit_host.text())
         settings.setValue("port", dlg.lineEdit_port.text())
         try:
-            #print(dlg.auth_dict)
+            dprint(dlg.auth_dict)
             authId=dlg.auth_dict[dlg.comboBox_AuthId.currentText()]
             settings.setValue("auth_id", authId)
-        except:
+        except Exception:
             authId=''
             settings.setValue("auth_id", authId)
         settings.endGroup()
         
-        if dlg.checkBox_debug.isChecked() != self.config["debug"]:
-            switchDebugMode(True if dlg.checkBox_debug.isChecked() else False,self.plugin_dir)
+        configureDebugLog(dlg.checkBox_debug.isChecked(), dlg.checkBox_debug_console.isChecked())
       
         #check if db settings settings changed
         if self.config["auth_id"]!=authId or self.config["host"]!=dlg.lineEdit_host.text() or self.config["port"]!=dlg.lineEdit_port.text():
@@ -958,7 +1258,7 @@ class Districts:
         closeDialog(dlg)
         self.dlg.statusMessage.setText(tr('@default','settings_saved'))
 
-        #print("finished settings")
+        dprint("finished settings")
             
     def setTreeViewModel(self,data):
         self.model = QStandardItemModel()   
@@ -970,15 +1270,29 @@ class Districts:
         self.dlg.treeViewVersions.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)           
         
     def loadProject(self):
-        #print('--load project--')
+        dprint('--load project--')
+        # dialogs opened for the previous project/version are no longer valid
+        closeOtherDistrictsDialogs(self.dlg)
+        if not self.config['projectName']:
+            # no project selected (e.g. the last project was deleted): nothing to connect to
+            self.setTreeViewModel([])
+            self.dlg.labelActiveProject.setText('')
+            self.dlg.label_activeVersion.setText('')
+            self.dlg.btn_sridProject.setText('EPSG: ')
+            return
+        previousDB=self.conn.info.dbname if self.conn and not self.conn.closed else None
         self.conn=dbConnect(self.config,True)
-        #print(self.config)
-        #print(self.conn)
+        if previousDB and previousDB!=self.config['projectName']:
+            self.closeIdleConnections(previousDB)
+        dprint(self.config)
+        dprint(self.conn)
         if self.conn:
-            #print(self.config)
-            self.cur = self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)    
+            dprint(self.config)
+            self.cur = self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
+            # results of 'show data on map' of the previous session (layers + temp.result_vis_* tables)
+            dropResultVisTables(self.cur)
             data=getVersionData(self.cur)
-            #print(data)
+            dprint(data)
             self.setTreeViewModel(data)
             
             #timer if autosave
@@ -996,7 +1310,7 @@ class Districts:
             self.projectConfig = loadProjectConfig(self.config) 
             self.dlg.btn_sridProject.setText('EPSG: '+str(self.projectConfig['srid']))
             self.dlg.statusMessage.setText(tr('@default','project_loaded').format(self.config['projectName']))
-        except:
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
@@ -1005,8 +1319,8 @@ class Districts:
             
     def selectedProjectUpdated(self,index):
         """load selected project and write it to QSettings and update config"""
-        #print('--selectedProjectUpdated--')
-        #print(index)        
+        dprint('--selectedProjectUpdated--')
+        dprint(index)        
         self.config['projectName']=self.dlg.selectProject.currentText()
         self.config['versionName']=''
         write_plugin_settings(self.config)
@@ -1015,16 +1329,23 @@ class Districts:
         self.loadProject()
         self.dlg.update_progress(100)
         
+    def closeIdleConnections(self,dbName=None):
+        """Safety net: end idle connections of this plugin instance (dialogs/workers that did not close theirs).
+        Skipped while workers are running: a worker waiting between two queries is idle on the server too."""
+        if self.conn_postgres and not self.conn_postgres.closed and QThreadPool.globalInstance().activeThreadCount()==0:
+            closeIdleDistrictsConnections(self.cur_postgres,dbName=dbName)
+
     def closeDlg(self):
         if self.timer:
             self.timer.stop()
-            
+
+        self.closeIdleConnections()
         if self.conn_postgres:
             self.conn_postgres.close()    
-            #print('close postgres connection')
+            dprint('close postgres connection')
         if self.conn:
             self.conn.close()
-            #print('close project connection')   
+            dprint('close project connection')   
             
     def checkDBConnectionState(self):
         if self.conn_postgres:
@@ -1046,22 +1367,22 @@ class Districts:
                 self.dlg_modellingSettings.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_modellingSettings))
                 self.dlg_modellingSettings.show() 
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showRequestedOutputs(self):
         if self.conn:
             if self.config['versionName']:
                 self.requestedOutputs=loadRequestedOutputs(self.plugin_dir,self.config)
-                self.dlg_outputs=RequestedOutputsDialog(self.requestedOutputs)
-                self.dlg_outputs.btn_ok.clicked.connect(lambda: setRequestedOutputs(self.config,self.plugin_dir,self.dlg_outputs,self.requestedOutputs))
+                self.dlg_outputs=RequestedOutputsDialog(self.requestedOutputs,self.config,self.cur)
+                self.dlg_outputs.btn_ok.clicked.connect(lambda: runWithButtonDisabled(self.dlg_outputs.btn_ok,setRequestedOutputs,self.config,self.plugin_dir,self.dlg_outputs,self.requestedOutputs))
                 self.dlg_outputs.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_outputs))
                 self.dlg_outputs.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showParmMapping(self):
         if self.conn:
@@ -1075,22 +1396,22 @@ class Districts:
                 self.dlg_featureParm.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_featureParm))
                 self.dlg_featureParm.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def sensorSignals(self):
         """Create sensor signals for comunication between plants, customers and supervisory control"""
-        #print('Create sensor signals for comunication between plants, customers and supervisory control')
+        dprint('Create sensor signals for comunication between plants, customers and supervisory control')
         if self.conn:
             if self.config['versionName']:
                 if not checkIDADistrictsInstallation(self.config):
                     return
                 self.updateSensor=UpdateSensors(config=self.config,cur=self.cur,plugin_dir=self.plugin_dir,dlg_main=self.dlg)
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showFeatureModels(self):
         if self.conn:
@@ -1099,13 +1420,13 @@ class Districts:
                     return
                 self.invoke_features=InvokeFeatures(self.plugin_dir,self.config)
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showBuildModel(self):
         """ Build IDA subnetwork models; loop over subnetworks"""
-        #print('Build IDA model')
+        dprint('Build IDA model')
         if self.conn:
             if self.config['versionName']:
                 if not checkIDADistrictsInstallation(self.config):
@@ -1130,56 +1451,49 @@ class Districts:
                         self.dlg_buildModel.combo_submodels.setItemChecked(i+1,False)
                 self.dlg_buildModel.show()
                 self.dlg_buildModel.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_buildModel))
-                self.dlg_buildModel.btn_buildNetworkModel.clicked.connect(lambda: buildModel(self.dlg_buildModel,self))
+                self.dlg_buildModel.btn_buildNetworkModel.clicked.connect(lambda: runWithButtonDisabled(self.dlg_buildModel.btn_buildNetworkModel,buildModel,self.dlg_buildModel,self))
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showOpenModel(self,mode='network'):
         """ Show IDA submodels; loop over submodels"""
-        #print('Show IDA model')
+        dprint('Show IDA model')
         if self.conn:
             if self.config['versionName']:
                 if not checkIDADistrictsInstallation(self.config):
                     return
                 dir=self.config['pathProjects']+'{}\\versions\\{}'.format(self.config['projectName'],self.config['versionName'])
                 submodels=getNetworkFileSubmodels(dir) if mode=='network' else getBuildingFileSubmodels(dir) 
-                if submodels:
-                    submodel=submodels[0]
-                else:
-                    self.iface.messageBar().pushMessage("Info", "Simulation model has not yet been built!", level=MessageInfo)
+                submodels=[i for i in submodels if os.path.exists(os.path.join(dir,'{}_{}.idm'.format(mode,i)))]
+                if not submodels:
+                    self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Simulation model has not yet been built!"), level=MessageInfo)
                     return False
-                fname=dir+'\\{}_{}.idm'.format(mode,submodel)
-                if os.path.exists(fname):
-                    #print(fname)
-                    worker_openNetwork = WorkerOpenModelCmd(fname,self.config,submodel=submodel)
-                    QThreadPool.globalInstance().start(worker_openNetwork) 
+                if len(submodels)==1:
+                    worker_openNetwork = WorkerOpenModelCmd(os.path.join(dir,'{}_{}.idm'.format(mode,submodels[0])),self.config,submodel=submodels[0])
+                    QThreadPool.globalInstance().start(worker_openNetwork)
                     worker_openNetwork.signals.error.connect(show_error_message)
                     worker_openNetwork.signals.progress.connect(self.dlg.update_progress)
                     worker_openNetwork.signals.finished.connect(self.dlg.update_finished)
-                    """
-                    self.dlg_openModel=OpenModelDialog(self.dlg,mode)
-                    self.dlg_openModel.combo_submodels.addItem(tr('@default','check_all_items'))
-                        #print(submodels)
-                        self.dlg_openModel.combo_submodels.addItems(submodels)
-                        for i in range(len(submodels)):
-                            self.dlg_openModel.combo_submodels.setItemChecked(i+1,False)
-                        self.dlg_openModel.show()
-                        self.dlg_openModel.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_openModel))
-                        self.dlg_openModel.btn_openModel.clicked.connect(lambda: openModel(self.dlg_openModel,self.plugin_dir,self.config,mode))  
-                    """
-                    
-                else:
-                    self.iface.messageBar().pushMessage("Info", "Simulation model has not yet been built!", level=MessageInfo)
+                    return True
+                self.dlg_openModel=OpenModelDialog(self.dlg,mode)
+                self.dlg_openModel.combo_submodels.addItem(tr('@default','check_all_items'))
+                self.dlg_openModel.combo_submodels.addItems(submodels)
+                for i in range(len(submodels)):
+                    self.dlg_openModel.combo_submodels.setItemChecked(i+1,False)
+                self.dlg_openModel.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_openModel))
+                self.dlg_openModel.btn_openModel.clicked.connect(lambda: openModel(self.dlg_openModel,self.plugin_dir,self.config,mode))
+                self.dlg_openModel.show()
+                return True
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showRunModel(self):
         """ Run IDA submodels; loop over submodels"""
-        #print('Run IDA model')
+        dprint('Run IDA model')
         if self.conn:
             if self.config['versionName']:
                 if not checkIDADistrictsInstallation(self.config):
@@ -1196,15 +1510,44 @@ class Districts:
                         self.dlg_runModel.combo_submodels.setItemChecked(int(i)+1,False)
                 self.dlg_runModel.show()
                 self.dlg_runModel.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_runModel))
-                self.dlg_runModel.btn_runModel.clicked.connect(lambda: runModel(self.dlg_runModel,self.plugin_dir,self.config))
+                self.dlg_runModel.btn_runModel.clicked.connect(lambda: runWithButtonDisabled(self.dlg_runModel.btn_runModel,runModel,self.dlg_runModel,self.plugin_dir,self.config))
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
+
+    def showCostOptimization(self):
+        """Cost optimization: pipe sizes with the least net present value, checked by simulations"""
+        if self.conn:
+            if self.config['versionName']:
+                if not checkIDADistrictsInstallation(self.config):
+                    return
+                self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
+                self.dlg_costOptimization=CostOptimizationDialog(self)
+                self.dlg_costOptimization.show()
+            else:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+
+    def showDynamicPipeSizing(self):
+        """Dynamic pipe sizing: loop of building the network model, simulation, loading results and pipe sizing"""
+        if self.conn:
+            if self.config['versionName']:
+                if not checkIDADistrictsInstallation(self.config):
+                    return
+                self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
+                self.dlg_dynamicPipeSizing=DynamicPipeSizingDialog(self)
+                self.dlg_dynamicPipeSizing.fillCombos(self.cur,self.config)
+                self.dlg_dynamicPipeSizing.show()
+            else:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def showLoadResults(self):
         """ show load results; loop over submodels"""
-        #print('load results')
+        dprint('load results')
         if self.conn:
             if self.config['versionName']:
                 if not checkIDADistrictsInstallation(self.config):
@@ -1219,11 +1562,11 @@ class Districts:
                     self. dlg_loadResults.combo_submodels.setItemChecked(int(i)+1,True if count==1 else False)
                 self.dlg_loadResults.show()
                 self.dlg_loadResults.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_loadResults))
-                self.dlg_loadResults.btn_loadResults.clicked.connect(lambda: loadResults(self.dlg_loadResults,self))
+                self.dlg_loadResults.btn_loadResults.clicked.connect(lambda: runWithButtonDisabled(self.dlg_loadResults.btn_loadResults,loadResults,self.dlg_loadResults,self))
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showPathReports(self):                  
         if self.conn:
@@ -1231,7 +1574,7 @@ class Districts:
                 if not checkIDADistrictsInstallation(self.config):
                     return
                 self.dlg_pathReports=IDADistrictsPathReportsDialog(self.cur,self.config,self.dlg)
-                self.dlg_pathReports.btn_ok.clicked.connect(lambda: runPathReports(self.dlg_pathReports,self))
+                self.dlg_pathReports.btn_ok.clicked.connect(lambda: runWithButtonDisabled(self.dlg_pathReports.btn_ok,runPathReports,self.dlg_pathReports,self))
                 self.dlg_pathReports.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_pathReports))
                 self.dlg_pathReports.btn_addSelectedIDs.clicked.connect(lambda: addSelectedIDs(self.dlg_pathReports))
                 self.dlg_pathReports.btn_deleteIDs.clicked.connect(lambda: deleteIDs(self.dlg_pathReports))
@@ -1241,9 +1584,9 @@ class Districts:
                 self.dlg_pathReports.network.addItems([str(i['network']) for i in self.cur.fetchall()])
                 self.dlg_pathReports.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def loadProfiles(self):                   
         if self.conn:
@@ -1265,9 +1608,9 @@ class Districts:
                 loadFeatureIds(self.dlg_plotLoads,self.cur,self.config)
                 self.dlg_plotLoads.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showSupervisoryCtrl(self):
         if self.conn:
@@ -1283,36 +1626,49 @@ class Districts:
                 self.dlg_supervisoryCrtl.show()  
                 """
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)   
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)   
             
     def showDataOnMap(self,networkReportDlg=None,function_items=None,time_values=None):                      
         if self.conn:
             if self.config['versionName']:
                 self.dlg_showOnMap=ShowOnMapDialog(self.cur,self.config,self.plugin_dir,self.dlg,networkReportDlg=networkReportDlg,function_items=function_items,time_values=time_values)
-                self.dlg_showOnMap.btn_showOnMap.clicked.connect(lambda: showOnMap(self.dlg_showOnMap,self,networkReportDlg=networkReportDlg))
+                self.dlg_showOnMap.btn_showOnMap.clicked.connect(lambda: runWithButtonDisabled(self.dlg_showOnMap.btn_showOnMap,showOnMap,self.dlg_showOnMap,self,networkReportDlg))
                 self.dlg_showOnMap.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_showOnMap))
                 self.dlg_showOnMap.featureGroupChanged(False)
                 self.dlg_showOnMap.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo) 
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo) 
             
     def showNetworkReport(self):                      
         if self.conn:
             if self.config['versionName']:
                 self.dlg_networkReport=NetworkReportDialog(self.plugin_dir)
+                fillScenarioCombo(self.cur,self.dlg_networkReport.combo_scenario)
                 self.dlg_networkReport.btn_addPlot.clicked.connect(lambda: self.showDataOnMap(networkReportDlg=self.dlg_networkReport,function_items=['Max','Min','Average','Sum','Last value','First value'],time_values=[]))
                 self.dlg_networkReport.btn_deletePlot.clicked.connect(self.dlg_networkReport.deleteTableRow)
                 self.dlg_networkReport.btn_ok.clicked.connect(lambda: networkReport(self.dlg_networkReport,self.plugin_dir,self.cur,self.config,self.dlg))
                 self.dlg_networkReport.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_networkReport))
                 self.dlg_networkReport.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+
+    def showVersionNpv(self):
+        """Net present value of the loaded version's results with the inputs of the cost optimization; no IDA needed"""
+        if self.conn:
+            if self.config['versionName']:
+                self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
+                self.dlg_versionNpv=VersionNpvDialog(self)
+                self.dlg_versionNpv.show()
+            else:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        else:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def showCalibration(self):                      
         if self.conn:
@@ -1327,9 +1683,9 @@ class Districts:
                 loadCustomerCalibrationData(self.dlg_calibrateCustomers,self.config,self.conn)
                 self.dlg_calibrateCustomers.show()
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
 
     def showBoreholeFieldSettings(self):
         if self.conn:
@@ -1356,23 +1712,26 @@ class Districts:
                 self.loadedBoreholefieldsData=showBoreholeFieldSettingsData(self.dlg_boreholeFieldSettings,self)
                 self.dlg_boreholeFieldSettings.show()  
             else:
-                self.iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo) 
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo) 
         
     def on_tab_changed(self,index):
         widget = self.dlg.tabWidget.widget(index)           # get the QWidget for the tab
         if widget.objectName() == "tab_import":  # compare with object name
-            #print("Import tab selected")
+            dprint("Import tab selected")
 
             canvas = iface.mapCanvas()
 
-            # OSM layer (Web Mercator)
-            url_with_type = "type=xyz&url=https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-            osm_layer = QgsRasterLayer(url_with_type, "OSM Base Map", "wms")  # "wms" works for XYZ layers in Python API
-
-            if not osm_layer.isValid():
-                raise Exception("OSM layer failed to load!")
+            # offline the tile requests would only fill the message log; checked once per opening of the tab
+            osm_layer = None
+            if osmTilesReachable():
+                url_with_type = "type=xyz&url=https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+                osm_layer = QgsRasterLayer(url_with_type, "OSM Base Map", "wms")  # "wms" works for XYZ layers in Python API
+            if osm_layer is None or not osm_layer.isValid():
+                self.dlg.labelOsmPreview.clear()
+                self.dlg.labelOsmPreview.setText(tr_msg("OSM preview not available offline"))
+                return
 
             # Transform canvas extent from current CRS to OSM CRS (EPSG:3857)
             crs_src = canvas.mapSettings().destinationCrs()
@@ -1399,7 +1758,7 @@ class Districts:
             job.waitForFinished()
             img = job.renderedImage()
             img.save(districtsModelerTempDir()+"osm_snapshot.png")
-            #print("Snapshot saved!")
+            dprint("Snapshot saved!")
             
             load_image(districtsModelerTempDir()+"osm_snapshot.png",self.dlg.labelOsmPreview,scale=True)
             #self.svg_osm.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -1410,9 +1769,10 @@ class Districts:
 
         # Create the dialog with elements (after translation) and keep reference
         # Only create GUI ONCE in callback, so that it will only load when the plugin is started
-        if self.first_start == True:
+        if self.first_start:
             self.first_start = False
             self.dlg = DistrictsDialog(self.plugin_dir)
+            self.addAiTab()
             
             #general
             self.dlg.btn_settings.clicked.connect(self.showDistrictsSettings)
@@ -1422,10 +1782,11 @@ class Districts:
             #project handling connections
             self.dlg.btn_createProject.clicked.connect(self.showCreateNewProject)
             self.dlg.btn_deleteProject.clicked.connect(self.deleteProjectDialog)
+            self.dlg.btn_saveAsProject.clicked.connect(self.showSaveProjectAs)
             
             try: 
                 self.dlg.btn_sridProject.setText('EPSG: '+str(self.projectConfig['srid']))
-            except:
+            except Exception:
                 QgsMessageLog.logMessage(
                                     traceback.format_exc(),
                                     "Districts",
@@ -1443,8 +1804,7 @@ class Districts:
             self.dlg.signals.close.connect(self.closeDlg)
             
             #import connections
-            self.dlg.btn_importStreetsFromOSM.clicked.connect(lambda: self.openImportDlg(default_path="",title=tr('@default','osm_streets'),ok_fn=self.importStreetsFromOSM,extensions='*.osm'))
-            self.dlg.btn_importBuildingsFromOSM.clicked.connect(lambda: self.openImportDlg(default_path="",title=tr('@default','osm_buildings'),ok_fn=self.importBuildingsFromOSM,extensions='*.osm'))
+            self.dlg.btn_importFromOSM.clicked.connect(self.openImportOSMDlg)
             self.dlg.btn_importElevationData.clicked.connect(lambda: self.openImportDlg(default_path="",title=tr('@default','elevation_data'),ok_fn=self.importElevationData,extensions='*.hgt;*.tif;*.tiff'))
             self.dlg.btn_importPointLayer.clicked.connect(self.importPointLayer)
             self.dlg.btn_importNetworkTopologyFromLayer.clicked.connect(self.importNetworkTopologyFromLayer)
@@ -1452,7 +1812,6 @@ class Districts:
             #resources
             self.dlg.btn_exportResources.clicked.connect(self.show_exportResources)
             self.dlg.btn_importResources.clicked.connect(self.show_importResources)
-            self.dlg.btn_climateTemplate.clicked.connect(self.show_manageClimateTemplate)
             self.dlg.btn_defaults_lines.clicked.connect(self.show_DefaultsLinesDialog)
             self.dlg.btn_defaults_customers.clicked.connect(self.show_DefaultsCustomersDialog)
             self.dlg.btn_defaults_plants.clicked.connect(self.show_DefaultsPlantsDialog)
@@ -1463,6 +1822,13 @@ class Districts:
             self.dlg.btn_materials.clicked.connect(lambda: self.manageMaterials())
             self.dlg.btn_pipe_constructions.clicked.connect(lambda: self.managePipeConstructions())
             self.dlg.btn_pipes.clicked.connect(lambda: self.managePipes())
+            self.dlg.btn_pipe_series.clicked.connect(lambda: self.managePipeSeries())
+            self.dlg.btn_ground_collectors.clicked.connect(lambda: self.manageGroundCollectors())
+            self.dlg.btn_statics_parameters.clicked.connect(lambda: self.manageStaticsParameters())
+            self.dlg.btn_statics_model.clicked.connect(lambda: self.buildStaticsModel())
+            self.dlg.btn_statics_calculate.clicked.connect(lambda: self.calculateStatics())
+            self.dlg.btn_statics_results.clicked.connect(lambda: self.showStaticsResults())
+            self.dlg.btn_economic_scenarios.clicked.connect(lambda: self.manageEconomicScenarios())
             self.dlg.btn_manageCustomerTemplates.clicked.connect(lambda: self.manageTemplates('customer'))
             self.dlg.btn_manageEnergyPlantTemplates.clicked.connect(lambda: self.manageTemplates('energy_plant'))
             
@@ -1485,6 +1851,8 @@ class Districts:
             self.dlg.btn_buildModel.clicked.connect(self.showBuildModel)
             self.dlg.btn_openModel.clicked.connect(lambda: self.showOpenModel(mode='network'))
             self.dlg.btn_runModel.clicked.connect(self.showRunModel)
+            self.dlg.btn_dynamicPipeSizing.clicked.connect(self.showDynamicPipeSizing)
+            self.dlg.btn_costOptimization.clicked.connect(self.showCostOptimization)
             self.dlg.btn_calibration.clicked.connect(self.showCalibration)
             
             #results and visualization
@@ -1492,7 +1860,8 @@ class Districts:
             self.dlg.btn_path_reports.clicked.connect(self.showPathReports)
             self.dlg.btn_plotLoadProfiles.clicked.connect(self.loadProfiles)
             self.dlg.btn_showDataOnMap.clicked.connect(self.showDataOnMap)            
-            self.dlg.btn_networkReport.clicked.connect(self.showNetworkReport)         
+            self.dlg.btn_networkReport.clicked.connect(self.showNetworkReport)
+            self.dlg.btn_versionNpv.clicked.connect(self.showVersionNpv)
             self.dlg.btn_importMeasurements.clicked.connect(self.showImportMeasurements)
             
             
@@ -1510,11 +1879,11 @@ class Districts:
             self.dlg.selectProject.currentIndexChanged.connect(self.selectedProjectUpdated)
             self.dlg.update_progress(100)
             if self.checkDBConnectionState():
-                self.dlg.statusMessage.setText('Districts Modeler is ready!')
+                self.dlg.statusMessage.setText(tr_msg('Districts Modeler is ready!'))
 
             self.dlg.setWindowIcon(QIcon(self.icon_path))
             checkToolPaths(self.config)
         else:
             self.dlg.show()
             self.dlg.activateWindow()
-            #print("activate")
+            dprint("activate")

@@ -2,25 +2,102 @@ import psycopg2
 import psycopg2.extras
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
-from .utility_functions.files import *
-from .utility_functions.db import *
-from .utility_functions.dialog import *
-from .utility_functions.topology import *
-from .utility_functions.workers import APISignals
-from .update_sensors import *
+from .update_sensors import getStoredSensorTableValues, writeSensorsToDB
+from .utility_functions.compat import MessageCritical
+from .utility_functions.db import (
+    dbConnect, getLineIds, getMaxId, getTemplateNameByTemplateId, getTemplateNames, getUsedFeatureTemplates,
+    getUsedFilteredFeatureTemplates,
+)
+from .utility_functions.files import (
+    readFileToString, writeKpiConvention, writePropertyListIDMToFile, writeRequestedOutputs, writeToFileFromList,
+)
+from .utility_functions.ida_components import (
+    getCompClass, getCompName, getCompPerName, getCompTemplate, getIDAListComponents, propertyListCompsIDM,
+)
+from .utility_functions.energy_use import OUTPUT_FILE as ENERGY_FILE, ensureEnergyList, outputVariables as energyVariables
+from .utility_functions.network_pumps import ensurePumpList, templateEntries
+from .utility_functions.ground_collectors import collectorsWithoutBundle, networkCollectors
+from .utility_functions.topology import (
+    getConnBundleByTemplate, getConnsByConntype, getConnsValues, getConntypesByTemplate, getUsedConnTypes,
+    getUsedConnectionsFilteredByDirection,
+)
+from .utility_functions.utility import getIDADistrictsVersion, getIDAVersion
+from .utility_functions.workers import closesOwnConnection, APISignals
 
 from qgis.PyQt.QtCore import QObject, pyqtSlot, pyqtSignal,QRunnable
 from qgis.core import QgsMessageLog, Qgis
 import traceback
+from .utility_functions.debug_log import dprint, debug_enabled
+
+SETPOINT_OUTPUTS={'|TSet_var|': '"tset"', '|HCMode_var|': '"hcmode"'}
+
+
+def _vars(comp):
+    """The :VAR entries of a component (property list: header dict followed by its entries)."""
+    return [i for i in comp[1:] if isinstance(i,dict) and i.get(':C')==':VAR']
+
+
+def listOutputComp(comp,list_vars,enabled,output_file):
+    """Sets (enabled) or removes the output file output_file (e.g. '"PumpPower"') on the variable of a listed component.
+    list_vars = {'"<component>"': variable or (variable, '"<column name>"')}; outputs of components no longer listed are
+    removed as well. Without a column name the column is the component name."""
+    items=comp if isinstance(comp,list) else [comp]
+    name=getCompName(items)
+    wanted=list_vars.get(name) if enabled else None
+    if isinstance(wanted,tuple):
+        wanted,name=wanted
+    if not wanted and not any(i.get(':L')==output_file for i in _vars(items)):
+        return comp
+    found=False
+    for i in _vars(items):
+        if i.get(':L')==output_file and getCompName(i)!=wanted:
+            i.pop(':L',None)
+            i.pop(':AS',None)
+        if wanted and getCompName(i)==wanted:
+            i[':L']=output_file
+            i[':AS']=name
+            found=True
+    if wanted and not found:
+        items=items+[{':C': ':VAR', ':N': wanted, ':L': output_file, ':AS': name}]
+    return items
+
+
+def pumpPowerComp(comp,pump_vars,enabled):
+    """the output file "PumpPower" on the power variable of a listed pump"""
+    return listOutputComp(comp,pump_vars,enabled,'"PumpPower"')
+
+
+def setpointOutputsComp(comp,enabled):
+    """Setpoint and heating/cooling mode of a load model in the output file "TRoom" (only variables it has)."""
+    for i in _vars(comp):
+        if getCompName(i) in SETPOINT_OUTPUTS:
+            if enabled:
+                i[':L']='"TRoom"'
+                i[':AS']=SETPOINT_OUTPUTS[getCompName(i)]
+            elif i.get(':L')=='"TRoom"':
+                i.pop(':L',None)
+                i.pop(':AS',None)
+    return comp
+
+
+def withEstimateConnectionOutputs(requestedOutputs,pump_list):
+    """Estimated pumps need the connection mass flows and pressures of their feature type."""
+    requestedOutputs=dict(requestedOutputs)
+    for feature,suffix in (('customer','c'),('energy_plant','ep')):
+        estimates=[e for e in (pump_list or {}).get('entries',[]) if e['feature']==feature and e['kind']=='estimate' and not e.get('missing')]
+        if requestedOutputs.get('ppump_'+suffix) and estimates:
+            requestedOutputs['mdot_'+suffix]=True
+            requestedOutputs['p_'+suffix]=True
+    return requestedOutputs
 
 def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_sensor_info,network):
-    #print('--writeMacroResultsIdm--')
-    #print(added_sensor_info)
+    dprint('--writeMacroResultsIdm--')
+    dprint(added_sensor_info)
     filedata=[""";IDA {} Data UTF-8
 (DOCUMENT-HEADER :TYPE DISTRICTS-MACRO :D "Districts macro" :APP (DISTRICTS :VER {}))\n""".format(getIDAVersion(config),getIDADistrictsVersion(config))]
 
     #add irefs targets if target type==results (4)
-    filedata.append(''.join(["""(:IREF :N "Int_Ref_Sensor_Target_{}" :T IN :F 209)\n""".format(j['iref'],network) 
+    filedata.append(''.join(["""(:IREF :N "Int_Ref_Sensor_Target_{}" :T IN :F 209)\n""".format(j['iref'])
                         for i in sensor_dec_data  if i['target_type'] ==4 
                         for j in i['irefs_target'] if j['iref'].split('_')[-1]==network]))
     connections=[]
@@ -136,7 +213,7 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
  (:VAR :N OUTSIGNAL :L "Qsup_c_kpi_outputfile" :AS "Qsup_c")
  (:VAR :N INSIGNAL :IV #S(MS-SPARSE DEFAULT-VALUE 0.0 DIMENSION 1 VALUE NIL) :B #S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ((1 :MACRO "Qsup_c_pos" TOTENERGY) (2 :MACRO "Qsup_c_neg" TOTENERGY)))))\n""")
             filedata.append("""(OUTPUT-FILE :N "Qsup_c_kpi_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -227,8 +304,12 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
     try:    
         if requestedOutputs['qsup_ep_kpi']:   
             sensor_id=added_sensor_info['qsup_ep']
-            filedata.append("""((MODEL :N "Qsup_ep" :T |Gain|))
+            # the meter counts heat from the network into the plant as positive; -1 makes heat fed into the network
+            # positive (Qsup_heat_ep) and heat taken out negative (Qsup_cold_ep), as in the heat balance
+            filedata.append("""((MODEL :N "Qsup_ep" :T |Gain|)
+ (:PAR :N |k| :V -1))
 (:EO :N "Qsup_ep_sepsign" :T SEPSIGN)\n""")
+            writeKpiConvention(config)
             connections.append(""" (("Qsup_ep" |u|) "Int_Ref_Sensor_Target_{}_X_X_X_{}" 0 0 NIL)
  (("Qsup_ep_sepsign" INSIGNALLINK) ("Qsup_ep" |y|) 0 0 NIL)""".format(sensor_id,network))  
         
@@ -254,7 +335,7 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
  (:VAR :N OUTSIGNAL :L "Qsup_ep_kpi_outputfile" :AS "Qsup_ep")
  (:VAR :N INSIGNAL :IV #S(MS-SPARSE DEFAULT-VALUE 0.0 DIMENSION 1 VALUE NIL) :B #S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ((1 :MACRO "Qsup_ep_pos" TOTENERGY) (2 :MACRO "Qsup_ep_neg" TOTENERGY)))))\n""")
             filedata.append("""(OUTPUT-FILE :N "Qsup_ep_kpi_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -263,7 +344,10 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
 
     #qamb
     if requestedOutputs['heatbalance_system'] or requestedOutputs['qamb_kpi']:
-        line_conns=["""({} :SYSTEM "Pipebundle_{}" |QAmbtotal|)""".format(counter,lid) for counter,lid in enumerate(getLineIds(cur,config,network=[network]),1)]
+        #a collector line whose bundle is only the loop pipe has no Pipebundle model; its heat is a gain, summed apart
+        no_bundle=collectorsWithoutBundle(cur,config['versionName'])
+        line_ids=[lid for lid in getLineIds(cur,config,network=[network]) if lid not in no_bundle]
+        line_conns=["""({} :SYSTEM "Pipebundle_{}" |QAmbtotal|)""".format(counter,lid) for counter,lid in enumerate(line_ids,1)]
         n_lines=len(line_conns)
         filedata.append("""((:EO :N "qamb" :T ADDER)
  (:PAR :N N_IN :V {})
@@ -279,9 +363,29 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
             filedata.append("""(OUTPUT-FILE :N "Qamb_kpi_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")
             connections.append(""" (("Qamb_emeter" (INCONSUMLINK 1)) ("qamb" OUTSIGNALLINK) 0 0 NIL)""")
 
+    #ground collectors: heat extracted from the ground (ambient heat), into the heat balance and its own meter
+    collector_ids=networkCollectors(cur,config,network)
+    if collector_ids and (requestedOutputs['heatbalance_system'] or requestedOutputs.get('qcoll_kpi')):
+        filedata.append("""((:EO :N "qcollectors" :T ADDER)
+ (:PAR :N N_IN :V {n})
+ (:PAR :N COEFF :DIM ({n}) :V #({coeff}))
+ (:VAR :N OUTSIGNAL{log})
+ (:VAR :N INSIGNAL :IV #S(MS-SPARSE DEFAULT-VALUE 0.0 DIMENSION 1 VALUE NIL) :B #S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ({b}))))\n""".format(
+            n=len(collector_ids),coeff=' '.join('1' for lid in collector_ids),
+            log=' :L "heatbalance_outputfile" :AS "Qcollectors"' if requestedOutputs['heatbalance_system'] else '',
+            b=''.join("""({} :SYSTEM "Collector_{}" |QExtracted|)""".format(k,lid) for k,lid in enumerate(collector_ids,1))))
+        if requestedOutputs.get('qcoll_kpi'):
+            filedata.append("""((:CEO :N "Qcoll_emeter" :T EMETER)
+ (:PAR :N N_IN :V 1)
+ (:PAR :N MULT :DIM (1))
+ (:VAR :N TOTENERGY :L "Qcoll_kpi_outputfile" :AS "Qcoll total")
+ (:VAR :N INPOWER :DIM (1) :IV #S(MS-SPARSE DEFAULT-VALUE 0.0 DIMENSION 1 VALUE NIL) :B #S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ((1 -1 (INCONSUMLINK 1) 0)))))\n""")
+            filedata.append("""(OUTPUT-FILE :N "Qcoll_kpi_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")
+            connections.append(""" (("Qcoll_emeter" (INCONSUMLINK 1)) ("qcollectors" OUTSIGNALLINK) 0 0 NIL)""")
+
     #----------system-----------
     #heat balance
-    #print(added_sensor_info['heatbalance_system'])
+    if debug_enabled(): dprint(added_sensor_info['heatbalance_system'])
     used_templates=[i['template_name'] for i in getUsedFeatureTemplates(cur,config,network=network)]
     if requestedOutputs['heatbalance_system']:
         filedata.append("""(OUTPUT-FILE :N "heatbalance_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")
@@ -297,7 +401,7 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
         filedata.append("""(OUTPUT-FILE :N "massbalance_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")
         for i in added_sensor_info['massbalance_system']:
             if i['template_name'] in used_templates:
-                #print(i)
+                dprint(i)
                 name= 'mdotb_'+('customer' if i['type']==1 else 'energy_plant')+'_' + i['template_name']
                 filedata.append("""((MODEL :N "{}" :T |Gain|)
  (:VAR :N |y_var| :L "massbalance_outputfile" :AS "{}"))\n""".format(name,i['template_name']))
@@ -392,7 +496,7 @@ def writeMacroResultsIdc(config,cur,dir,requestedOutputs,added_sensor_info,netwo
             filedata.append("""\n(CONNECTION-LINE :AT (({} 84) ({} 84) ({} 96) ({} 96)) :FIRST-LINK ("Qsup_c_sepsign" (1 0.781) NEGSIGNALLINK) :LAST-LINK ("Qsup_c_neg" (0.0 0.531) (INCONSUMLINK 1)) :DIR :RIGHT :ARROW (19 8 8)) """.format(x_coord-50,x_coord-44,x_coord-44,x_coord-33))
         if requestedOutputs['qsup_c_kpi'] or requestedOutputs['qsup_spec_c_kpi'] or requestedOutputs['qsup_density_c_kpi'] or requestedOutputs['qsup_linedensity_c_kpi']:
             filedata.append("""\n(EQUATION-FRAME :AT (({} 75)) :R (16 16) :ICON "sys:Components/ControlNmf/symbols/adder.ids" :SLOT ("Qsup_c_sum") :NAME "Qsup_c_sum" :PADDING 3 :DATA :EO :D (:DICT (ICE DESCRIPTIONS ADDER))) """.format(x_coord+23))
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -472,7 +576,7 @@ def writeMacroResultsIdc(config,cur,dir,requestedOutputs,added_sensor_info,netwo
             filedata.append("""\n(CONNECTION-LINE :AT (({} 184) ({} 184) ({} 196) ({} 196)) :FIRST-LINK ("Qsup_ep_sepsign" (1 0.781) NEGSIGNALLINK) :LAST-LINK ("Qsup_ep_neg" (0.0 0.531) (INCONSUMLINK 1)) :DIR :RIGHT :ARROW (19 8 8)) """.format(x_coord-50,x_coord-44,x_coord-44,x_coord-33))
         if requestedOutputs['qsup_ep_kpi']:
             filedata.append("""\n(EQUATION-FRAME :AT (({} 175)) :R (16 16) :ICON "sys:Components/ControlNmf/symbols/adder.ids" :SLOT ("Qsup_ep_sum") :NAME "Qsup_ep_sum" :PADDING 3 :DATA :EO :D (:DICT (ICE DESCRIPTIONS ADDER))) """.format(x_coord+23))
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -488,6 +592,13 @@ def writeMacroResultsIdc(config,cur,dir,requestedOutputs,added_sensor_info,netwo
             filedata.append("""\n(EQUATION-FRAME :AT (({} 275)) :R (14 16) :ICON "lib:emeter.ids" :SLOT ("Qamb_emeter") :NAME "Qamb_emeter" :PADDING 3 :DATA :CEO :D (:DICT (ICE DESCRIPTIONS EMETER))) """.format(x_coord-67))
             filedata.append("""\n(CONNECTION-LINE :AT (({} 275) ({} 275)) :FIRST-LINK ("Qsup_ep_sepsign" (1.0 0.219) POSSIGNALLINK) :LAST-LINK ("Qamb_emeter" (0.0 0.531) (INCONSUMLINK 1)) :DIR :RIGHT :ARROW (19 8 8)) """.format(x_coord-100,x_coord-86))
 
+    #ground collectors
+    if networkCollectors(cur,config,network) and (requestedOutputs['heatbalance_system'] or requestedOutputs.get('qcoll_kpi')):
+        filedata.append("""\n(EQUATION-FRAME :AT ((46 315)):R (16 16) :ICON "sys:Components/ControlNmf/symbols/adder.ids" :SLOT ("qcollectors") :NAME "qcollectors" :PADDING 3 :DATA :EO :D (:DICT (ICE DESCRIPTIONS ADDER))) """)
+        if requestedOutputs.get('qcoll_kpi'):
+            filedata.append("""\n(EQUATION-FRAME :AT (({} 315)) :R (14 16) :ICON "lib:emeter.ids" :SLOT ("Qcoll_emeter") :NAME "Qcoll_emeter" :PADDING 3 :DATA :CEO :D (:DICT (ICE DESCRIPTIONS EMETER))) """.format(46+dx_coord-67))
+            filedata.append("""\n(CONNECTION-LINE :AT ((62 315) ({} 315)) :FIRST-LINK ("qcollectors" (1.0 0.5) OUTSIGNALLINK) :LAST-LINK ("Qcoll_emeter" (0.0 0.531) (INCONSUMLINK 1)) :DIR :RIGHT :ARROW (19 8 8)) """.format(46+dx_coord-81))
+
     #----------system-----------
     used_templates=[i['template_name'] for i in getUsedFeatureTemplates(cur,config,network=network)]
     x_coord=46+dx_coord
@@ -496,7 +607,7 @@ def writeMacroResultsIdc(config,cur,dir,requestedOutputs,added_sensor_info,netwo
         for i in added_sensor_info['heatbalance_system']:
             if i['template_name'] in used_templates:
                 name= 'hb_'+('customer' if i['type']==1 else 'energy_plant')+'_' + i['template_name']
-                filedata.append("""\n(EQUATION-FRAME :AT (({} 275)) :R (16 16) :ICON "lib:gain.ids" :SLOT ("") :NAME "{}" :DATA MODEL) """.format(x_coord,name,name))
+                filedata.append("""\n(EQUATION-FRAME :AT (({} 275)) :R (16 16) :ICON "lib:gain.ids" :SLOT ("") :NAME "{}" :DATA MODEL) """.format(x_coord,name))
                 filedata.append("""\n(CONNECTION-LINE :AT ((10 240) ({} 240) ({} 275) ({} 275)) :FIRST-LINK (:SELF (0.0 0.074) "Int_Ref_Sensor_Target_{}_X_X_X_{}") :LAST-LINK ("{}" (0 0.5) |u|) :DIR :RIGHT :ARROW (19 8 8)) """.format(x_coord-31,x_coord-31,x_coord-21.5,i['id'],network,name))
                 x_coord+=dx_coord  
     x_coord=46
@@ -505,16 +616,16 @@ def writeMacroResultsIdc(config,cur,dir,requestedOutputs,added_sensor_info,netwo
         for i in added_sensor_info['massbalance_system']:
             if i['template_name'] in used_templates:
                 name= 'mdotb_'+('customer' if i['type']==1 else 'energy_plant')+'_' + i['template_name']
-                filedata.append("""\n(EQUATION-FRAME :AT (({} 375)) :R (18 18) :ICON "lib:gain.ids" :SLOT ("") :NAME "{}" :DATA MODEL) """.format(x_coord,name,name))
+                filedata.append("""\n(EQUATION-FRAME :AT (({} 375)) :R (18 18) :ICON "lib:gain.ids" :SLOT ("") :NAME "{}" :DATA MODEL) """.format(x_coord,name))
                 filedata.append("""\n(CONNECTION-LINE :AT ((10 340) ({} 340) ({} 375) ({} 375)) :FIRST-LINK (:SELF (0.0 0.074) "Int_Ref_Sensor_Target_{}_X_X_X_{}") :LAST-LINK ("{}" (0 0.5) |u|) :DIR :RIGHT :ARROW (19 8 8)) """.format(x_coord-31,x_coord-31,x_coord-21.5,i['id'],network,name))
                 x_coord+=dx_coord    
             
     writeToFileFromList(filedata,dir,dir+'\\Results-macro_{}.idc'.format(network))
 
 def addRequestedOutputsSensors(cur,config,requestedOutputs):
-    #print('--addRequestedOutputsSensors--')
+    dprint('--addRequestedOutputsSensors--')
     loadedSensorData=getStoredSensorTableValues(cur)
-    #print(loadedSensorData)
+    dprint(loadedSensorData)
     if loadedSensorData:
         sensor_data=loadedSensorData.copy()
     else:
@@ -620,8 +731,7 @@ def addRequestedOutputsSensors(cur,config,requestedOutputs):
             sensor_data[max_sensor_id]={'source' : {'type' : 1,'templates' : {template : True},'conn_types' : {i : True for i in connTypes},'conns' : {},'measure' : 4,'function' : 4,'test_value' : 1,'description' : ''}, 
                     'target': {'type' : 4,'templates' : {},'description' : ''}}
             sensor_info.append({'id': max_sensor_id, 'type': 1, 'template': template,'template_name':getTemplateNameByTemplateId(cur,template,'customer')})
-        #print('--------')
-        #print(sensor_info)
+        dprint(sensor_info)
         added_sensor_info['heatbalance_system']=sensor_info
     #Mass balance
     if requestedOutputs['massbalance_system']:
@@ -642,8 +752,7 @@ def addRequestedOutputsSensors(cur,config,requestedOutputs):
             sensor_data[max_sensor_id]={'source' : {'type' : 1,'templates' : {template : True},'conn_types' : {i : True for i in connTypes},'conns' : {i : True for i in conns_sup},'measure' : 3,'function' : 4,'test_value' : 1,'description' : ''}, 
                     'target': {'type' : 4,'templates' : {},'description' : ''}}
             sensor_info.append({'id': max_sensor_id, 'type': 1, 'template': template,'template_name':getTemplateNameByTemplateId(cur,template,'customer')})
-        #print('--------')
-        #print(sensor_info)
+        dprint(sensor_info)
         added_sensor_info['massbalance_system']=sensor_info
         
     #KPI`s
@@ -662,10 +771,10 @@ def addRequestedOutputsSensors(cur,config,requestedOutputs):
         added_sensor_info['qsup_ep']=max_sensor_id
 
         
-    #print(added_sensor_info)
-    #print(sensor_data)
+    dprint(added_sensor_info)
+    dprint(sensor_data)
     writeSensorsToDB(cur,config,sensorData=sensor_data,loadedSensorData=loadedSensorData)
-    #print('--finished addRequestedOutputsSensors--')
+    dprint('--finished addRequestedOutputsSensors--')
     return added_sensor_info
 
 class WorkerSetRequestedOutputs(QRunnable):      
@@ -687,6 +796,7 @@ class WorkerSetRequestedOutputs(QRunnable):
             self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
             
     @pyqtSlot()
+    @closesOwnConnection
     def run(self):
         self.progress_value=1
         self.signals.progress.emit(self.progress_value)
@@ -727,7 +837,10 @@ class WorkerSetRequestedOutputs(QRunnable):
             self.requestedOutputs['troom_c']=True
         else:
             self.requestedOutputs['troom_c']=False
-        
+        #-----------pump power----------
+        self.requestedOutputs['ppump_c']=self.dlg.checkBoxSubstationPumpPower.isChecked()
+        self.requestedOutputs['energy_c']=self.dlg.checkBoxSubstationEnergy.isChecked()
+
         #-------------network------------
         #+++lines+++
         #temp
@@ -745,6 +858,8 @@ class WorkerSetRequestedOutputs(QRunnable):
             self.requestedOutputs['qamb_lines']=True
         else:
             self.requestedOutputs['qamb_lines']=False
+        #ground collectors: per collector line
+        self.requestedOutputs['coll_lines']=self.dlg.checkBoxCollPipe.isChecked()
             
         #+++nodes+++
         #mdot
@@ -840,6 +955,8 @@ class WorkerSetRequestedOutputs(QRunnable):
             self.requestedOutputs['power_ep']=True
         else:
             self.requestedOutputs['power_ep']=False
+        self.requestedOutputs['ppump_ep']=self.dlg.checkBoxPlantPumpPower.isChecked()
+        self.requestedOutputs['energy_ep']=self.dlg.checkBoxPlantEnergy.isChecked()
         #-----------temperature----------
         if self.dlg.checkBoxPlantConnTemp.isChecked():
             self.requestedOutputs['temp_ep']=True
@@ -960,6 +1077,8 @@ class WorkerSetRequestedOutputs(QRunnable):
             self.requestedOutputs['qamb_kpi']=True
         else:
             self.requestedOutputs['qamb_kpi']=False
+        #qcoll_kpi: heat extracted by the ground collectors
+        self.requestedOutputs['qcoll_kpi']=self.dlg.checkBoxCollLines.isChecked()
         #volume_kpi
         if self.dlg.checkBoxVolumeLines.isChecked():
             self.requestedOutputs['volume_kpi']=True
@@ -1023,27 +1142,42 @@ class WorkerSetRequestedOutputs(QRunnable):
             
         #-------------------timestep for outputs----------------------
         self.requestedOutputs['dt_outputs']=str(self.dlg.outputTimestep.value())
-            
+
+        templates={feature: getTemplateNames(self.cur,feature,seperator='_') for feature in ('customer','energy_plant')}
+        pump_list=ensurePumpList(self.config,templates)
+        self.energy_list=ensureEnergyList(self.config,templates)
+        self.requestedOutputs=withEstimateConnectionOutputs(self.requestedOutputs,pump_list)
+
         writeRequestedOutputs(self.config,self.requestedOutputs)
-        #print(self.requestedOutputs)
-        #print(self.dlg.requestedOutputs_old)
+        dprint(self.requestedOutputs)
+        dprint(self.dlg.requestedOutputs_old)
 
         #check difference between new and old requested outputs
         outputs_c={}
         outputs_ep={}
         new_outputTimestep=False
         for out in self.requestedOutputs:
-            if self.requestedOutputs[out]!=self.dlg.requestedOutputs_old[out]:
-                #print('missmatch')
+            if self.requestedOutputs[out]!=self.dlg.requestedOutputs_old.get(out):
+                dprint('missmatch')
                 if '_c' == out[-2:]:
                     outputs_c[out]=self.requestedOutputs[out]
                 if '_ep' == out[-3:]:
                     outputs_ep[out]=self.requestedOutputs[out]
                 if 'dt_outputs'==out:
                     new_outputTimestep=self.requestedOutputs[out]
-                    
-        #print(outputs_c)
-        #print(outputs_ep)
+        # written again even if unchanged: the setpoint labels came after troom_c, the pump list may have changed
+        if self.requestedOutputs.get('troom_c'):
+            outputs_c.setdefault('troom_c',True)
+        for key,outputs in (('ppump_c',outputs_c),('ppump_ep',outputs_ep)):
+            if self.requestedOutputs.get(key) or getattr(self.dlg,'pump_list_changed',False):
+                outputs.setdefault(key,self.requestedOutputs.get(key,False))
+        for key,outputs in (('energy_c',outputs_c),('energy_ep',outputs_ep)):
+            if self.requestedOutputs.get(key) or getattr(self.dlg,'energy_list_changed',False):
+                outputs.setdefault(key,self.requestedOutputs.get(key,False))
+        self.pump_list=pump_list
+
+        dprint(outputs_c)
+        dprint(outputs_ep)
         self.signals.progress.emit(5)
         both_featureType_update=(outputs_c or new_outputTimestep) and (outputs_ep or new_outputTimestep)
         if outputs_c or new_outputTimestep:
@@ -1057,26 +1191,26 @@ class WorkerSetRequestedOutputs(QRunnable):
         t_names=getTemplateNames(self.cur,feature,seperator='_')
         for counter,t_name in enumerate(t_names):
             try:
-                #print(t_name)
+                dprint(t_name)
                 templ=t_name.split('_')[0]
                 if new_outputTimestep:
-                    #print('----update timestep for outputs----')
+                    dprint('----update timestep for outputs----')
                     fname=dir+t_name+'.idm'
-                    #print(fname)
+                    dprint(fname)
                     components_idm=propertyListCompsIDM(getIDAListComponents(readFileToString(fname)))
                     data_idm=[]
                     output_step=False
                     for comp in components_idm:
                         new_comp=[]
                         if getCompClass(comp)=='SIMULATION_DATA':
-                            #print('++++++++simulation data+++++++')
+                            dprint('++++++++simulation data+++++++')
                             for i in comp:
                                 if getCompName(i)=='CALCULATION-PHASE':
                                     i_new=[]
-                                    #print('++++++++CALCULATION-PHASE+++++++')
+                                    dprint('++++++++CALCULATION-PHASE+++++++')
                                     for j in i:
                                         if getCompName(j)=='OUTPUT-STEP':
-                                            #print('++++++++OUTPUT-STEP+++++++')
+                                            dprint('++++++++OUTPUT-STEP+++++++')
                                             output_step=True
                                             j[':V']=new_outputTimestep
                                         i_new.append(j)
@@ -1088,33 +1222,50 @@ class WorkerSetRequestedOutputs(QRunnable):
                             data_idm.append(new_comp)              
                         else:
                             data_idm.append(comp) 
-                    #print(data_idm)        
+                    dprint(data_idm)        
                     writePropertyListIDMToFile(data_idm,dir+t_name,fname,self.config)
-                #print('----update outputs----')
+                dprint('----update outputs----')
 
                 if outputs:
                     fname=dir+t_name+'\\'+t_name+'.idm'
-                    #print(fname)
+                    dprint(fname)
                     components_idm=propertyListCompsIDM(getIDAListComponents(readFileToString(fname)))
                     data_idm=[]
                     conn_bundle_type_id=getConnBundleByTemplate(feature,templ,self.cur,self.config)
                     connValues=getConnsValues(conn_bundle_type_id,self.cur)
-                    #print(connValues)
+                    dprint(connValues)
                     conn_type_seq=set([x['conn_type_seq'] for x in connValues])
-                    #print(conn_type_seq)
+                    dprint(conn_type_seq)
                     flowmeters=['"'+str(conn_bundle_type_id)+'_'+str(seq)+'_Flowmeter2"' for seq in conn_type_seq]
-                    #print(flowmeters)   
+                    dprint(flowmeters)   
                     pmtmuxs={'"PMT2mux_{}_{}_{}_{}"'.format(value['conn_bundle_type_id'],value['conn_type_seq'],value['conn_type_id'],value['conn_seq']) : {'seq':seq,'conn_bundle_type_id':value['conn_bundle_type_id'],'conn_seq':value['conn_seq']} for seq in conn_type_seq for value in connValues if seq==value['conn_type_seq']}
-                    #print(pmtmuxs)            
+                    dprint(pmtmuxs)
+                    pump_key='ppump_c' if feature=='customer' else 'ppump_ep'
+                    pump_vars={'"{}"'.format(e['component']): e['variable'] for e in templateEntries(getattr(self,'pump_list',None),feature,t_name,kind='variable')}
+                    pump_enabled=bool(outputs.get(pump_key)) and bool(pump_vars)
+                    energy_key='energy_c' if feature=='customer' else 'energy_ep'
+                    energy_vars=energyVariables(getattr(self,'energy_list',None),feature,t_name)
+                    energy_enabled=bool(outputs.get(energy_key)) and bool(energy_vars)
+                    energy_file='"{}"'.format(ENERGY_FILE)
                     for comp in components_idm:
-                        #print(getCompName(comp))
+                        if debug_enabled(): dprint(getCompName(comp))
+                        if pump_key in outputs and getCompClass(comp)!='OUTPUT-FILE':
+                            comp=pumpPowerComp(comp,pump_vars,pump_enabled)
+                        if energy_key in outputs and getCompClass(comp)!='OUTPUT-FILE':
+                            comp=listOutputComp(comp,energy_vars,energy_enabled,energy_file)
+                        if getCompClass(comp)=='OUTPUT-FILE' and getCompName(comp)=='"PumpPower"':
+                            if pump_key in outputs or getCompPerName(data_idm,'"PumpPower"'):
+                                continue
+                        if getCompClass(comp)=='OUTPUT-FILE' and getCompName(comp)==energy_file:
+                            if energy_key in outputs or getCompPerName(data_idm,energy_file):
+                                continue
                         if getCompTemplate(comp) in ['|lM_H_G_L|','|lM_HC_G_L_MCTRL|','|lm_h_g_t_hx|','FLOWMETER2','PMT2\\m\\u\\x'] or getCompClass(comp) in 'OUTPUT-FILE':
                             if not isinstance(comp, list):
                                 comp=[comp]
                             new_comp=[]
                             if getCompTemplate(comp) in ['|lM_H_G_L|','|lM_HC_G_L_MCTRL|','|lm_h_g_t_hx|'] and 'troom_c' in [i for i in outputs if outputs[i]]:
-                                #print('---add tair output----')
-                                #print(comp)
+                                dprint('---add tair output----')
+                                dprint(comp)
                                 new_comp=[]
                                 outputs_to_set=['|TRoom|']
                                 for i in comp:
@@ -1126,11 +1277,12 @@ class WorkerSetRequestedOutputs(QRunnable):
                                         new_comp.append(i)
                                 for i in outputs_to_set:
                                     new_comp.append({':C': ':VAR', ':N': i, ':L': '"TRoom"'})
-                                comp=new_comp
-                                data_idm.append([{':C': 'OUTPUT-FILE', ':N': '"TRoom"', ':T': 'OUTPUT-FILE'}])
+                                comp=setpointOutputsComp(new_comp,True)
+                                if not getCompPerName(data_idm,'"TRoom"'):
+                                    data_idm.append([{':C': 'OUTPUT-FILE', ':N': '"TRoom"', ':T': 'OUTPUT-FILE'}])
                             if getCompTemplate(comp) in ['|lM_H_G_L|','|lM_HC_G_L_MCTRL|','|lm_h_g_t_hx|'] and 'heatbalance_c' in [i for i in outputs if outputs[i]]:
-                                #print('---add heatbalance output----')
-                                #print(comp)
+                                dprint('---add heatbalance output----')
+                                dprint(comp)
                                 new_comp=[]
                                 outputs_to_set={'|PhiSolar|':'Solar','|Occupancy|':'Occupancy','|Electricity|':'Electricty','|PhiInt|':'Gains','|PhiRoomUnit|':'Heating','|PhiOut|':'Transmission','|PhiLeakage|': 'Leakage','|PhiVent|':'Ventilation'}
                                 for i in comp:
@@ -1146,7 +1298,7 @@ class WorkerSetRequestedOutputs(QRunnable):
                                 comp=new_comp
                                 data_idm.append([{':C': 'OUTPUT-FILE', ':N': '"Heatbalance"', ':T': 'OUTPUT-FILE'}])
                             if getCompTemplate(comp) in ['|lM_H_G_L|','|lM_HC_G_L_MCTRL|','|lm_h_g_t_hx|'] and 'heatbalance_c' in [i for i in outputs if not outputs[i]]:
-                                #print('---remove heatbalance_c output----')
+                                dprint('---remove heatbalance_c output----')
                                 outputs_to_del={'|PhiSolar|':'Solar','|Occupancy|':'Occupancy','|Electricity|':'Electricty','|PhiInt|':'Gains','|PhiRoomUnit|':'Heating','|PhiOut|':'Transmission','|PhiLeakage|': 'Leakage','|PhiVent|':'Ventilation'}
                                 new_comp=[]
                                 for i in comp:
@@ -1154,7 +1306,7 @@ class WorkerSetRequestedOutputs(QRunnable):
                                         try:
                                             del i[':L']
                                             del i[':AS']
-                                        except:
+                                        except Exception:
                                             QgsMessageLog.logMessage(
                                                 traceback.format_exc(),
                                                 "Districts",
@@ -1165,13 +1317,13 @@ class WorkerSetRequestedOutputs(QRunnable):
                                         new_comp.append(i)
                                 comp=new_comp
                             if getCompTemplate(comp) in ['|lM_H_G_L|','|lM_HC_G_L_MCTRL|','|lm_h_g_t_hx|'] and 'troom_c' in [i for i in outputs if not outputs[i]]:
-                                #print('---remove tair output----')
+                                dprint('---remove tair output----')
                                 new_comp=[]
                                 for i in comp:
                                     if getCompName(i)=='|TRoom|':
                                         try:
                                             del i[':L']
-                                        except:
+                                        except Exception:
                                             QgsMessageLog.logMessage(
                                                 traceback.format_exc(),
                                                 "Districts",
@@ -1180,34 +1332,34 @@ class WorkerSetRequestedOutputs(QRunnable):
                                         new_comp.append(i)
                                     else:
                                         new_comp.append(i)
-                                comp=new_comp
+                                comp=setpointOutputsComp(new_comp,False)
                             if getCompName(comp) in pmtmuxs:
-                                #print('-------pmtmux-----')
-                                #print(comp)
+                                dprint('-------pmtmux-----')
+                                dprint(comp)
                                 new_comp=[]
                                 outputs_to_set=[]
                                 outputs_to_del=[]
                                 if 'p_c' in [i for i in outputs if outputs[i]] or 'p_ep' in [i for i in outputs if outputs[i]]:
                                     outputs_to_set.append('|P_var|')
-                                #print(outputs_to_set)
+                                dprint(outputs_to_set)
                                 if 'p_c' in [i for i in outputs if not outputs[i]] or 'p_ep' in [i for i in outputs if not outputs[i]]:
                                     outputs_to_del.append('|P_var|')
-                                #print(outputs_to_del)
+                                dprint(outputs_to_del)
                                 if outputs_to_set and not getCompPerName(data_idm,'"Connection type sequence_{}"'.format(pmtmuxs[getCompName(comp)]['seq'])):
                                     data_idm.append([{':C': 'OUTPUT-FILE', ':N': '"Connection type sequence_{}"'.format(pmtmuxs[getCompName(comp)]['seq']), ':T': 'OUTPUT-FILE'}])
                                 if outputs_to_set or outputs_to_del:
                                     for i in comp:
                                         if getCompName(i)=='|P_var|' and '|P_var|' in outputs_to_set:
-                                            #print('++++add p+++++')
+                                            dprint('++++add p+++++')
                                             i[':L']='"Connection type sequence_{}"'.format(pmtmuxs[getCompName(comp)]['seq'])
                                             i[':AS']='"p_{}"'.format(pmtmuxs[getCompName(comp)]['conn_seq'])
                                             new_comp.append(i)
                                             outputs_to_set.remove('|P_var|')
                                         else:
-                                            #print('***rest***')
-                                            #print(getCompName(comp))
+                                            dprint('***rest***')
+                                            if debug_enabled(): dprint(getCompName(comp))
                                             if getCompName(i)=='|P_var|' and '|P_var|' in outputs_to_del:
-                                                #print('del :L and :AS')
+                                                dprint('del :L and :AS')
                                                 new_comp.append({j:i[j] for j in i if j not in [':L',':AS']})
                                             else:
                                                 new_comp.append(i)
@@ -1216,8 +1368,8 @@ class WorkerSetRequestedOutputs(QRunnable):
                                     comp=new_comp
                                 
                             if getCompName(comp) in flowmeters:
-                                #print('-------flow meter-----')
-                                #print(comp)
+                                dprint('-------flow meter-----')
+                                dprint(comp)
                                 new_comp=[]
                                 n_sup=1
                                 n_ret=1
@@ -1231,7 +1383,7 @@ class WorkerSetRequestedOutputs(QRunnable):
                                 if 'mdot_c' in [i for i in outputs if outputs[i]] or 'mdot_ep' in [i for i in outputs if outputs[i]]:
                                     outputs_to_set.append('FLOW_SUP')
                                     outputs_to_set.append('FLOW_RET')
-                                #print(outputs_to_set)
+                                dprint(outputs_to_set)
                                 if outputs_to_set and not getCompPerName(data_idm,'"Connection type sequence_{}"'.format(conn_type_seq)):
                                     data_idm.append([{':C': 'OUTPUT-FILE', ':N': '"Connection type sequence_{}"'.format(conn_type_seq), ':T': 'OUTPUT-FILE'}])
                                 outputs_to_del=[]
@@ -1243,46 +1395,46 @@ class WorkerSetRequestedOutputs(QRunnable):
                                 if 'mdot_c' in [i for i in outputs if not outputs[i]] or 'mdot_ep' in [i for i in outputs if not outputs[i]]:
                                     outputs_to_del.append('FLOW_SUP')
                                     outputs_to_del.append('FLOW_RET')
-                                #print(outputs_to_del)
+                                dprint(outputs_to_del)
                                 if outputs_to_set or outputs_to_del:
                                     sup_conn=[connValue['conn_seq'] for connValue in connValues if connValue['type']==1]
                                     ret_conn=[connValue['conn_seq'] for connValue in connValues if connValue['type']==2]
                                     for i in comp: 
                                         if getCompName(i)=='P' and 'P' in outputs_to_set:
-                                            #print('++++add power+++++')
+                                            dprint('++++add power+++++')
                                             i[':L']='"Connection type sequence_{}"'.format(conn_type_seq)
                                             i[':AS']='"power"'
                                             new_comp.append(i)
                                             outputs_to_set.remove('P')
                                         elif getCompName(i)=='FLOW_SUP' and 'FLOW_SUP' in outputs_to_set:
-                                            #print('++++add flow sup+++++')
+                                            dprint('++++add flow sup+++++')
                                             i[':L']="""#S(MS-SPARSE DEFAULT-VALUE OFF DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"Connection type sequence_{}"'.format(conn_type_seq)+')' for i in enumerate(sup_conn,1)]))
                                             i[':AS']="""#S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"mdot_{}"'.format(i[1])+')' for i in enumerate(sup_conn,1)]))
                                             new_comp.append(i)
                                             outputs_to_set.remove('FLOW_SUP')
                                         elif getCompName(i)=='FLOW_RET' and 'FLOW_RET' in outputs_to_set:
-                                            #print('++++add flow ret+++++')
+                                            dprint('++++add flow ret+++++')
                                             i[':L']="""#S(MS-SPARSE DEFAULT-VALUE OFF DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"Connection type sequence_{}"'.format(conn_type_seq)+')' for i in enumerate(ret_conn,1)]))
                                             i[':AS']="""#S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"mdot_{}"'.format(i[1])+')' for i in enumerate(ret_conn,1)]))
                                             new_comp.append(i)
                                             outputs_to_set.remove('FLOW_RET')
                                         elif getCompName(i)=='TSUP' and 'TSUP' in outputs_to_set:
-                                            #print('++++add T sup+++++')
+                                            dprint('++++add T sup+++++')
                                             i[':L']="""#S(MS-SPARSE DEFAULT-VALUE OFF DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"Connection type sequence_{}"'.format(conn_type_seq)+')' for i in enumerate(sup_conn,1)]))
                                             i[':AS']="""#S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"temp_{}"'.format(i[1])+')' for i in enumerate(sup_conn,1)]))
                                             new_comp.append(i)
                                             outputs_to_set.remove('TSUP')
                                         elif getCompName(i)=='TRET' and 'TRET' in outputs_to_set:
-                                            #print('++++add T ret+++++')
+                                            dprint('++++add T ret+++++')
                                             i[':L']="""#S(MS-SPARSE DEFAULT-VALUE OFF DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"Connection type sequence_{}"'.format(conn_type_seq)+')' for i in enumerate(ret_conn,1)]))
                                             i[':AS']="""#S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ({}))""".format(' '.join(['('+str(i[0])+ ' . '+'"temp_{}"'.format(i[1])+')' for i in enumerate(ret_conn,1)]))
                                             new_comp.append(i)
                                             outputs_to_set.remove('TRET')
                                         else:
-                                            #print('***rest***')
-                                            #print(getCompName(i))
+                                            dprint('***rest***')
+                                            if debug_enabled(): dprint(getCompName(i))
                                             if getCompName(i) in outputs_to_del:
-                                                #print('del :L and :AS')
+                                                dprint('del :L and :AS')
                                                 new_comp.append({j:i[j] for j in i if j not in [':L',':AS']})
                                             else:
                                                 new_comp.append(i)
@@ -1290,19 +1442,24 @@ class WorkerSetRequestedOutputs(QRunnable):
                                         new_comp.append({':C': ':VAR', ':N': i, ':L': '"Connection type sequence_{}"'.format(conn_type_seq)})
                                     comp=new_comp
                             if getCompClass(comp) in 'OUTPUT-FILE':
-                                if (getCompName(comp)=='"TRoom"' and 'troom_c' in [i for i in outputs if not outputs[i]] or
+                                if (getCompName(comp)=='"TRoom"' and ('troom_c' in [i for i in outputs if not outputs[i]] or getCompPerName(data_idm,'"TRoom"')) or
                                     getCompName(comp)=='"Heatbalance"' and 'heatbalance_c' in [i for i in outputs if not outputs[i]] or
                                     "Connection type sequence_" in getCompName(comp) and not [True for i in self.requestedOutputs if i in ['power_c','temp_c','p_c','mdot_c'] and self.requestedOutputs[i]]):
-                                    #print('++++not outputfile++++')
+                                    dprint('++++not outputfile++++')
                                     pass
                                 else:
                                     data_idm.append(comp)
                             else:
-                                data_idm.append(comp)    
+                                data_idm.append(comp)
                         else:
                             data_idm.append(comp)
                         writePropertyListIDMToFile(data_idm,dir+t_name,fname,self.config)
-            except:
+                    if pump_enabled and not getCompPerName(data_idm,'"PumpPower"'):
+                        data_idm.append([{':C': 'OUTPUT-FILE', ':N': '"PumpPower"', ':T': 'OUTPUT-FILE'}])  # type: ignore[list-item]
+                    if energy_enabled and not getCompPerName(data_idm,energy_file):
+                        data_idm.append([{':C': 'OUTPUT-FILE', ':N': energy_file, ':T': 'OUTPUT-FILE'}])  # type: ignore[list-item]
+                    writePropertyListIDMToFile(data_idm,dir+t_name,fname,self.config)
+            except Exception:
                 QgsMessageLog.logMessage(
                     traceback.format_exc(),
                     "Districts",

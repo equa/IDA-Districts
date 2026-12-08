@@ -1,12 +1,23 @@
-from qgis.PyQt.QtWidgets import QTextEdit,QDialog,QGroupBox, QButtonGroup,QSpinBox,QShortcut,QListWidgetItem,QListWidget, QTabWidget, QTableWidgetItem,QTableWidget,QTreeView,QPushButton,QHBoxLayout,QVBoxLayout,QLabel,QLineEdit,QCheckBox,QComboBox, QProgressBar, QCheckBox,QRadioButton
+from qgis.PyQt.QtWidgets import QFormLayout, QTextEdit, QDialog, QGroupBox, QButtonGroup, QSpinBox, QShortcut, QListWidgetItem, QListWidget, QTabWidget, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QCheckBox, QComboBox, QProgressBar, QRadioButton
 from qgis.utils import iface
 from qgis.core import Qgis, QgsMessageLog, QgsWkbTypes, QgsProperty, QgsSymbolLayer, QgsLineSymbol, QgsSymbol, QgsGraduatedSymbolRenderer, QgsStyle, QgsTemplatedLineSymbolLayerBase, QgsMarkerSymbol, QgsSimpleMarkerSymbolLayer, QgsMarkerLineSymbolLayer, QgsRuleBasedRenderer, QgsClassificationQuantile, QgsTextFormat, QgsInterval, QgsDateTimeRange, QgsTemporalNavigationObject, QgsVectorLayerSimpleLabeling, QgsPalLayerSettings
 
-from .utility_functions.dialog import *
-from .utility_functions.translations import *
-from .utility_functions.topology import *
-from .utility_functions.show_on_map import *
-from .utility_functions.thermal_properties import *
+import os
+import numpy as np
+from qgis.PyQt import QtCore, QtWidgets, uic
+from qgis.PyQt.QtGui import QIcon
+from qgis.core import QgsProject
+from .utility_functions.compat import MessageCritical, MessageInfo
+from .utility_functions.db import getNetworkInfo, getPlantIds, getResultVars, getTableAttr, getResultTimeRange
+from .utility_functions.dialog import CheckableComboBox, addTableRow, checkState, infoTextEdit
+from .utility_functions.files import loadModellingSettings
+from .utility_functions.show_on_map import renderMapPlot
+from .utility_functions.thermal_properties import MelinderFluidEstimator
+from .utility_functions.topology import (
+    getConnBundlesByType, getConnSequencesByConnType, getConnTypesByConnBundleType, getConnTypesByFeature,
+)
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import getDatetimeFromString
 
 from decimal import Decimal
 from qgis.PyQt.QtGui import QFont, QColor
@@ -16,6 +27,7 @@ import matplotlib.patches as patches
 import traceback
 
 from matplotlib.path import Path
+from .utility_functions.debug_log import dprint, debug_enabled
 
 class ImportMeasuremntsDialog(QDialog):
     def __init__(self):     
@@ -94,20 +106,25 @@ class NetworkReportDialog(QDialog):
         # Load UI
         ui_path = os.path.join(os.path.dirname(__file__), "network_report.ui")
         uic.loadUi(ui_path, self)
+        self.text_info=infoTextEdit(['network_report_info'],200)
+        self.verticalLayout.insertWidget(0,self.text_info)
+        # the .ui places its layout widget at a fixed geometry; a dialog layout lets it grow with the description
+        QVBoxLayout(self).addWidget(self.verticalLayoutWidget)
+        self.resize(420,720)
         self.btn_addPlot.setIcon(QIcon(":/images/themes/default/symbologyAdd.svg"))
         self.btn_deletePlot.setIcon(QIcon(":/images/themes/default/symbologyRemove.svg"))
         self.data=[]
     
     def deleteTableRow(self):
         """ Delete selected template and refresh table"""
-        #print('delete row')
+        dprint('delete row')
         row_index=self.tableWidget_diagrams.currentRow()
-        #print(row_index)
+        dprint(row_index)
         if row_index!=-1:
             self.data = [i for i in self.data if i.get("name") != self.tableWidget_diagrams.item(row_index,0).text()]
             self.tableWidget_diagrams.removeRow(row_index)
         else:
-            self.iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
         
 
 class PlotLoadProfilesDialog(QDialog):
@@ -140,7 +157,7 @@ class PlotLoadProfilesDialog(QDialog):
         self.listWidget_ids= QListWidget()
         self.listWidget_ids.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
         
-        #synchronization with temporal controler checkbox
+        #synchronization with temporal controller checkbox
         self.sync_temporalControler=QCheckBox(tr('@default','sync_temporal_controler'))
         
         #buttons     
@@ -187,6 +204,7 @@ class ShowOnMapDialog(QDialog):
         self.colormodes=['Equal Count','Equal Interval']
         self.process_running=False
         self.networkReportDlg=networkReportDlg
+        self.time_ranges={} # result table -> (min time, max time)
         
         self.setWindowTitle(self.tr("show_data_on_map"))   
 
@@ -507,7 +525,9 @@ class ShowOnMapDialog(QDialog):
         self.progress=QProgressBar()
         
         #---------------set layouts together-------------------
+        self.text_info=infoTextEdit(['show_on_map_info'],160)
         layout = QVBoxLayout()
+        layout.addWidget(self.text_info)
         layout.addLayout(layout_rbtn_dataGroup)
         layout.addLayout(layout_rbtn_feature)      
         layout.addLayout(layout_lineSegVis)      
@@ -526,22 +546,31 @@ class ShowOnMapDialog(QDialog):
     def update_progress(self,progress):
         self.progress.setValue(progress)
 
+    def update_status(self,text):
+        """show the current step in the progress bar"""
+        self.progress.setFormat('%p%  ' + text.replace('%','%%') if text else '%p%')
+
     def update_finished(self, message, worker):
         """
         Called in main thread when worker finished.
         Signature: (message: str, worker: WorkerShowOnMap)
         """
         
-        #print("=== update_finished START ===", message)
+        dprint("=== update_finished START ===", message)
         try:
             # convenience
             layer = worker.temp_layer
-        except:
+        except Exception:
             layer=None
 
         # 0) make sure layer exists
+        if layer is None and not self.networkReportDlg:
+            # map visualization failed (error in the message log)
+            self.dlg_main.statusMessage.setText(message)
+            self.process_running = False
+            return False
         if layer is None:
-            #print("No layer returned from worker.")
+            dprint("No layer returned from worker.")
             self.process_running = False
             addTableRow(self.networkReportDlg.tableWidget_diagrams)
             self.networkReportDlg.tableWidget_diagrams.setItem(0, 0, QTableWidgetItem(self.layer_name.text()))
@@ -555,8 +584,8 @@ class ShowOnMapDialog(QDialog):
         if layer and layer.isEditable():
             try:
                 layer.commitChanges()
-                #print("Committed pending edits.")
-            except:
+                dprint("Committed pending edits.")
+            except Exception:
                 QgsMessageLog.logMessage(
                     traceback.format_exc(),
                     "Districts",
@@ -568,15 +597,17 @@ class ShowOnMapDialog(QDialog):
             renderMapPlot(layer,worker.vars,self.cur,self.config,first_time_var=worker.first_time_var,colorlabel=self.colorlabel.isChecked(),varRotation=self.checkbox_varRotation.isChecked(),
                 color_classes=self.color_classes.text(),colormode=self.colormode.currentText(),colorramp=self.colorramp.currentText(),feature=self.feature,
                 size_symbolMin=self.size_symbolMin.text(),size_symbolMax=self.size_symbolMax.text(),rotation_symbolMin=self.rotation_symbolMin.text(),rotation_symbolMax=self.rotation_symbolMax.text())
+            self.progress.setValue(100)
+            self.update_status(tr_msg('done'))
 
-        #print("=== update_finished END ===")
+        dprint("=== update_finished END ===")
         self.dlg_main.statusMessage.setText(message)        
         self.process_running = False
 
         
     def colorStateChanged(self,s):
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.rbtn_colorVar.setHidden(False)
             self.color_var.setHidden(False)
             self.color_function.setHidden(False)
@@ -592,7 +623,7 @@ class ShowOnMapDialog(QDialog):
             self.colorlabel.setHidden(False)
                 
         else:
-            #print('unckecked')
+            dprint('unckecked')
             self.rbtn_colorVar.setHidden(True)
             self.color_var.setHidden(True)
             self.color_function.setHidden(True)
@@ -609,7 +640,7 @@ class ShowOnMapDialog(QDialog):
         self.varSelectionGroupChanged(False)
 
     def varSelectionGroupChanged(self,radioButton):
-        #print('radio var/par changed')
+        dprint('radio var/par changed')
         if self.rbtn_colorVar.isChecked() and self.checkbox_varColor.isChecked() or self.rbtn_sizeVar.isChecked() and self.checkbox_varSize.isChecked() or self.rbtn_rotationVar.isChecked() and self.checkbox_varRotation.isChecked():
             if self.label_endtime.isHidden():
                 self.label_endtime.setHidden(False)
@@ -625,7 +656,7 @@ class ShowOnMapDialog(QDialog):
 
     def sizeStateChanged(self,s):
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.rbtn_sizeVar.setHidden(False)
             self.size_var.setHidden(False)
             self.size_function.setHidden(False)
@@ -637,7 +668,7 @@ class ShowOnMapDialog(QDialog):
             self.size_symbolMin.setHidden(False)
 
         else:
-            #print('unckecked')
+            dprint('unckecked')
             self.rbtn_sizeVar.setHidden(True)
             self.size_var.setHidden(True)
             self.size_function.setHidden(True)
@@ -651,7 +682,7 @@ class ShowOnMapDialog(QDialog):
 
     def rotationStateChanged(self,s):
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.rbtn_rotationVar.setHidden(False)
             self.rotation_var.setHidden(False)
             self.rotation_function.setHidden(False)
@@ -663,7 +694,7 @@ class ShowOnMapDialog(QDialog):
             self.rotation_symbolMin.setHidden(False)
 
         else:
-            #print('unckecked')
+            dprint('unckecked')
             self.rbtn_rotationVar.setHidden(True)
             self.rotation_var.setHidden(True)
             self.rotation_function.setHidden(True)
@@ -763,7 +794,7 @@ class ShowOnMapDialog(QDialog):
         self.color_function.clear()
         self.color_function.addItems(self.function_items)
         if s.split('$')[0]=='p':
-            self.color_function.addItem('specific dp')
+            self.color_function.addItem('specific_dp')
                 
         if s.split('$')[0]=='mdot' and self.rbtn_lines.isChecked():
             self.hideSizeLayout()
@@ -771,75 +802,47 @@ class ShowOnMapDialog(QDialog):
             self.displaySizeLayout()
             
         self.color_table_name=self.feature+'_'+self.type+'_'+s
-        sql="""SELECT min(time), max(time) FROM "{}".{};""".format(self.config['versionName'],self.color_table_name) # nosec B608
-        try:
-            self.cur.execute(sql)
-            time=self.cur.fetchone()
-            try:
-                current_min_time=getDatetimeFromString(self.label_starttime.text().split('min value=')[1][:-1])
-                current_max_time=getDatetimeFromString(self.label_endtime.text().split('max value=')[1][:-1])
-                if current_min_time>time['min']:
-                    self.label_starttime.setText('Start time, h (min value='+str(time['min'])+')')
-                    self.starttime.setText(str(time['min']))
-                if current_max_time<time['min']:
-                    self.label_endtime.setText('End time, h (max value='+str(time['max'])+')')
-                    self.endtime.setText(str(time['max']))
-            except:
-                self.label_starttime.setText('Start time, h (min value='+str(time['min'])+')')
-                self.starttime.setText(str(time['min']))
-                self.label_endtime.setText('End time, h (max value='+str(time['max'])+')')
-                self.endtime.setText(str(time['max']))
-        except:
-            self.label_starttime.setText('Start time, h')
-            self.label_endtime.setText('End time, h')
-            
+        self.updateTimeRange(self.color_table_name if s else None)
+
     def size_varChanged(self,s):
         self.size_table_name=self.feature+'_'+self.type+'_'+s
-        sql="""SELECT min(time), max(time) FROM "{}".{};""".format(self.config['versionName'],self.size_table_name) # nosec B608
-        try:
-            self.cur.execute(sql)
-            time=self.cur.fetchone()
-            try:
-                current_min_time=getDatetimeFromString(self.label_starttime.text().split('min value=')[1][:-1])
-                current_max_time=getDatetimeFromString(self.label_endtime.text().split('max value=')[1][:-1])
-                if current_min_time>time['min']:
-                    self.label_starttime.setText('Start time, h (min value='+str(time['min'])+')')
-                    self.starttime.setText(str(time['min']))
-                if current_max_time<time['min']:
-                    self.label_endtime.setText('End time, h (max value='+str(time['max'])+')')
-                    self.endtime.setText(str(time['max']))
-            except:
-                self.label_starttime.setText('Start time, h (min value='+str(time['min'])+')')
-                self.starttime.setText(str(time['min']))
-                self.label_endtime.setText('End time, h (max value='+str(time['max'])+')')
-                self.endtime.setText(str(time['max']))
-        except:
-            self.label_starttime.setText('Start time, h')
-            self.label_endtime.setText('End time, h')
-            
+        self.updateTimeRange(self.size_table_name if s else None)
+
     def rotation_varChanged(self,s):
         self.rotation_table_name=self.feature+'_'+self.type+'_'+s
-        sql="""SELECT min(time), max(time) FROM "{}".{};""".format(self.config['versionName'],self.rotation_table_name) # nosec B608
-        try:
-            self.cur.execute(sql)
-            time=self.cur.fetchone()
+        self.updateTimeRange(self.rotation_table_name if s else None)
+
+    def getTimeRange(self,table):
+        """(min time, max time) of a result table, cached per dialog (color, size and rotation select the same first table
+        when the variables are loaded: it was queried 3 times with a full table scan), None if unknown"""
+        if table not in self.time_ranges:
             try:
-                current_min_time=getDatetimeFromString(self.label_starttime.text().split('min value=')[1][:-1])
-                current_max_time=getDatetimeFromString(self.label_endtime.text().split('max value=')[1][:-1])
-                if current_min_time>time['min']:
-                    self.label_starttime.setText('Start time, h (min value='+str(time['min'])+')')
-                    self.starttime.setText(str(time['min']))
-                if current_max_time<time['min']:
-                    self.label_endtime.setText('End time, h (max value='+str(time['max'])+')')
-                    self.endtime.setText(str(time['max']))
-            except:
-                self.label_starttime.setText('Start time, h (min value='+str(time['min'])+')')
-                self.starttime.setText(str(time['min']))
-                self.label_endtime.setText('End time, h (max value='+str(time['max'])+')')
-                self.endtime.setText(str(time['max']))
-        except:
+                self.time_ranges[table]=getResultTimeRange(self.cur,self.config['versionName'],table)
+            except Exception:
+                QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageCritical)
+                self.time_ranges[table]=None
+        return self.time_ranges[table]
+
+    def updateTimeRange(self,table):
+        """extend the start/end time to the time range of the selected result table"""
+        if not table:
+            return
+        time=self.getTimeRange(table)
+        if time is None:
             self.label_starttime.setText('Start time, h')
             self.label_endtime.setText('End time, h')
+            return
+        try:
+            current_min_time=getDatetimeFromString(self.label_starttime.text().split('min value=')[1][:-1])
+            current_max_time=getDatetimeFromString(self.label_endtime.text().split('max value=')[1][:-1])
+        except Exception:
+            current_min_time=current_max_time=None
+        if current_min_time is None or current_min_time>time[0]:
+            self.label_starttime.setText('Start time, h (min value='+str(time[0])+')')
+            self.starttime.setText(str(time[0]))
+        if current_max_time is None or current_max_time<time[1]:
+            self.label_endtime.setText('End time, h (max value='+str(time[1])+')')
+            self.endtime.setText(str(time[1]))
 
     def dataGroupChanged(self,radioButto):
         self.featureGroupChanged(False)
@@ -852,22 +855,22 @@ class ShowOnMapDialog(QDialog):
         self.rotation_var.clear()
         self.rotation_par.clear()
         if self.rbtn_mDatap.isChecked():
-            #print('Measurement data')
+            dprint('Measurement data')
             self.type='m'
         elif self.rbtn_simData.isChecked():
             self.type='s'
         if self.rbtn_customers.isChecked():
-            #print('Customers')
+            dprint('Customers')
             self.feature='customer'
             vars=getResultVars(self.cur,self.config,self.feature,self.type)
             pars=getTableAttr(self.cur,self.config,self.feature)
-            #print(vars)
+            dprint(vars)
             self.displayRotationLayout()
             self.label_lineSegVis.setHidden(True)
             self.lineSegVis.setHidden(True)
             self.displaySizeLayout()
         elif self.rbtn_plants.isChecked():
-            #print('Energy plants')
+            dprint('Energy plants')
             self.feature='energy_plant'
             vars=getResultVars(self.cur,self.config,self.feature,self.type)
             pars=getTableAttr(self.cur,self.config,self.feature)
@@ -876,7 +879,7 @@ class ShowOnMapDialog(QDialog):
             self.lineSegVis.setHidden(True)
             self.displaySizeLayout()
         elif self.rbtn_lines.isChecked():
-            #print('Lines')
+            dprint('Lines')
             self.feature='line'
             vars=getResultVars(self.cur,self.config,self.feature,self.type)
             pars=getTableAttr(self.cur,self.config,self.feature)
@@ -894,10 +897,10 @@ class ShowOnMapDialog(QDialog):
         self.rotation_par.addItems(pars)
         
 class IDADistrictsPathReportsDialog(QDialog):
-    def __init__(self,cur,config,dlg_main):     
+    def __init__(self,cur,config,dlg_main):
         """Initialize GUI for path reports"""
         super().__init__()
-        self.setWindowTitle(self.tr("path_reports"))   
+        self.setWindowTitle(self.tr("path_reports"))
         self.cur=cur
         self.config=config
         self.dlg_main=dlg_main
@@ -906,181 +909,160 @@ class IDADistrictsPathReportsDialog(QDialog):
         self.weak_point=None
         self.path=None
         self.line_data=None
+        self.process_running=False
 
-        #set quantity 
-        #title
-        label_titel =QLabel(self.tr('quantity'))
-        font=label_titel.font()
-        font.setPointSize(15)
-        label_titel.setFont(font)
-        #radio buttons Temp/pressure
-        layout_rbtn_quantity = QHBoxLayout()
+        #---------------info-------------------
+        self.info_text=QTextEdit()
+        self.info_text.setHtml(self.tr('info_pathreport'))   #rich text (bold, list)
+        self.info_text.setReadOnly(True)
+        self.info_text.document().setDocumentMargin(6)
+        self.info_text.setMaximumHeight(self.fontMetrics().lineSpacing()*9+16)
+
+        #---------------quantity-------------------
+        group_box_quantity=QGroupBox(self.tr('quantity'))
+        layout_rbtn_quantity = QHBoxLayout(group_box_quantity)
         group_quantity=QButtonGroup(self)
-        self.rbtn_pathTemp = QRadioButton(self.tr('Temperature'))
         self.rbtn_pathPressure = QRadioButton(self.tr('Pressure'))
+        self.rbtn_pathTemp = QRadioButton(self.tr('Temperature'))
         self.rbtn_pathPressure.setChecked(True)
-           
-        layout_rbtn_quantity.addWidget(self.rbtn_pathPressure)  
+        layout_rbtn_quantity.addWidget(self.rbtn_pathPressure)
         layout_rbtn_quantity.addWidget(self.rbtn_pathTemp)
-        group_quantity.addButton(self.rbtn_pathTemp)      
-        group_quantity.addButton(self.rbtn_pathPressure)      
-        
-        quantity_info=QLabel(self.tr('info_pathreport'))
-        
-        layout_quantity = QVBoxLayout()
-        layout_quantity.addWidget(quantity_info)
-        layout_quantity.addWidget(label_titel)
-        layout_quantity.addLayout(layout_rbtn_quantity)
-        
-        #Date 
-        #title
-        label_titel =QLabel(self.tr('date'))
-        font=label_titel.font()
-        font.setPointSize(15)
-        label_titel.setFont(font)
-        #radio buttons Date/Max value
-        layout_rbtn_date = QHBoxLayout()
+        layout_rbtn_quantity.addStretch()
+        group_quantity.addButton(self.rbtn_pathPressure)
+        group_quantity.addButton(self.rbtn_pathTemp)
+
+        #---------------date-------------------
+        group_box_date=QGroupBox(self.tr('date'))
+        layout_date = QHBoxLayout(group_box_date)
+        group_date=QButtonGroup(self)
         self.rbtn_maxValue = QRadioButton(self.tr('max_value'))
         self.rbtn_maxValue.setChecked(True)
         self.rbtn_Date = QRadioButton(self.tr('date_format_pathreport'))
-           
-        layout_rbtn_date.addWidget(self.rbtn_maxValue)
-        layout_rbtn_date.addWidget(self.rbtn_Date) 
-        group_date=QButtonGroup(self)
-        group_date.addButton(self.rbtn_maxValue)      
-        group_date.addButton(self.rbtn_Date)  
-
+        group_date.addButton(self.rbtn_maxValue)
+        group_date.addButton(self.rbtn_Date)
         self.date_input = QLineEdit()
+        self.date_input.setPlaceholderText('yyyy-MM-dd HH:mm:ss')
+        layout_date.addWidget(self.rbtn_maxValue)
+        layout_date.addWidget(self.rbtn_Date)
+        layout_date.addWidget(self.date_input,1)
 
-        layout_date = QVBoxLayout()
-        layout_date.addWidget(label_titel)
-        layout_date.addLayout(layout_rbtn_date)        
-        layout_date.addWidget(self.date_input)        
-        
-        #Path 
-        #title
-        label_titel =QLabel('Path')
-        font=label_titel.font()
-        font.setPointSize(15)
-        label_titel.setFont(font)
-        #radio buttons Line ID/Weak point
+        #---------------path-------------------
+        group_box_path=QGroupBox('Path')
+        layout_path = QVBoxLayout(group_box_path)
         layout_rbtn_path = QHBoxLayout()
         self.rbtn_weakPoint = QRadioButton(self.tr('weak_point_customers'))
         self.rbtn_weakPoint.setChecked(True)
         self.rbtn_lineIds = QRadioButton(self.tr('line_ids'))
         self.rbtn_customer = QRadioButton(self.tr('customer_ids'))
         self.rbtn_energy_plant = QRadioButton(self.tr('energy_plant_ids'))
-           
-        layout_rbtn_path.addWidget(self.rbtn_weakPoint) 
+        layout_rbtn_path.addWidget(self.rbtn_weakPoint)
         layout_rbtn_path.addWidget(self.rbtn_lineIds)
-        layout_rbtn_path.addWidget(self.rbtn_customer) 
-        layout_rbtn_path.addWidget(self.rbtn_energy_plant) 
+        layout_rbtn_path.addWidget(self.rbtn_customer)
+        layout_rbtn_path.addWidget(self.rbtn_energy_plant)
+        layout_rbtn_path.addStretch()
         self.group_path=QButtonGroup(self)
-        self.group_path.addButton(self.rbtn_weakPoint,1)  
-        self.group_path.addButton(self.rbtn_lineIds,2)      
-        self.group_path.addButton(self.rbtn_customer,3)  
-        self.group_path.addButton(self.rbtn_energy_plant,4)  
-        #self.group_path.buttonClicked[int].connect(self.on_group_path_clicked)
+        self.group_path.addButton(self.rbtn_weakPoint,1)
+        self.group_path.addButton(self.rbtn_lineIds,2)
+        self.group_path.addButton(self.rbtn_customer,3)
+        self.group_path.addButton(self.rbtn_energy_plant,4)
         self.group_path.buttonClicked.connect(self.on_group_path_clicked)
-        
-        
+
+        #id list with its buttons on the right
+        layout_ids=QHBoxLayout()
         self.listWidget_ids= QListWidget()
         self.listWidget_ids.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
-        
-        layout_network_settings=QHBoxLayout()
-        #labels
-        layout_network_settings_labels=QVBoxLayout()
-        label_network =QLabel(tr('@default','network'))
-        layout_network_settings_labels.addWidget(label_network)
-        label_main_plant =QLabel(tr('@default','energy_plant'))
-        layout_network_settings_labels.addWidget(label_main_plant)
-        label_conntype =QLabel(tr('@default','connection_types'))
-        layout_network_settings_labels.addWidget(label_conntype)
-        label_sup_sequences =QLabel(self.tr('supply_sequence'))
-        layout_network_settings_labels.addWidget(label_sup_sequences)
-        label_ret_sequences =QLabel(self.tr('return_sequence'))
-        layout_network_settings_labels.addWidget(label_ret_sequences)
-        label_conntype =QLabel(self.tr('feature_connection_bundle_type'))
-        layout_network_settings_labels.addWidget(label_conntype)
-        label_conntype =QLabel(self.tr('feature_connection_type'))
-        layout_network_settings_labels.addWidget(label_conntype)
-        self.dp_recalc =QCheckBox(self.tr('recalculate_supply_pressure_value_with_dp_min'))
-        layout_network_settings_labels.addWidget(self.dp_recalc)
-
-        
-        #input
-        layout_network_settings_values=QVBoxLayout()
-        self.network = QComboBox()
-        self.network.currentTextChanged.connect(self.network_changed)
-        layout_network_settings_values.addWidget(self.network)
-        self.main_plant = QComboBox()
-        self.main_plant.currentTextChanged.connect(self.main_plant_changed)
-        layout_network_settings_values.addWidget(self.main_plant)
-        self.conn_type = QComboBox()
-        self.conn_type.currentTextChanged.connect(self.conn_type_changed)
-        layout_network_settings_values.addWidget(self.conn_type)
-        self.sup_sequence =QComboBox()
-        layout_network_settings_values.addWidget(self.sup_sequence)
-        self.ret_sequence =QComboBox()
-        layout_network_settings_values.addWidget(self.ret_sequence)
-        self.f_conn_bundle_type = QComboBox()
-        layout_network_settings_values.addWidget(self.f_conn_bundle_type)
-        self.f_conn_bundle_type.currentTextChanged.connect(self.f_conn_bundle_type_changed)
-        self.f_conn_type = QComboBox()
-        layout_network_settings_values.addWidget(self.f_conn_type)
-        self.dp_min_recalc = QLineEdit()
-        layout_network_settings_values.addWidget(self.dp_min_recalc)
-        
-        layout_network_settings.addLayout(layout_network_settings_labels)
-        layout_network_settings.addLayout(layout_network_settings_values)
-        
-        self.geodetic_p =QCheckBox(self.tr('show_geodetic_pressure'))
-        self.geodetic_p.setChecked(True)
-        
-        #buttons
-        layout_btn_list = QHBoxLayout()
+        self.listWidget_ids.setMinimumHeight(100)
+        layout_btn_list = QVBoxLayout()
         self.btn_addID=QPushButton(self.tr("add_id"))
         self.btn_addSelectedIDs=QPushButton(self.tr("add _elected_ids_from_map"))
         self.btn_deleteIDs=QPushButton(self.tr("delete_ids"))
         layout_btn_list.addWidget(self.btn_addID)
         layout_btn_list.addWidget(self.btn_addSelectedIDs)
         layout_btn_list.addWidget(self.btn_deleteIDs)
-        
-        layout_path = QVBoxLayout()
-        layout_path.addWidget(label_titel)
-        layout_path.addLayout(layout_rbtn_path)  
-        layout_path.addWidget(self.listWidget_ids)
-        layout_path.addLayout(layout_network_settings)
-        layout_path.addWidget(self.geodetic_p)
-        layout_path.addLayout(layout_btn_list)
+        layout_btn_list.addStretch()
+        layout_ids.addWidget(self.listWidget_ids,1)
+        layout_ids.addLayout(layout_btn_list)
 
-        
-        #buttons     
+        layout_path.addLayout(layout_rbtn_path)
+        layout_path.addLayout(layout_ids)
+
+        #---------------network settings (label | input rows)-------------------
+        group_box_network=QGroupBox(tr('@default','network'))
+        layout_network_settings=QFormLayout(group_box_network)
+        self.network = QComboBox()
+        self.network.currentTextChanged.connect(self.network_changed)
+        self.main_plant = QComboBox()
+        self.main_plant.currentTextChanged.connect(self.main_plant_changed)
+        self.conn_type = QComboBox()
+        self.conn_type.currentTextChanged.connect(self.conn_type_changed)
+        self.sup_sequence =QComboBox()
+        self.ret_sequence =QComboBox()
+        self.f_conn_bundle_type = QComboBox()
+        self.f_conn_bundle_type.currentTextChanged.connect(self.f_conn_bundle_type_changed)
+        self.f_conn_type = QComboBox()
+        self.dp_recalc =QCheckBox(self.tr('recalculate_supply_pressure_value_with_dp_min'))
+        self.dp_min_recalc = QLineEdit()
+        self.geodetic_p =QCheckBox(self.tr('show_geodetic_pressure'))
+        self.geodetic_p.setChecked(True)
+
+        layout_network_settings.addRow(tr('@default','network'),self.network)
+        layout_network_settings.addRow(tr('@default','energy_plant'),self.main_plant)
+        layout_network_settings.addRow(tr('@default','connection_types'),self.conn_type)
+        layout_network_settings.addRow(self.tr('supply_sequence'),self.sup_sequence)
+        layout_network_settings.addRow(self.tr('return_sequence'),self.ret_sequence)
+        layout_network_settings.addRow(self.tr('feature_connection_bundle_type'),self.f_conn_bundle_type)
+        layout_network_settings.addRow(self.tr('feature_connection_type'),self.f_conn_type)
+        layout_network_settings.addRow(self.dp_recalc,self.dp_min_recalc)
+        layout_network_settings.addRow(self.geodetic_p)
+
+        #---------------progress and buttons-------------------
+        self.progress=QProgressBar()
         layout_btn=QHBoxLayout()
         self.btn_ok=QPushButton(tr('@default','ok'))
+        self.btn_ok.setDefault(True)
         self.btn_cancel=QPushButton(tr('@default','cancel'))
+        layout_btn.addStretch()
         layout_btn.addWidget(self.btn_ok)
         layout_btn.addWidget(self.btn_cancel)
-        
-        #progress bar
-        self.progress=QProgressBar()
-        
+
         #---------------set layouts together-------------------
         layout = QVBoxLayout()
-        layout.addLayout(layout_quantity)
-        layout.addLayout(layout_date)      
-        layout.addLayout(layout_path)      
-        layout.addLayout(layout_btn)
+        layout.addWidget(self.info_text)
+        layout.addWidget(group_box_quantity)
+        layout.addWidget(group_box_date)
+        layout.addWidget(group_box_path,1)
+        layout.addWidget(group_box_network)
         layout.addWidget(self.progress)
-        layout.addStretch()
-        
+        layout.addLayout(layout_btn)
         self.setLayout(layout)
-        
+        self.resize(650,self.sizeHint().height())
+
+        #enable inputs only where they apply
+        self.rbtn_Date.toggled.connect(self.update_enabled)
+        self.rbtn_pathPressure.toggled.connect(self.update_enabled)
+        self.dp_recalc.toggled.connect(self.update_enabled)
+        self.group_path.buttonClicked.connect(self.update_enabled)
+        self.update_enabled()
+
         f_conn_types = getConnBundlesByType(self.cur,self.config,'customer')
         self.f_conn_bundle_type.addItems(f_conn_types)
 
+    def update_enabled(self,*args):
+        """enable the inputs which are used with the current choice"""
+        self.date_input.setEnabled(self.rbtn_Date.isChecked())
+        pressure=self.rbtn_pathPressure.isChecked()
+        self.dp_recalc.setEnabled(pressure)
+        self.dp_min_recalc.setEnabled(pressure and self.dp_recalc.isChecked())
+        self.geodetic_p.setEnabled(pressure)
+        #the weak point is searched among all customers, the id list is not used
+        use_ids=not self.rbtn_weakPoint.isChecked()
+        self.listWidget_ids.setEnabled(use_ids)
+        self.btn_addID.setEnabled(use_ids)
+        self.btn_addSelectedIDs.setEnabled(use_ids)
+        self.btn_deleteIDs.setEnabled(use_ids)
+
     def add_combo_items(self, combo, new_items):
-        #print('add combo:'+str(new_items))
+        dprint('add combo:'+str(new_items))
 
         # Add missing items
         for item in new_items:
@@ -1090,7 +1072,11 @@ class IDADistrictsPathReportsDialog(QDialog):
     #def on_group_path_clicked(self,id):
     def on_group_path_clicked(self,button):
         id = self.group_path.id(button)
-        #print('on_group_path_clicked: '+str(id))
+        if id!=getattr(self,'_path_id',1):
+            #ids of another feature type are not valid any more
+            self.listWidget_ids.clear()
+        self._path_id=id
+        dprint('on_group_path_clicked: '+str(id))
         
         self.f_conn_bundle_type.clear()
         f_conn_types = getConnBundlesByType(self.cur,self.config,'customer' if id in (1,2,3) else 'energy_plant')
@@ -1100,29 +1086,29 @@ class IDADistrictsPathReportsDialog(QDialog):
             self.add_combo_items(self.f_conn_bundle_type,f_conn_types)
     
     def f_conn_bundle_type_changed(self,s):
-        #print('f_conn_bundle_type changed: '+str(s))
+        dprint('f_conn_bundle_type changed: '+str(s))
         if self.f_conn_bundle_type.currentText():
             self.f_conn_type.clear() 
             self.f_conn_type.addItems(getConnTypesByConnBundleType(self.cur,self.config,self.f_conn_bundle_type.currentText()))    
         
     def network_changed(self,s):
-        #print(s)
+        dprint(s)
         epids=getPlantIds(self.cur,self.config,network=s)
-        #print(epids)
+        dprint(epids)
         self.main_plant.clear()
         self.main_plant.addItems(epids)
 
     def main_plant_changed(self,s):
-        #print(s)
+        dprint(s)
         conn_types=getConnTypesByFeature(self.cur,self.config,'energy_plant',s)
-        #print(conn_types)
+        dprint(conn_types)
         self.conn_type.clear()
         self.conn_type.addItems(conn_types)
         
     def conn_type_changed(self,s):
-        #print(s)
+        dprint(s)
         sequences=getConnSequencesByConnType(self.cur,s)
-        #print(sequences)
+        dprint(sequences)
         self.sup_sequence.clear()
         self.sup_sequence.addItems(sequences)
         self.ret_sequence.clear()
@@ -1135,7 +1121,7 @@ class IDADistrictsPathReportsDialog(QDialog):
         
     def show_error_message(self, message):
         # Show the error message in a messageBar
-        iface.messageBar().pushMessage("Error", message, level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
         
     def update_finished(self,message):
         if str(message)=='finished':
@@ -1145,30 +1131,30 @@ class IDADistrictsPathReportsDialog(QDialog):
             if lines_layer:             
                 lines_layer[0].selectByExpression("id in {}".format(tuple([lid[0] for lid in self.lids])))
         
-        self.dlg_main.statusMessage.setText(message)        
+        self.dlg_main.statusMessage.setText(tr_msg(message))        
         self.process_running=False
         
     def showplot(self):
-        #print('show plot')
+        dprint('show plot')
         if self.dp_recalc.isChecked() and self.rbtn_pathPressure.isChecked():
-            #print(self.dp_min_recalc.text())
+            if debug_enabled(): dprint(self.dp_min_recalc.text())
             ddp=self.weak_point['sup_f'] - self.weak_point['ret_f']-Decimal(self.dp_min_recalc.text())*100000
         else:
             ddp=0
-        #print(ddp)
+        dprint(ddp)
 
-        #print(self.weak_point)
-        #print(self.line_data)
+        dprint(self.weak_point)
+        dprint(self.line_data)
         quantity_data_sup=[self.weak_point['sup_ep']-ddp]+[lid['var1']-ddp for lid in self.line_data]+[self.weak_point['sup_f']-ddp]
         quantity_data_ret=[self.weak_point['ret_ep']]+[lid['var2'] for lid in self.line_data]+[self.weak_point['ret_f']]
         height=[self.weak_point['height_ep']]+[lid['height_j'] for lid in self.line_data]+[self.weak_point['height_f']]
         
         if not self.geodetic_p.isChecked() and self.rbtn_pathPressure.isChecked():
             network_info=getNetworkInfo(self.cur,self.config,self.network.currentText())
-            #print(network_info)
+            dprint(network_info)
             estimator = MelinderFluidEstimator()
             res = estimator.solve_properties(network_info['liquid'], float(network_info['t_ref']), float(network_info['t_freeze']))
-            #print(res)
+            dprint(res)
             DENSITY=Decimal(res['density'])
             GRAVITY = Decimal('9.80665')         # g in m/s^2
 
@@ -1192,8 +1178,8 @@ class IDADistrictsPathReportsDialog(QDialog):
                 ret_corrected.append(p_ret + p_geodetic)
 
             # Output results
-            #print("Corrected Supply Pressure:", sup_corrected)
-            #print("Corrected Return Pressure:", ret_corrected)
+            dprint("Corrected Supply Pressure:", sup_corrected)
+            dprint("Corrected Return Pressure:", ret_corrected)
             quantity_data_sup=sup_corrected
             quantity_data_ret=ret_corrected
         
@@ -1202,10 +1188,10 @@ class IDADistrictsPathReportsDialog(QDialog):
             quantity_data_sup[:] = [x / 100000 for x in quantity_data_sup]
             quantity_data_ret[:] = [x / 100000 for x in quantity_data_ret]
         
-        #print(height)
-        #print(quantity_data_sup)
-        #print(quantity_data_ret)
-        #print(self.path)      
+        dprint(height)
+        dprint(quantity_data_sup)
+        dprint(quantity_data_ret)
+        dprint(self.path)      
         
         # 1. Convert only the Y Decimals to floats
         y_float = [float(quantity_data_ret[0]), float(quantity_data_sup[0])]
@@ -1379,7 +1365,9 @@ class LoadResultsDialog(QDialog):
         self.progress=QProgressBar()
         
         #---------------set layouts together-------------------
+        self.text_info=infoTextEdit(['load_results_info'],160)
         layout_win = QVBoxLayout()
+        layout_win.addWidget(self.text_info)
         #layout_win.addLayout(layout_submodels)
         layout_win.addLayout(layout_interpolation)
         layout_win.addLayout(layout_buttons)

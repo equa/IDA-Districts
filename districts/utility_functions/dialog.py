@@ -1,26 +1,43 @@
 from qgis.PyQt.QtCore import QObject, pyqtSignal,Qt
 from qgis.PyQt import uic, QtWidgets, QtCore
-from qgis.PyQt.QtWidgets import QTextEdit, QTextBrowser, QDialog, QSpacerItem, QSizePolicy, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QCheckBox, QComboBox, QProgressBar
+from qgis.PyQt.QtWidgets import QMessageBox, QTextEdit, QTextBrowser, QDialog, QSpacerItem, QSizePolicy, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QCheckBox, QComboBox, QProgressBar
 from qgis.utils import iface
 from qgis.core import Qgis, QgsMessageLog
-from qgis.PyQt.QtGui import QIcon, QPixmap
+from qgis.PyQt.QtGui import QIcon, QPainter, QPixmap
+from qgis.PyQt.QtSvg import QSvgRenderer
 
-from .db import *
-from .utility import *
-from .compat import *
+import html
+import os
+from .compat import ItemIsEnabled, ItemIsSelectable, MessageCritical, MessageInfo
+from .db import getDropDownItems, getMaxId
+from .translations import tr, tr_msg
+from .utility import get_districts_plugin_dir, missingPostgresqlTools
 
 import copy
 import traceback
+from .debug_log import dprint, debug_enabled
 
 def checkIDADistrictsInstallation(config):
-    if not os.path.exists(f"{config['pathDistricts']}bin\\ida-districts.exe"):
-        #print('--IDA Districts does not exists--')
-        dialog=IDADistrictsPleaseContactDialog()
+    exe=f"{config['pathDistricts']}bin\\ida-districts.exe"
+    if not os.path.exists(exe):
+        dprint('--IDA Districts does not exists--')
+        dialog=IDADistrictsPleaseContactDialog(path=exe)
         # Wait for user response
         result = dialog.exec()
         return False
     else:
         return True
+
+def checkPostgresqlInstallation(config, parent=None):
+    """True if psql and pg_dump are in the PostgreSQL path of the plugin settings, otherwise a warning names the folder"""
+    missing=missingPostgresqlTools(config['pathPostgresql'])
+    if not missing:
+        return True
+    dprint('--PostgreSQL tools missing: {}--'.format(missing))
+    QMessageBox.warning(parent or iface.mainWindow(), tr_msg('PostgreSQL path'),
+        tr_msg('{} not found in {}. Please set the PostgreSQL path (the folder that contains bin) in the plugin settings.').format(
+            ', '.join(missing), os.path.join(config['pathPostgresql'] or '', 'bin')))
+    return False
         
 def get_item_flag(name):
     try:
@@ -63,6 +80,18 @@ def uncheckState():
         checked = Qt.Unchecked
     return checked
 
+def runWithButtonDisabled(btn, fn, *args):
+    """Disables btn while fn prepares its workers; if fn started them with workers.startWorkers, btn stays disabled until they are done."""
+    btn.setEnabled(False)
+    QtWidgets.QApplication.processEvents()
+    try:
+        return fn(*args)
+    finally:
+        # drop the clicks queued while fn blocked the event loop, before btn can accept them again
+        QtWidgets.QApplication.processEvents()
+        if not getattr(btn, 'workers_running', 0):
+            btn.setEnabled(True)
+
 class IDADistrictsPleaseContactDialog(QDialog):
     """
     Dialog informing the user that the requested functionality
@@ -71,8 +100,9 @@ class IDADistrictsPleaseContactDialog(QDialog):
     Compatible with PyQt6 and Qt5/QGIS environments.
     """
 
-    def __init__(self,parent=None):
+    def __init__(self,parent=None,path=None):
         super().__init__(parent)
+        self.path=path
 
         self.setWindowTitle(
             self.tr("ida_districts_not_available")
@@ -107,6 +137,7 @@ class IDADistrictsPleaseContactDialog(QDialog):
         message_label = QLabel(
             self.tr("this_functionality_cannot_currently_be_used_because_ida_districts_is_not_installed")
             + "<br><br>"
+            + (tr_msg("Not found: {}. If IDA Districts is installed, please set its path in the plugin settings.").format(html.escape(self.path)) + "<br><br>" if self.path else "")
             + self.tr("please_contact_equa_or_install_ida_districts_to_use_this_functionality")
             + "<br><br>"
             + self.tr("more_information")
@@ -208,13 +239,21 @@ class ScaledLabel(QLabel):
             )
             super().setPixmap(scaled)
             
+def infoTextEdit(keys, max_height=180):
+    """read-only info text at the top of a dialog: the translated html texts of the keys, separated by a line"""
+    text_edit=QTextEdit()
+    text_edit.setReadOnly(True)
+    text_edit.setHtml('<hr>'.join(tr('@default',key) for key in keys))
+    text_edit.setMaximumHeight(max_height)
+    return text_edit
+
 def load_image(path,label,scale=False,size=False):
     pixmap = QPixmap(path)
 
     if pixmap.isNull():
-        #print("Image failed to load")
+        dprint("Image failed to load")
         return
-    #print(pixmap.size())
+    if debug_enabled(): dprint(pixmap.size())
     
         
     if scale:
@@ -228,7 +267,8 @@ def load_image(path,label,scale=False,size=False):
         
 def addParmTableRow(dlg,cur,config):
     
-    maxId=getMaxId(cur,'model_parms')+1
+    # rows added but not yet saved (also of the other type) are not in the DB yet -> also consider their ids
+    maxId=max(getMaxId(cur,'model_parms'),dlg.maxUsedId())+1
     dlg.tableWidget_parameters.insertRow(0)
         
     item = QTableWidgetItem(str(maxId))
@@ -247,20 +287,20 @@ def addParmTableRow(dlg,cur,config):
     dlg.tableWidget_parameters.setItem(0 , 6, QTableWidgetItem(''))        
   
 def copyTableRow(cur,dlg,row_idx,dropdowns,openFn,openFnArg):
-    #print('copyTableRow')
-    #print(row_idx)
+    dprint('copyTableRow')
+    dprint(row_idx)
     if row_idx!=-1: 
         maxId=getMaxTableId(dlg.tableWidget)
         addTableRowTrace(dlg,dropdowns,True,[],cur)
-        #print('row added')
+        dprint('row added')
         for col in range(dlg.tableWidget.columnCount())[1:]:
             if dlg.tableWidget.item(row_idx+1,col):
-                #print(dlg.tableWidget.item(row_idx+1,col).text())
+                if debug_enabled(): dprint(dlg.tableWidget.item(row_idx+1,col).text())
                 dlg.tableWidget.setItem(0,col,QTableWidgetItem(dlg.tableWidget.item(row_idx+1,col).text()))
             else:
                 dlg.tableWidget.cellWidget(0, col).setCurrentText(dlg.tableWidget.cellWidget(row_idx+1,col).currentText())
         if openFn:
-            #print(openFnArg)
+            dprint(openFnArg)
             id=dlg.tableWidget.item(row_idx+1,0).text()
             table=openFnArg[0]
             columns=openFnArg[1]
@@ -271,16 +311,18 @@ def copyTableRow(cur,dlg,row_idx,dropdowns,openFn,openFnArg):
         SELECT max(id) AS max_id FROM public.{}
     )
     SELECT ROW_NUMBER() OVER (ORDER BY {}) + max_id AS row_number,{},{} FROM public.{},sub {} {} ;""".format(table,filter.split('WHERE ')[1].split('=')[0].strip(),','.join(i for i in columns),table,columns[0],str(maxId+1),','.join(i for i in columns),table,filter,orderby) # nosec B608
-            #print(sql)
+            dprint(sql)
             cur.execute(sql)
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo) 
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo) 
     
 def addTableRowTrace(dlg,dropdowns,trace,deactivated,cur):
     """Insert table row"""
     rowPosition = 0
     traceTableValues=copy.deepcopy(dlg.traceTableValues)
-    #print('-------insert row---------------')
+    dprint('-------insert row---------------')
+    # no itemChanged/currentTextChanged while the row is built: its trace values are added at the end
+    dlg.tableWidget.blockSignals(True)
     dlg.tableWidget.insertRow(rowPosition)
     dropdownItems=getDropDownItems(cur,dropdowns)
     for col in range(dlg.tableWidget.columnCount()):
@@ -300,48 +342,49 @@ def addTableRowTrace(dlg,dropdowns,trace,deactivated,cur):
                 item.setFlags(ItemIsSelectable | ItemIsEnabled)
 
             dlg.tableWidget.setItem(0,col,item)
-            
-    #add row to dlg.traceTableValues in order to trace the changed values     
+    dlg.tableWidget.blockSignals(False)
+
+    #add row to dlg.traceTableValues in order to trace the changed values
     if trace:
-        #print('----------trace-------'+str(trace))
+        dprint('----------trace-------'+str(trace))
         for row in reversed(sorted(traceTableValues)):
-            #print(row)
-            #print(traceTableValues[row])
+            dprint(row)
+            if debug_enabled(): dprint(traceTableValues[row])
             dlg.traceTableValues[row+1]=traceTableValues[row]
         try:
-            #print('--add trace values of row 0--')
+            dprint('--add trace values of row 0--')
             if trace=='building_template':
                 dlg.traceTableValues[0]={i: ['',str(getMaxTableId(dlg.tableWidget)) if i==0 else ''] for i in range(dlg.tableWidget.columnCount())}            
             elif trace in ['conn_type_trace','bt_conns_trace']:
-                #print('conn_type_trace or bt_conns_trace')
-                #print(dlg.tableWidget.item(0,0).text())
-                #print(dlg.tableWidget.cellWidget(0,1).currentText())
+                dprint('conn_type_trace or bt_conns_trace')
+                if debug_enabled(): dprint(dlg.tableWidget.item(0,0).text())
+                if debug_enabled(): dprint(dlg.tableWidget.cellWidget(0,1).currentText())
                 dlg.traceTableValues[0]= ['',dlg.tableWidget.item(0,0).text(),'',dlg.tableWidget.cellWidget(0,1).currentText().split(':')[0]]
             elif trace:                   
-                #print(dlg.tableWidget.item(0,1))
-                #print(dlg.tableWidget.item(0,1).text())
-                #print(dlg.tableWidget.item(0,0).text()+'_'+dlg.tableWidget.item(0,1).text())
+                if debug_enabled(): dprint(dlg.tableWidget.item(0,1))
+                if debug_enabled(): dprint(dlg.tableWidget.item(0,1).text())
+                if debug_enabled(): dprint(dlg.tableWidget.item(0,0).text()+'_'+dlg.tableWidget.item(0,1).text())
                 if dlg.tableWidget.cellWidget(0,2):
                     dlg.traceTableValues[0]=['',dlg.tableWidget.item(0,0).text()+'_'+dlg.tableWidget.item(0,1).text(),'',dlg.tableWidget.cellWidget(0,2).currentText().split(':')[0]]
-            #print(dlg.traceTableValues)
-            #print('--finished trace values of row 0--')
-        except:
+            dprint(dlg.traceTableValues)
+            dprint('--finished trace values of row 0--')
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
                 MessageCritical
             )
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
 
 def deleteTableRowTrace (dlg,trace):
     """ Delete selected template and refresh table"""
-    #print('delete row')
+    dprint('delete row')
     row_index=dlg.tableWidget.currentRow()
-    #print(row_index)
+    dprint(row_index)
     if row_index!=-1:
         dlg.tableWidget.removeRow(row_index)
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
             
     #delete row to dlg.traceTableValues in order to trace the changed values         
     if trace:
@@ -349,17 +392,17 @@ def deleteTableRowTrace (dlg,trace):
             if row>row_index:
                 dlg.traceTableValues[row-1]=dlg.traceTableValues[row]
         dlg.traceTableValues.pop(len(dlg.traceTableValues)-1,None)
-        #print(dlg.traceTableValues)
+        dprint(dlg.traceTableValues)
             
 def deleteTableRow (dlg):
     """ Delete selected template and refresh table"""
-    #print('delete row')
+    dprint('delete row')
     row_index=dlg.tableWidget.currentRow()
-    #print(row_index)
+    dprint(row_index)
     if row_index!=-1:
         dlg.tableWidget.removeRow(row_index)
     else:
-        self.iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)
             
 class TableDialog(QDialog):
     def __init__(self,title,headers,openBtn,importBtn,saveAsBtn,trace,addBtn=True,deleteBtn=True,type='',info=False):
@@ -368,7 +411,7 @@ class TableDialog(QDialog):
         self.setWindowTitle(title)   
         
         self.trace_type=trace
-        #print('++++++trace: '+str(trace))
+        dprint('++++++trace: '+str(trace))
         self.type=type
         #table buttons     
         layout_buttons_table = QHBoxLayout()
@@ -397,6 +440,7 @@ class TableDialog(QDialog):
         layout_info = QHBoxLayout()
         if info:
             self.textEdit=QTextEdit(tr('@default',info))
+            self.textEdit.setReadOnly(True)
             layout_info.addWidget(self.textEdit)
         
         layout_buttons_table.addItem(QSpacerItem(0,0,QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Minimum))
@@ -430,31 +474,30 @@ class TableDialog(QDialog):
         self.traceTableValues=[] 
     
     def changedDropdownItem(self, s):
-        #print('+++++')
         combo = self.sender()  # Get the combo box that sent the signal
         index = self.tableWidget.indexAt(combo.pos())
         row = index.row()
         col = index.column()
-        #print(row)
-        #print(col)
+        dprint(row)
+        dprint(col)
         if self.trace_type in ['conn_type_trace','bt_conns_trace']:
             self.traceTableValues[row]=[self.traceTableValues[row][0],self.tableWidget.item(row,0).text(),self.traceTableValues[row][2],self.tableWidget.cellWidget(row,1).currentText().split(':')[0]]
         elif self.trace_type:
             if col==2:
-                #print(col)
+                dprint(col)
                 self.traceTableValues[row]=[self.traceTableValues[row][0],self.traceTableValues[row][1],self.traceTableValues[row][2],s.split(':')[0]]
-        #print(self.traceTableValues)
+        dprint(self.traceTableValues)
         
     def changeItem(self, item):
         row = item.row()
-        #print('changed')
-        #print(row)
-        #print(item)
+        dprint('changed')
+        dprint(row)
+        dprint(item)
         if self.trace_type in ['conn_type_trace','bt_conns_trace']:
             if self.tableWidget.cellWidget(row,1) and self.traceTableValues:
                 self.traceTableValues[row]=[self.traceTableValues[row][0],self.tableWidget.item(row,0).text(),self.traceTableValues[row][2],self.tableWidget.cellWidget(row,1).currentText().split(':')[0]]
         elif self.trace_type == 'building_template':
-            #print(item.text())
+            if debug_enabled(): dprint(item.text())
             self.traceTableValues[row][item.column()][1]=item.text()
         elif self.trace_type:
             changedValue=''
@@ -463,7 +506,7 @@ class TableDialog(QDialog):
             if self.tableWidget.item(row,1):
                 changedValue+=self.tableWidget.item(row,1).text()
             if self.tableWidget.cellWidget(row,2):
-                #print(changedValue)
+                dprint(changedValue)
                 self.tableWidget.cellWidget(row,2).currentText()
                 self.traceTableValues[row]=[self.traceTableValues[row][0],changedValue,self.traceTableValues[row][2],self.tableWidget.cellWidget(row,2).currentText().split(':')[0]]
 
@@ -471,7 +514,7 @@ class TableDialog(QDialog):
                 Qt.ItemDataRole.UserRole,
                 item.text()
             )
-        #print(self.traceTableValues)
+        dprint(self.traceTableValues)
         
     
     """@QtCore.pyqtSlot()
@@ -539,6 +582,23 @@ class CheckableComboBox(QComboBox):
 def closeDialog(dlg):
     """ close dialog window"""
     dlg.close()
+
+def closeOtherDistrictsDialogs(main_dlg):
+    """Close all open districts dialogs except the main dialog and its detached (floating) tabs,
+    e.g. after loading another project or version (the open dialogs refer to the old project/version)."""
+    from qgis.PyQt.QtWidgets import QApplication
+    package = __name__.split('.')[0]
+    for widget in QApplication.topLevelWidgets():
+        try:
+            if widget is main_dlg or not isinstance(widget, QDialog) or not widget.isVisible():
+                continue
+            cls = type(widget)
+            if not cls.__module__.startswith(package + '.') or cls.__name__ == 'FloatingTabDialog':
+                continue
+            widget.close()
+        except RuntimeError:
+            # the underlying C++ object has already been deleted
+            continue
     
 def getMaxTableId(table):
     """ Count the rows without empty key rows"""
@@ -547,7 +607,7 @@ def getMaxTableId(table):
         if table.item(row_index,0):
             if int(table.item(row_index,0).text()) > maxId:
                 maxId=int(table.item(row_index,0).text())
-    #print(maxId)
+    dprint(maxId)
     return maxId
         
 class LabelTextOkCancelDialog(QDialog):
@@ -596,10 +656,10 @@ def addTableRow(table):
     
 def deleteSelectedTableRow (table):
     """Selected table row is deleted"""
-    #print('delete row')
+    dprint('delete row')
     row_index=table.currentRow()
-    #print(row_index)
+    dprint(row_index)
     if row_index!=-1:
         table.removeRow(row_index)
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_item_selected'), level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo)

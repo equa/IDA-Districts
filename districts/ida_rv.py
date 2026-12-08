@@ -2,25 +2,36 @@ from qgis.utils import iface
 from qgis.PyQt.QtCore import Qt,QThreadPool
 from qgis.PyQt.QtWidgets import QListWidgetItem,QFileDialog
 
-from .utility_functions.workers import *
-from .utility_functions.show_on_map import *
-from .utility_functions.plots import *
-from .utility_functions.dialog import *
-from .utility_functions.translations import *
+import math
+import os
+import numpy as np
+from qgis.PyQt.QtWidgets import QTableWidgetItem
+from .load_results import WorkerLoadResults
+from .path_report import WorkerPathReport
+from .utility_functions.compat import MessageInfo
+from .utility_functions.db import StringIteratorIO, checkTableNameExists, clean_csv_value, getMaxIdSchema
+from .utility_functions.dialog import checkState, closeDialog, qt_item_flag, uncheckState
+from .utility_functions.files import (
+    loadModellingSettings, loadNetworkSimData, loadProjectConfig, loadSimulatedOutputs, readFileToList,
+)
+from .utility_functions.plots import matplotlibBalancePlots, matplotlibPowerPlots
+from .utility_functions.show_on_map import WorkerShowOnMap
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import getDatetimeFromString, isNumber, is_number
+from .utility_functions.workers import show_error_message, startWorkers
 
-from .load_results import *
-from .path_report import *
 from datetime import datetime, timedelta
+from .utility_functions.debug_log import dprint, debug_enabled
 
 def getSourceVars(source):
     if os.path.isfile(source):
         vars=readFileToList(source)[0].split()
-        #print(vars)
+        dprint(vars)
     elif os.path.exists(source):
-        #print(os.listdir(source))
+        if debug_enabled(): dprint(os.listdir(source))
         vars=readFileToList(source+'/'+os.listdir(source)[0])[0].split()
-        #print(vars)
-    return [var.lower() for var in vars if var not in ['#','time','order']]
+        dprint(vars)
+    return [var.lower() for var in vars if var not in ['#time','#','time','order']]
         
 def dataSourceDialog(dlg,title,open_type):
     if open_type=='file':
@@ -29,7 +40,7 @@ def dataSourceDialog(dlg,title,open_type):
     else:
         source = QFileDialog.getExistingDirectory(
             None, title)
-    #print(source)
+    dprint(source)
     
     if source:
         dlg.lineEditSourceName.setText(source)
@@ -57,7 +68,7 @@ def checkImportData(dlg,source,cur,config,feature_type):
     elif os.path.exists(source):
         files=[source+'/'+i for i in os.listdir(source)]
     else:
-        iface.messageBar().pushMessage("Info", "Please select a file or directory!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select a file or directory!"), level=MessageInfo)
         return False
     
     ids=[]
@@ -65,10 +76,10 @@ def checkImportData(dlg,source,cur,config,feature_type):
         id = os.path.splitext(os.path.basename(file))[0]
         extension = os.path.splitext(os.path.basename(file))[1]
         if not isNumber(id):
-            iface.messageBar().pushMessage("Info", "The file name ({}) must be an ID, which refers to the {} layer!".format(id,tr('@default',feature_type)), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The file name ({}) must be an ID, which refers to the {} layer!").format(id,tr('@default',feature_type)), level=MessageInfo)
             return False
         elif extension not in ['.prn','.PRN']:
-            iface.messageBar().pushMessage("Info", "The source file ({}) must be an .prn file!".format(file), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The source file ({}) must be an .prn file!").format(file), level=MessageInfo)
             return False  
         
         #check if id exists in feature layer
@@ -76,31 +87,55 @@ def checkImportData(dlg,source,cur,config,feature_type):
         cur.execute(sql)
         result=cur.fetchone()
         if not result:
-            iface.messageBar().pushMessage("Info", "The ID ({}) is not present in the feature layer ({})!".format(id,tr('@default',feature_type)), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The ID ({}) is not present in the feature layer ({})!").format(id,tr('@default',feature_type)), level=MessageInfo)
             return False  
     
     
     #check if at leat var is selected
     if len([i for i in range(dlg.tableVars.rowCount()) if dlg.tableVars.item(i,0).checkState() == checkState()])==0:
-        iface.messageBar().pushMessage("Info", "Please select at least one variable!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select at least one variable!"), level=MessageInfo)
         return False         
         
     return True
 
+def limitValue(text):
+    """a min/max limit of the dialog, or None without one; decimals and negative values count"""
+    text=text.strip().replace(',','.')
+    try:
+        value=float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+def clampValue(value,min_value,max_value):
+    if min_value is not None:
+        value=max(value,min_value)
+    if max_value is not None:
+        value=min(value,max_value)
+    return value
+
+def interpolationHours(start_h,end_h,dt_s):
+    """time axis [h] of the interpolated measurement data: steps of dt_s seconds (the unit of the dialog, as in
+    load results) on full multiples of the step, covering start_h..end_h"""
+    dt=dt_s/3600
+    return np.arange(start_h-start_h%dt, end_h-end_h%dt+dt, dt)
+
 def importMeasurementData(dlg,config,cur,plugin_dir,conn):
+    if not config.get('versionName'):
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+        return False
     source=dlg.lineEditSourceName.text()
     feature_type='customers' if dlg.rbtn_customers.isChecked() else ('energy_plants' if dlg.rbtn_plants.isChecked() else 'lines')
-    #print(feature_type)
     if not checkImportData(dlg,source,cur,config,feature_type):
         return False
         
     var_dict=[{'var':dlg.tableVars.item(i,0).text(),
                 'colmn':i+2,
                 'alias':(dlg.tableVars.item(i,1).text() if dlg.tableVars.item(i,1).text() else dlg.tableVars.item(i,0).text()),
-                'min': float(dlg.tableVars.item(i,2).text()) if dlg.tableVars.item(i,2).text().isnumeric() else False,
-                'max': float(dlg.tableVars.item(i,3).text()) if dlg.tableVars.item(i,3).text().isnumeric() else False} 
+                'min': limitValue(dlg.tableVars.item(i,2).text()),
+                'max': limitValue(dlg.tableVars.item(i,3).text())} 
                 for i in range(dlg.tableVars.rowCount()) if dlg.tableVars.item(i,0).checkState() == checkState()]
-    #print(var_dict)
+    dprint(var_dict)
     
     srid=loadProjectConfig(config)['srid']
     if os.path.isfile(source):
@@ -110,15 +145,15 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
     
     for counter,file in enumerate(files):
         filedata=readFileToList(file)
-        #print(filedata)
+        dprint(filedata)
             
         for var in var_dict:
-            #print(var)
+            dprint(var)
             id=file.split('/')[-1].split('.')[0]
-            #print(id)
+            dprint(id)
             table_name=feature_type[:-1]+'_m_'+var['alias']
-            #print(table_name)
-            #print(checkTableNameExists(cur,config,table_name))
+            dprint(table_name)
+            if debug_enabled(): dprint(checkTableNameExists(cur,config,table_name))
             if not checkTableNameExists(cur,config,table_name):
                 sql="""CREATE TABLE IF NOT EXISTS "{}".{}
 (
@@ -128,7 +163,7 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
     geom geometry({},{}),
     "${}" numeric,
     CONSTRAINT {}_pkey PRIMARY KEY (id));""".format(config['versionName'],table_name,'LineStringZ' if feature_type=='lines' else 'PointZ', srid,var['alias'],table_name) # nosec B608
-                #print(sql)
+                dprint(sql)
                 cur.execute(sql)
             elif dlg.delete_existing_data.checkState() == checkState() and counter==0:
                 sql="""TRUNCATE "{}".{};""".format(config['versionName'],table_name) # nosec B608
@@ -138,30 +173,28 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
                 cur.execute(sql)
                 
         vars_data={var['colmn']:[] for var in var_dict}
-        #print(vars_data)
+        dprint(vars_data)
         
-        # Base datetime: Jan 1 of the current year
-        base_time = datetime(datetime.now().year, 1, 1)
+        # Base datetime: Jan 1 of the simulated year
+        base_time = datetime(getDatetimeFromString(loadNetworkSimData(plugin_dir,config)['calc_time_from']).year, 1, 1)
         for i,line in enumerate(filedata):
             if i>0:
                 data=line.strip().split()
                 for colmn,max_value,min_value in [[i['colmn'],i['max'],i['min']] for i in var_dict]:
                     time=base_time+timedelta(hours=float(data[0]))
-                    vars_data[colmn].append([time,min(max(float(data[colmn]),min_value),max_value) if max_value and min_value else ((min(float(data[colmn]),max_value) if max_value else max(float(data[colmn]),min_value)) if max_value or min_value else float(data[colmn]))])
+                    vars_data[colmn].append([time,clampValue(float(data[colmn]),min_value,max_value)])
                     
 
         vars_data_np={i:np.array(vars_data[i]) for i in vars_data} 
-        #print(vars_data_np)
+        dprint(vars_data_np)
         start_time_m=vars_data_np[[i for i in vars_data_np][0]][0][0]
         end_time_m=vars_data_np[[i for i in vars_data_np][0]][-1][0]
 
 
         if dlg.checkbox_timestep.checkState() == checkState():
-            #print(dlg.interpolation_dt.text())
+            if debug_enabled(): dprint(dlg.interpolation_dt.text())
 
-            if is_number(dlg.interpolation_dt.text()):
-                dt = float(dlg.interpolation_dt.text())  # hours
-
+            if is_number(dlg.interpolation_dt.text()) and float(dlg.interpolation_dt.text()) > 0:
                 if vars_data_np:
 
                     first_key = list(vars_data_np.keys())[0]
@@ -175,22 +208,17 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
                             for t in vars_data_np[k]
                         ])
 
-                    start_time_m = src_time_dict[first_key][0]
-                    end_time_m = src_time_dict[first_key][-1]
-
-                    start_time_h = start_time_m - (start_time_m % dt)
-                    end_time_h = end_time_m - (end_time_m % dt) + dt
-
-                    time_hours = np.arange(start_time_h, end_time_h, dt)
+                    time_hours = interpolationHours(src_time_dict[first_key][0], src_time_dict[first_key][-1],
+                                                    float(dlg.interpolation_dt.text()))
 
                 else:
                     iface.messageBar().pushMessage(
-                        "Info", "Please select a variable!", level=MessageInfo
+                        tr_msg("Info"), tr_msg("Please select a variable!"), level=MessageInfo
                     )
                     return
             else:
                 iface.messageBar().pushMessage(
-                    "Info", "Please enter a numerical interpolation time!", level=MessageInfo
+                    tr_msg("Info"), tr_msg("Please enter a positive interpolation time!"), level=MessageInfo
                 )
                 return
 
@@ -217,8 +245,8 @@ def importMeasurementData(dlg,config,cur,plugin_dir,conn):
                 time_out = np.array([t[0] for t in vars_data_np[key]])
                 var_interp = np.array([t[1] for t in vars_data_np[key]], dtype=float)
 
-            #print(time_out)
-            #print(var_interp)
+            dprint(time_out)
+            dprint(var_interp)
 
             sql = 'SELECT geom FROM "{}".{} WHERE id={};'.format(config['versionName'], feature_type, id)# nosec B608
             cur.execute(sql)
@@ -260,15 +288,16 @@ def copy_string_iterator_mData(connection, mdata, id_max,fid,time,geom,table_nam
 def showOnMap(dlg,main,networkReportDlg=None):
     fd_meterPerNode=float(loadModellingSettings(main.plugin_dir,main.config)['fd_meterPerNode'])
     if int(dlg.lineSegVis.text())==0:
-        iface.messageBar().pushMessage("Info", f"The line segment length for visualization should be greater than 0.", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The line segment length for visualization should be greater than 0."), level=MessageInfo)
         return False
     main.worker_showOnMap = WorkerShowOnMap(networkReportDlg=networkReportDlg,dlg_main=main.dlg,config=main.config,plugin_dir=main.plugin_dir,dlg=dlg,vars=None,feature=dlg.feature,layer_name=dlg.layer_name.text(),
         lineSegVis=int(dlg.lineSegVis.text()),simData=dlg.rbtn_simData.isChecked(),enable=True)
             
     main.worker_showOnMap.signals.error.connect(show_error_message)
-    main.worker_showOnMap.signals.progress.connect(dlg.update_progress)  
-    main.worker_showOnMap.signals.finished.connect(dlg.update_finished)  
-    QThreadPool.globalInstance().start(main.worker_showOnMap) 
+    main.worker_showOnMap.signals.progress.connect(dlg.update_progress)
+    main.worker_showOnMap.signals.status.connect(dlg.update_status)  
+    main.worker_showOnMap.signals.finished.connect(dlg.update_finished)
+    startWorkers([main.worker_showOnMap],dlg.btn_showOnMap)
         
 def getType(dlg):
     if dlg.rbtn_customer.isChecked():
@@ -292,27 +321,28 @@ def getFeatureIds(dlg,cur,config):
 def loadFeatureIds(dlg,cur,config):
     dlg.listWidget_ids.clear()
     ids=getFeatureIds(dlg,cur,config)
-    #print(ids)
+    dprint(ids)
     dlg.listWidget_ids.addItems(ids)
         
 def addSelectedIDs(dlg):
     """Adds all selected lines to list dlg.listWidget_ids"""
-    #print('add selected lines')
+    dprint('add selected lines')
     layer = iface.activeLayer()
     if layer:
-        #print(layer.name())
-        if layer.name()==tr('@default','lines') and dlg.rbtn_lineIds.isChecked() or layer.name()==tr('@default','customers') and dlg.rbtn_customer.isChecked():
+        if debug_enabled(): dprint(layer.name())
+        if (layer.name()==tr('@default','lines') and dlg.rbtn_lineIds.isChecked() or layer.name()==tr('@default','customers') and dlg.rbtn_customer.isChecked()
+                or layer.name()==tr('@default','energy_plants') and dlg.rbtn_energy_plant.isChecked()):
             features = layer.selectedFeatures()
-            #print(features)
+            dprint(features)
             for f in features:
-                #print(f['id'])
+                if debug_enabled(): dprint(f['id'])
                 item = QListWidgetItem(str(f['id']))
                 item.setFlags(item.flags() | qt_item_flag("ItemIsEditable"))
                 dlg.listWidget_ids.addItem(item)
 
 def addID(dlg):
     """Add id to list dlg.listWidget_ids"""
-    #print('add id')
+    dprint('add id')
     item = QListWidgetItem('')
     item.setFlags(item.flags() | qt_item_flag("ItemIsEditable"))
     dlg.listWidget_ids.addItem(item)
@@ -328,63 +358,63 @@ def loadResults(dlg,main):
     
     simulatedOutputs=loadSimulatedOutputs(main.config)
     if not simulatedOutputs:
-        iface.messageBar().pushMessage("Info", "The project version is not yet simulated!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The project version is not yet simulated!"), level=MessageInfo)
         return False
         
     if dlg.checkbox_timestep.checkState() == checkState():
         if not is_number(dlg.interpolation_dt.text()):
-            iface.messageBar().pushMessage("Info", "Please enter a numerical interpolation time!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please enter a numerical interpolation time!"), level=MessageInfo)
             return False
         
     if submodels:
         main.worker_loadResults = WorkerLoadResults(config=main.config,plugin_dir=main.plugin_dir,dlg=dlg,submodels=submodels,simulatedOutputs=simulatedOutputs)
-        QThreadPool.globalInstance().start(main.worker_loadResults) 
         main.worker_loadResults.signals.error.connect(show_error_message)
-        main.worker_loadResults.signals.progress.connect(dlg.update_progress)   
-        main.worker_loadResults.signals.finished.connect(dlg.update_finished)   
+        main.worker_loadResults.signals.progress.connect(dlg.update_progress)
+        main.worker_loadResults.signals.finished.connect(dlg.update_finished)
+        startWorkers([main.worker_loadResults],dlg.btn_loadResults)
     else:
-        iface.messageBar().pushMessage("Info", "Please select one or more submodels!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select one or more submodels!"), level=MessageInfo)
   
 def runPathReports(dlg,main):
     main.worker_pathReport = WorkerPathReport(config=main.config,plugin_dir=main.plugin_dir,dlg=dlg)
             
     main.worker_pathReport.signals.error.connect(show_error_message)
     main.worker_pathReport.signals.progress.connect(dlg.update_progress)  
-    main.worker_pathReport.signals.finished.connect(dlg.update_finished)  
-    QThreadPool.globalInstance().start(main.worker_pathReport)   
+    main.worker_pathReport.signals.finished.connect(dlg.update_finished)
+    startWorkers([main.worker_pathReport],dlg.btn_ok)
                     
 def plotLoadProfiles(dlg,plugin_dir,config,cur):
     simulatedOutputs=loadSimulatedOutputs(config)
     
     if dlg.rbtn_customer.isChecked() or dlg.rbtn_energy_plant.isChecked():
-        if simulatedOutputs['power_c']==True:
+        if simulatedOutputs['power_c']:
             selected_items=dlg.listWidget_ids.selectedItems()
             if selected_items:
                 for item in dlg.listWidget_ids.selectedItems():
                     id=item.text()
-                    #print(id)
+                    dprint(id)
                     matplotlibPowerPlots(plugin_dir,config,cur,id,feature_type='customer' if dlg.rbtn_customer.isChecked() else 'energy_plant',show_plot=True,save_plot=False,sync_temporalControler=dlg.sync_temporalControler.isChecked())
             else:
-                iface.messageBar().pushMessage("Info", "Please select an item in the list!!", level=MessageInfo)    
+                iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select an item in the list!!"), level=MessageInfo)    
         else:
-            iface.messageBar().pushMessage("Info", "The customer`s load is not yet simulated in the current project version!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The customer`s load is not yet simulated in the current project version!"), level=MessageInfo)
         
     networks=[dlg.combo_networks.itemText(i) for i in range(dlg.combo_networks.count()) if dlg.combo_networks.itemChecked(i)]               
-    if simulatedOutputs['heatbalance_system']==True:
+    if simulatedOutputs['heatbalance_system']:
         if dlg.rbtn_heatbalance.isChecked():
             if networks:
                 matplotlibBalancePlots(plugin_dir,config,cur,networks,balance_type='heatbalance',show_plot=True,save_plot=False,sync_temporalControler=dlg.sync_temporalControler.isChecked())
             else:
-                iface.messageBar().pushMessage("Info", "No network is selected!", level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No network is selected!"), level=MessageInfo)
     else:
-        iface.messageBar().pushMessage("Info", "The heat balance is not yet simulated in the current project version!", level=MessageInfo)
-    if simulatedOutputs['massbalance_system']==True:
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The heat balance is not yet simulated in the current project version!"), level=MessageInfo)
+    if simulatedOutputs['massbalance_system']:
         if dlg.rbtn_massbalance.isChecked():
             if networks:
                 matplotlibBalancePlots(plugin_dir,config,cur,networks,balance_type='massbalance',show_plot=True,save_plot=False,sync_temporalControler=dlg.sync_temporalControler.isChecked())
             else:
-                iface.messageBar().pushMessage("Info", "No network is selected!", level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No network is selected!"), level=MessageInfo)
     else:
-        iface.messageBar().pushMessage("Info", "The mass balance is not yet simulated in the current project version!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The mass balance is not yet simulated in the current project version!"), level=MessageInfo)
         
         

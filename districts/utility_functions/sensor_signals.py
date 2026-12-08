@@ -1,7 +1,12 @@
-from .db import *
-from .files import *
-from .macros import *
-from .dialog import *
+import os
+from .db import (
+    getDrawnSubmodels, getFeatureIdFromName, getSubmodelPerFeatureIdTypename, getSupervisorySubmodel,
+    getTableIds,
+)
+from .files import readFileToList, writeToFileFromList
+from .ida_components import getCompClass, getCompName, getFeatureIdsPerSubmodel
+from .translations import tr
+from .utility import getIDADistrictsVersion, getIDAVersion, getTypeNameById
 
 
 import psycopg2
@@ -9,24 +14,24 @@ from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 from qgis.PyQt.QtWidgets import QTableWidgetItem
 
 from qgis.PyQt.QtCore import QSettings, QTranslator, QCoreApplication,QThreadPool, pyqtSlot, QRunnable
-from .util import *
 from .workers import WorkerOpenAPI
+from .debug_log import dprint, debug_enabled
     
 def getSubmodelFromSensorSource(cur,config,sensor,source):
     try:
         return str((getSupervisorySubmodel(cur,config) if sensor['source_type']==3 else getSubmodelPerFeatureIdTypename(source.split('_')[1],sensor['source_type_name'],cur,config))['submodel'])
-    except:
+    except Exception:
         return str(getDrawnSubmodels(cur,config)[0])
         
 def getSubmodelFromSensorTarget(cur,config,sensor,target):
     try:
         return str((getSupervisorySubmodel(cur,config) if sensor['target_type']==3 else getSubmodelPerFeatureIdTypename(target.split('_')[1],sensor['target_type_name'],cur,config))['submodel'])
-    except:
+    except Exception:
         return str(getDrawnSubmodels(cur,config)[0]) 
         
 def getSensorDecData(sensor_data,feature_dec_irefs,cur,config):
     sensor_dec_data=[]
-    #print(sensor_data)
+    dprint(sensor_data)
     for sensor in sensor_data:
         irefs_source=[]
         for source in sensor['irefs_source']:
@@ -48,7 +53,7 @@ def getSensorDecData(sensor_data,feature_dec_irefs,cur,config):
                 irefs_target.append({'submodel':getSubmodelFromSensorTarget(cur,config,sensor,target),'cosim': '','network_side': '','iref':target})
 
         sensor_dec_data.append({'sensor_id':sensor['sensor_id'],'source_type':sensor['source_type'],'source_type_name':sensor['source_type_name'],'source_template_names':sensor['source_template_names'],'target_type':sensor['target_type'],'target_type_name':sensor['target_type_name'],'target_template_names':sensor['target_template_names'],'function':sensor['function'],'function_name':sensor['function_name'],'measure':sensor['measure'],'measure_name':sensor['measure_name'],'irefs_source':irefs_source,'irefs_target':irefs_target,'test_value':sensor['test_value'],'description_source':sensor['description_source'],'description_target':sensor['description_target']})
-    #print(sensor_dec_data)
+    dprint(sensor_dec_data)
     return sensor_dec_data
 
 def getLength(sensor,submodel):
@@ -93,23 +98,23 @@ def getCosimCounter(sensor_dec_data,iref,submodel,cur,config):
         if iref==i['iref']:
             try:
                 return counters[i['submodel']]+1
-            except:
+            except Exception:
                 return 1
         if not (function==6 and source_type==3) or i['iref'].split('_')[1] in [str(k['id']) for k in getFeatureIdsPerSubmodel(submodel,cur,config) if k['feature']==target_type]:
             try:
                 counters[i['submodel']]=counters[i['submodel']]+1
-            except:
+            except Exception:
                 counters[i['submodel']]=1
 
 def getCosimVarCounter(sensor_dec_data,iref,submodel):
-    #print(iref)
-    #print('////')
+    dprint(iref)
+    dprint('////')
     counter=0
     for i in [j for i in sensor_dec_data 
                 for j in i['irefs_source']
                     if [True for j in i['irefs_target'] if j['submodel']==submodel and not j['network_side'] or submodel==j['cosim'] and j['network_side']] 
                     and not j['submodel']==submodel and not (j['cosim']==submodel and j['network_side'])]:
-        #print(i)
+        dprint(i)
         if iref==i['iref']:
             return counter+1
         counter+=1
@@ -140,8 +145,8 @@ def getSensorIrefsFeatureSource(sensor_data,submodel,feature_id,cur,config,featu
     return [j for i in sensor_data for j in i['irefs_source'] if [True for k in feature_ids_per_submodel if k['feature']==feature_type and k['feature']==i['source_type'] and j.split('_')[1]==str(k['id']) and j.split('_')[1]==str(feature_id)]]
 
 def getSensorDescriptionsSupervisory(sensor_data_source,sensor_data_target):
-    #print('*/-')
-    #print(sensor_data_target)
+    dprint('*/-')
+    dprint(sensor_data_target)
     sensor_description="""(TEXT-OBJECT :VALUE (ENGLISH "<meta name=\\"sensor-description\\"><b>Sensor descriptions:</b><br>"""
     sensor_description+="<br>".join(["<b>Int_Ref_Sensor_Source_"+j +"</b> --> "+"Source description='"+(i['description_source'] if i['description_source'] else "")+"'; Sensor ID='"+str(i['sensor_id'])+"'; Target feature ID`s='{}'".format(','.join([id.split('_')[1] for id in ([j] if i['function']==6 else i['irefs_target'])]))
                                         for i in sensor_data_source for j in i['irefs_source']])
@@ -215,20 +220,20 @@ SELECT
     s.source_template_names,
     s.description AS source_description,
     t.target_template_names,
-	t.target_type_name
+    t.target_type_name
 FROM source s
 JOIN target t
     ON t.sensor_id = s.sensor_id;""".format(getTypeNameById(type)[:-1],template) # nosec B608
-    #print(sql)
+    dprint(sql)
     cur.execute(sql)
     source_data=cur.fetchall()
-    #print(source_data)
+    dprint(source_data)
     sensor_description="""(TEXT-OBJECT :VALUE (ENGLISH "<meta name=\\"sensor-description\\"><b>Sensor descriptions:</b><br>"""
     sensor_description+="<br>".join(["<b>Int_Ref_Sensor_Source_"+str(i['sensor_id']) +"</b> --> "+"Source description='"+i['source_description']+"'; Sensor ID='"+str(i['sensor_id'])+"'; Source type='"+i['source_type_name']+"'; Source template names='"+str(i['source_template_names'])+"'; Source function='"+tr('@default',i['function'])+"'; Source measure='"+tr('@default',i['measure'])+"'; Target type='"+i['target_type_name']+"'; Target template names='"+str(i['target_template_names'])
         for i in source_data])
     sensor_description+="<br>"   
     sensor_description+="""\") :AT ((8 380) (694 {})) :STYLE NOTE :MARKUP HTML)\n """.format(str((len(source_data)+len(source_data))*30+400))
-    #print(sensor_description)
+    dprint(sensor_description)
     return sensor_description
     
 def delSensorConnection(file_data,remove_sensor_ids,type):
@@ -243,7 +248,7 @@ def delSensorConnection(file_data,remove_sensor_ids,type):
 def delSensorConnectionPList(plist,remove_sensor_ids,type):
     data=[]
     remove_sensor_names=["""\"Int_Ref_Sensor_{}_{}\"""".format(str(type),str(sensor['sensor_id'])) for sensor in remove_sensor_ids]
-    #print(plist)
+    dprint(plist)
     for comp in plist:
         if getCompClass(comp)=='CONNECTIONS':
             new_conns=[]
@@ -294,7 +299,7 @@ def delSensorComp(file_data,remove_sensor_ids,type):
     return data
     
 def getRemovedSensorSourceData(cur,config,source_types=[1,2,3],filter=""):
-    #print('--------------getRemovedSensorSourceData------------')
+    dprint('--------------getRemovedSensorSourceData------------')
     sql="""{}{}{}
 EXCEPT
 {}{}{};""".format("""SELECT sensor_id,type,unnest(templates) AS template, multi_signal FROM invoked_sensor_source_signals s WHERE s.type IN ({})""".format(','.join([str(i) for i in source_types])) if [True for i in source_types if i in [1,2]] else "", # nosec B608
@@ -307,12 +312,12 @@ EXCEPT
         """SELECT s.sensor_id,s.type,NULL AS template,CASE WHEN function=6 THEN True ELSE False END AS multi_signal
     FROM sensor_source s 
     WHERE s.type IN (3)""" if 3 in source_types else "") # nosec B608
-    #print(sql)
+    dprint(sql)
     cur.execute(sql)
     return cur.fetchall()   
 
 def getRemovedSensorTargetData(cur,config,target_types=[1,2,3],filter=""):
-    #print('--------------getRemovedSensorTargetData------------')
+    dprint('--------------getRemovedSensorTargetData------------')
     sql="""{}{}{}
 EXCEPT
 {}{}{};""".format("""SELECT sensor_id,type,unnest(templates) AS template, multi_signal FROM invoked_sensor_target_signals t WHERE t.type IN ({}) {}""".format(','.join([str(i) for i in target_types]),filter) if [True for i in target_types if i in [1,2]] else "", # nosec B608
@@ -325,12 +330,12 @@ EXCEPT
         """SELECT t.sensor_id,t.type,NULL AS template,CASE WHEN s.function=6 and t.type=3 THEN True ELSE False END AS multi_signal
     FROM sensor_target t, sensor_source s
     WHERE s.sensor_id=t.sensor_id AND t.type IN (3)""" if 3 in target_types else "") # nosec B608
-    #print(sql)
+    dprint(sql)
     cur.execute(sql)
     return cur.fetchall()    
 
 def getAddedSensorSourceData(cur,config,source_types=[1,2,3],filter=""):
-    #print('--------------getAddedSensorSourceData------------')
+    dprint('--------------getAddedSensorSourceData------------')
     sql="""{}{}{}
 EXCEPT
 {}{}{};""".format("""SELECT s.sensor_id,s.type,t.template,s.test_value, False AS multi_signal
@@ -343,12 +348,12 @@ EXCEPT
         """SELECT sensor_id,type,unnest(templates) AS template,test_value,multi_signal FROM invoked_sensor_source_signals s WHERE s.type IN ({})""".format(','.join([str(i) for i in source_types])) if [True for i in source_types if i in [1,2]] else "", # nosec B608
         "\nUNION\n" if [True for i in source_types if i in [1,2]] and 3 in source_types else "", # nosec B608
         """SELECT sensor_id,type,NULL AS template,test_value,multi_signal FROM invoked_sensor_source_signals s WHERE s.type IN (3)""" if 3 in source_types else "") # nosec B608
-    #print(sql)
+    dprint(sql)
     cur.execute(sql)
     return cur.fetchall()
 
 def getAddedSensorTargetData(cur,config,target_types=[1,2,3],filter=""):
-    #print('-------------getAddedSensorTargetData-----------------')
+    dprint('-------------getAddedSensorTargetData-----------------')
     sql="""{}{}{}
 EXCEPT
 {}{}{};""".format(
@@ -362,12 +367,12 @@ EXCEPT
         """SELECT sensor_id,type,unnest(templates) AS template,test_value,multi_signal FROM invoked_sensor_target_signals t WHERE t.type IN ({}) {}""".format(','.join([str(i) for i in target_types]),filter) if [True for i in target_types if i in [1,2]] else "", # nosec B608
         "\nUNION\n" if [True for i in target_types if i in [1,2]] and 3 in target_types else "", # nosec B608
         """SELECT sensor_id,type,NULL AS template,test_value,multi_signal FROM invoked_sensor_target_signals t WHERE t.type IN (3)""" if 3 in target_types else "") # nosec B608
-    #print(sql)
+    dprint(sql)
     cur.execute(sql)
     return cur.fetchall()
 
 def writeInvokedSensorSourceSignals (cur,config,add_sensor_source_idsValues):
-    #print(add_sensor_source_idsValues)
+    dprint(add_sensor_source_idsValues)
     if add_sensor_source_idsValues:
         sensor_data = {}
         for entry in add_sensor_source_idsValues:
@@ -378,10 +383,10 @@ def writeInvokedSensorSourceSignals (cur,config,add_sensor_source_idsValues):
             else:
                 if template not in sensor_data[sensor_id]['templates']:
                     sensor_data[sensor_id]['templates'].append(template)
-        #print(sensor_data)
+        dprint(sensor_data)
                 
         for sensor in sensor_data:
-            #print(sensor)
+            dprint(sensor)
             sql="\n".join(["""INSERT INTO invoked_sensor_source_signals(sensor_id,type,templates,multi_signal,test_value) VALUES ({},{},array{}::INTEGER[],{},{})
     ON CONFLICT (sensor_id)
     DO UPDATE SET
@@ -389,7 +394,7 @@ def writeInvokedSensorSourceSignals (cur,config,add_sensor_source_idsValues):
         multi_signal = EXCLUDED.multi_signal,
         test_value = EXCLUDED.test_value;""".format( # nosec B608
                 sensor,sensor_data[sensor]['source_type'],sensor_data[sensor]['templates'] if sensor_data[sensor]['templates']!=[None] else '[]',sensor_data[sensor]['multi_signal'],'NULL' if not sensor_data[sensor]['test_value'] else sensor_data[sensor]['test_value'])]) # nosec B608
-        #print(sql)
+        dprint(sql)
         cur.execute(sql)
   
 def writeInvokedSensorTargetSignals (cur,config,add_target_idsValues):
@@ -404,8 +409,8 @@ def writeInvokedSensorTargetSignals (cur,config,add_target_idsValues):
                 if template not in sensor_data[sensor_id]['templates']:
                     sensor_data[sensor_id]['templates'].append(template)
         for sensor in sensor_data:
-            #print(sensor)
-            #print(sensor_data[sensor])
+            dprint(sensor)
+            if debug_enabled(): dprint(sensor_data[sensor])
             sql="\n".join(["""INSERT INTO invoked_sensor_target_signals(sensor_id,type,templates,multi_signal,test_value) VALUES ({},{},array{}::INTEGER[],{},{})
     ON CONFLICT (sensor_id)
     DO UPDATE SET
@@ -413,16 +418,20 @@ def writeInvokedSensorTargetSignals (cur,config,add_target_idsValues):
         multi_signal = EXCLUDED.multi_signal,
         test_value = EXCLUDED.test_value;""".format( # nosec B608
                 sensor,sensor_data[sensor]['target_type'],sensor_data[sensor]['templates'] if sensor_data[sensor]['templates']!=[None] else '[]',sensor_data[sensor]['multi_signal'],'NULL' if not sensor_data[sensor]['test_value'] else sensor_data[sensor]['test_value'])]) # nosec B608
-        #print(sql)
+        dprint(sql)
         cur.execute(sql) 
 
-def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_types=[1,2,3],filter="",networks=None):
+def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_types=[1,2,3],filter="",networks=None,exclude_features=None):
+    """exclude_features: {'customers': [ids], 'energy_plants': [ids]} features which are neglected (e.g. not connected to the network)"""
     network_filter=" AND f.network && ARRAY[{}]".format(','.join([i for i in networks])) if networks else ""
+    exclude_features=exclude_features or {}
+    c_filter=network_filter+(" AND f.id NOT IN ({})".format(','.join(str(int(i)) for i in exclude_features['customers'])) if exclude_features.get('customers') else "")
+    p_filter=network_filter+(" AND f.id NOT IN ({})".format(','.join(str(int(i)) for i in exclude_features['energy_plants'])) if exclude_features.get('energy_plants') else "")
     sql="""WITH sub AS(
-	WITH sub AS(
-		WITH sub AS(
-			WITH sub AS(
-			     --customer (type:1); temp,mass,p(measure:1,2,3) 
+    WITH sub AS(
+        WITH sub AS(
+            WITH sub AS(
+                 --customer (type:1); temp,mass,p(measure:1,2,3) 
                 (SELECT s.sensor_id, f.id::text  AS feature_id, b_t_conns.conn_bundle_type_id::text, b_t_conns.conn_type_id::text, c_t_conns.connection_id::text
                         FROM "{}".customers f, customer_templates f_t, bundle_type_conns b_t_conns, connection_type_connections c_t_conns, sensor_source s,
                             (SELECT source_id, conn_type FROM source_conn_type WHERE active=True GROUP BY source_id,conn_type) s_ct, 
@@ -434,7 +443,7 @@ def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_type
                             AND s_c.connection_id=c_t_conns.connection_id AND c_t_conns.connection_type_id=b_t_conns.conn_type_id AND s_c.source_id=s.sensor_id AND s.type=1
                         GROUP BY s.sensor_id, f.id, b_t_conns.conn_bundle_type_id, b_t_conns.conn_type_id, c_t_conns.connection_id
                         ORDER BY s.sensor_id, f.id)
-				UNION
+                UNION
                 --plant (type:2); temp,mass,p(measure:1,2,3) 
                 (SELECT s.sensor_id, f.id::text, b_t_conns.conn_bundle_type_id::text, b_t_conns.conn_type_id::text, c_t_conns.connection_id::text
                         FROM "{}".energy_plants f, energy_plant_templates f_t, bundle_type_conns b_t_conns, connection_type_connections c_t_conns, sensor_source s,
@@ -448,7 +457,7 @@ def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_type
                         GROUP BY s.sensor_id, f.id, b_t_conns.conn_bundle_type_id, b_t_conns.conn_type_id, c_t_conns.connection_id
                         ORDER BY s.sensor_id, f.id)
                 UNION
-				--customer (type:1); power(measure:4) 
+                --customer (type:1); power(measure:4) 
                 (SELECT s.sensor_id, f.id::text, b_t_conns.conn_bundle_type_id::text, b_t_conns.conn_type_id::text,'X'
                         FROM "{}".customers f, customer_templates f_t, bundle_type_conns b_t_conns, sensor_source s,
                             (SELECT source_id, conn_type FROM source_conn_type WHERE active=True GROUP BY source_id,conn_type) s_ct
@@ -456,7 +465,7 @@ def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_type
                             AND b_t_conns.conn_type_id=s_ct.conn_type AND s.sensor_id=s_ct.source_id AND s.measure=4 AND s.type=1
                         GROUP BY s.sensor_id, f.id, b_t_conns.conn_bundle_type_id, b_t_conns.conn_type_id
                         ORDER BY s.sensor_id, f.id)
-				UNION
+                UNION
                 --plant (type:2); power(measure:4) 
                 (SELECT s.sensor_id, f.id::text, b_t_conns.conn_bundle_type_id::text, b_t_conns.conn_type_id::text,'X'
                         FROM "{}".energy_plants f, energy_plant_templates f_t, bundle_type_conns b_t_conns, sensor_source s,
@@ -466,53 +475,60 @@ def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_type
                         GROUP BY s.sensor_id, f.id, b_t_conns.conn_bundle_type_id, b_t_conns.conn_type_id
                         ORDER BY s.sensor_id, f.id)
                 UNION
-				--customer; custom (measure:5) 
+                --customer; custom (measure:5) 
                 (SELECT s.sensor_id, f.id::text, 'X', 'X','X'
                         FROM  sensor_source s,"{}".customers f, source_template st
                         WHERE st.source_id=s.sensor_id AND st.active AND st.template=f.template AND s.measure=5 AND s.type=1{}
                         GROUP BY s.sensor_id, f.id
                         ORDER BY s.sensor_id, f.id)
-				UNION
-				--plant; custom (measure:5) 
+                UNION
+                --plant; custom (measure:5) 
                 (SELECT s.sensor_id, f.id::text, 'X', 'X','X'
                         FROM  sensor_source s,"{}".energy_plants f, source_template st
                         WHERE st.source_id=s.sensor_id AND st.active AND st.template=f.template AND s.measure=5 AND s.type=2{}
                         GROUP BY s.sensor_id, f.id
                         ORDER BY s.sensor_id, f.id)
-				--supervisory ctrl source ;customer target; custom (measure:5) 
+                --supervisory ctrl source ;customer target; custom (measure:5) 
                 UNION
                 (SELECT s.sensor_id, CASE WHEN s.function=6 THEN f.id::text ELSE 'X' END AS feature_id, 'X', 'X','X'
                         FROM sensor_source s, sensor_target t,target_template t_t, "{}".customers f
                         WHERE s.type=3 AND s.sensor_id=t.sensor_id AND t_t.target_id=t.sensor_id AND t_t.active =True AND f.template = t_t.template AND t.type=1{}
                         GROUP BY s.sensor_id,s.function,f.id
                         ORDER BY s.sensor_id,f.id)
-				--supervisory ctrl source ;energy_plants target; custom (measure:5) 
+                --supervisory ctrl source ;energy_plants target; custom (measure:5) 
                 UNION
                 (SELECT s.sensor_id, CASE WHEN s.function=6 THEN f.id::text ELSE 'X' END AS feature_id, 'X', 'X','X'
                         FROM sensor_source s, sensor_target t,target_template t_t, "{}".energy_plants f
                         WHERE s.type=3 AND s.sensor_id=t.sensor_id AND t_t.target_id=t.sensor_id AND t_t.active =True AND f.template = t_t.template AND t.type=2{}
                         GROUP BY s.sensor_id,s.function,f.id
                         ORDER BY s.sensor_id,f.id)
-			)
+            )
             SELECT sub.sensor_id, s.function, s.type, sub.feature_id,
-                replace(replace(ARRAY_AGG(sub.sensor_id||'_'||sub.feature_id||'_'||conn_type_id||'_'||connection_id)::text,'{{',''),'}}','') AS irefs_source 
-                FROM sub, sensor_source s WHERE s.sensor_id=sub.sensor_id GROUP BY s.function,sub.sensor_id,sub.feature_id,conn_type_id, s.type
+                replace(replace(ARRAY_AGG(sub.sensor_id||'_'||sub.feature_id||'_'||conn_type_id||'_'||connection_id)::text,'{{',''),'}}','') AS irefs_source
+                FROM sub, sensor_source s
+                WHERE s.sensor_id=sub.sensor_id
+                    -- only sensors which are part of the result (filtered at the end): skip e.g. the result sensors (target type 4) early
+                    AND s.type IN ({source_types})
+                    AND EXISTS (SELECT 1 FROM sensor_target t WHERE t.sensor_id=s.sensor_id AND t.type IN ({target_types}))
+                GROUP BY s.function,sub.sensor_id,sub.feature_id,conn_type_id, s.type
 
-		)		        
-		SELECT sub.sensor_id, function, unnest(string_to_array(irefs_source,',')) AS irefs_source, sub.feature_id,sub.type,at_names.template_name,at_names.type AS at_names_type, at_names.feature_id AS at_names_feature_id
-            FROM sub,
-                (SELECT at.type, f.feature_id, at.template_name 
-                                        FROM
-                                            (SELECT 1 AS type,template,'1'||':'||template::text||'_'||template_name AS template_name FROM customer_templates
-                                            UNION
-                                            SELECT 2 AS type,template,'2'||':'||template::text||'_'||template_name AS template_name FROM energy_plant_templates) at,
-                                            (SELECT 1 AS type,id::text AS feature_id,template FROM "{}".customers
-                                            UNION
-                                            SELECT 2 AS type,id::text AS feature_id,template FROM "{}".energy_plants) f
-                                        WHERE at.type=f.type AND at.template=f.template) at_names
-            GROUP BY at_names.type,at_names.feature_id,at_names.template_name,sub.type,sub.sensor_id, sub.feature_id,function,unnest(string_to_array(irefs_source,',')) 
-	)
-	SELECT b.sensor_id, sub.type,b.function, CASE WHEN sub.function=6 AND a.target_type=3 THEN b.irefs_source ELSE a.irefs_target END AS irefs_target, b.irefs_source, c.source_template_name, d.target_template_name
+        )
+        SELECT DISTINCT sub.sensor_id, function, unnest(string_to_array(irefs_source,',')) AS irefs_source, sub.feature_id,sub.type
+            FROM sub
+    ),
+    --template names of all features (type 1: customers, type 2: energy plants)
+    at_names AS (
+        SELECT at.type, f.feature_id, at.template_name
+            FROM
+                (SELECT 1 AS type,template,'1'||':'||template::text||'_'||template_name AS template_name FROM customer_templates
+                UNION
+                SELECT 2 AS type,template,'2'||':'||template::text||'_'||template_name AS template_name FROM energy_plant_templates) at,
+                (SELECT 1 AS type,id::text AS feature_id,template FROM "{version}".customers
+                UNION
+                SELECT 2 AS type,id::text AS feature_id,template FROM "{version}".energy_plants) f
+            WHERE at.type=f.type AND at.template=f.template
+    )
+    SELECT b.sensor_id, sub.type,b.function, CASE WHEN sub.function=6 AND a.target_type=3 THEN b.irefs_source ELSE a.irefs_target END AS irefs_target, b.irefs_source, c.source_template_name, d.target_template_name
         FROM sub,
             (--Customer target irefs
                 SELECT t.sensor_id, ARRAY_AGG(t.sensor_id::text||'_'||f.id::text||'_X_X'::text ORDER BY t.sensor_id,f.id) AS irefs_target, t.type AS target_type
@@ -532,18 +548,21 @@ def getSensorData(cur,config,execute_query=True,source_types=[1,2,3],target_type
                 GROUP BY t.sensor_id,t.type
             ) a,
             (WITH sub AS (SELECT sub.sensor_id, sub.function, sub.irefs_source FROM sub GROUP BY sub.sensor_id, sub.function, sub.irefs_source)
-            SELECT  sub.sensor_id, sub.function, ARRAY_AGG(sub.irefs_source ORDER BY CASE WHEN split_part(irefs_source,'_',1) ~ '^[0-9\.]+$' THEN split_part(irefs_source,'_',1)::integer ELSE 0 END) AS irefs_source FROM sub GROUP BY sub.sensor_id, sub.function) b,
-            (WITH sub2 AS(WITH sub1 AS (SELECT sub.sensor_id, sub.function, sub.feature_id,sub.type,sub.template_name FROM sub 
-                                        WHERE (sub.at_names_type=sub.type AND sub.at_names_feature_id=sub.feature_id) OR sub.type=3
-                                        GROUP BY sub.template_name,sub.type,sub.sensor_id, sub.function,sub.feature_id)
+            SELECT  sub.sensor_id, sub.function, ARRAY_AGG(sub.irefs_source ORDER BY CASE WHEN split_part(irefs_source,'_',1) ~ '^[0-9\\.]+$' THEN split_part(irefs_source,'_',1)::integer ELSE 0 END) AS irefs_source FROM sub GROUP BY sub.sensor_id, sub.function) b,
+            (WITH sub2 AS(WITH sub1 AS (SELECT sub.sensor_id, sub.function, sub.feature_id,sub.type,at_names.template_name FROM sub
+                                            JOIN at_names ON at_names.type=sub.type AND at_names.feature_id=sub.feature_id
+                                        UNION
+                                        --supervisory ctrl source: not related to a feature (template name 'X')
+                                        SELECT sub.sensor_id, sub.function, sub.feature_id,sub.type,at_names.template_name FROM sub
+                                            CROSS JOIN (SELECT DISTINCT template_name FROM at_names) at_names
+                                            WHERE sub.type=3)
                             SELECT sub1.sensor_id, sub1.function,CASE WHEN sub1.type=3 THEN 'X' ELSE sub1.template_name END AS source_template_name FROM sub1
                                 GROUP BY sub1.sensor_id, sub1.function,sub1.type,sub1.template_name)
             SELECT sub2.sensor_id, sub2.function,ARRAY_AGG(sub2.source_template_name) AS source_template_name FROM sub2 GROUP BY sub2.sensor_id, sub2.function) c,    
             (WITH sub AS(
-                SELECT t.sensor_id,sub.template_name AS target_template_name
-                    FROM sub, sensor_target t
-                    WHERE  t.sensor_id=sub.sensor_id AND sub.at_names_type=t.type --AND sub.at_names_feature_id=t_ids.feature_id::text
-                    GROUP BY t.sensor_id,sub.feature_id,sub.template_name
+                SELECT t.sensor_id,at_names.template_name AS target_template_name
+                    FROM (SELECT DISTINCT sensor_id FROM sub) sub, sensor_target t, at_names
+                    WHERE  t.sensor_id=sub.sensor_id AND at_names.type=t.type
                 UNION
                 SELECT t.sensor_id, 'supervisory_control' AS target_template_name
                     FROM sub, sensor_target t
@@ -564,14 +583,16 @@ SELECT sub.sensor_id AS sensor_id, s.type AS source_type, type2.name AS source_t
     sub.irefs_source,sub.irefs_target, s.test_value,s.description AS description_source, t.description AS description_target
     FROM sub, sensor_source s, sensor_target t, signal_function s_f, measure m, type type1, type type2
     WHERE s.sensor_id=sub.sensor_id AND t.sensor_id=s.sensor_id AND m.id=s.measure 
-	AND s_f.id=s.function AND type1.id=t.type AND type2.id=s.type AND s.type IN ({}) AND t.type IN ({}) 
+    AND s_f.id=s.function AND type1.id=t.type AND type2.id=s.type AND s.type IN ({}) AND t.type IN ({}) {}
     GROUP BY sub.source_template_name, sub.target_template_name, s.measure,sub.function,sub.sensor_id, s.type, t.type, type1.name, type2.name, s_f.function, m.measure, s.test_value,sub.irefs_source,s.description, t.description,irefs_target
     ORDER BY sub.sensor_id;""".format( # nosec B608
-    config['versionName'], network_filter, config['versionName'], network_filter, config['versionName'], network_filter, config['versionName'], network_filter, config['versionName'], network_filter, # nosec B608
-    config['versionName'], network_filter, config['versionName'], network_filter, config['versionName'], network_filter, config['versionName'],config['versionName'], # nosec B608
-    config['versionName'], network_filter, config['versionName'], network_filter, # nosec B608
-    ','.join([str(i) for i in source_types]),','.join([str(i) for i in target_types]),filter) # nosec B608
-    #print(sql)   
+    #feature blocks: customers and energy plants alternating
+    config['versionName'], c_filter, config['versionName'], p_filter, config['versionName'], c_filter, config['versionName'], p_filter, config['versionName'], c_filter, # nosec B608
+    config['versionName'], p_filter, config['versionName'], c_filter, config['versionName'], p_filter, # nosec B608
+    config['versionName'], c_filter, config['versionName'], p_filter, # nosec B608
+    ','.join([str(i) for i in source_types]),','.join([str(i) for i in target_types]),filter, # nosec B608
+    version=config['versionName'], source_types=','.join([str(i) for i in source_types]), target_types=','.join([str(i) for i in target_types])) # nosec B608
+    dprint(sql)   
     if execute_query:
         cur.execute(sql)
         return cur.fetchall()  
@@ -749,7 +770,7 @@ ORDER BY sub.sensor_id;""".format( # nosec B608
     config['versionName'],config['versionName'], # nosec B608
     network, network, # nosec B608
     ','.join([str(i) for i in source_types])) # nosec B608
-    #print(sql)   
+    dprint(sql)   
     if execute_query:
         cur.execute(sql)
         return cur.fetchall()  
@@ -759,19 +780,19 @@ ORDER BY sub.sensor_id;""".format( # nosec B608
 def delSensorDescription(file_data):
     data=[]
     for line in file_data:
-        if not """<meta name=\\"sensor-description\\">""" in line:
+        if """<meta name=\\"sensor-description\\">""" not in line:
             data.append(line)
     return data
         
 class NetworkSensorSignals():
     def __init__(self,cur,config,dir):
     
-        #print('%%%%%%%&&&&&&&&&&&&&&&&%%%%%%%%%%%%%%%')
+        dprint('%%%%%%%&&&&&&&&&&&&&&&&%%%%%%%%%%%%%%%')
         sensor_source_ids=getTableIds(cur,config['versionName'],'sensor_source','sensor_id')
-        #print(sensor_source_ids)
+        dprint(sensor_source_ids)
         
         sensor_target_ids=getTableIds(cur,config['versionName'],'sensor_target','sensor_id')
-        #print(sensor_target_ids)
+        dprint(sensor_target_ids)
         
         #sensor idm macro file
         file=dir+"""\\Sensor-macro.idm"""
@@ -785,9 +806,9 @@ class NetworkSensorSignals():
         
 class templatesensorSignals():
     def __init__(self,cur,config,dir,template_name,type,add_sensor_source_idsValues,add_sensor_target_idsValues,remove_sensor_source_ids,remove_sensor_target_ids):
-        #print('&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&')
-        #print(dir)
-        #print(template_name)
+        dprint('&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&')
+        dprint(dir)
+        dprint(template_name)
         
         #get number of old sensor target signals --> for component placement in .idc
         sql="""WITH sub AS(
@@ -796,31 +817,31 @@ class templatesensorSignals():
         WHERE type = {}
 )
 SELECT count(sub.template) FROM sub WHERE sub.template={};""".format(type,template_name.split('_')[0]) # nosec B608
-        #print(sql)
+        dprint(sql)
         #cur.execute(sql)
         #numberOf_oldSensorTargets=cur.fetchone()['count']      
         numberOf_oldSensorTargets=1        
         
-        #print(add_sensor_source_idsValues)
-        #print(remove_sensor_source_ids)            
-        #print(add_sensor_target_idsValues)
-        #print(remove_sensor_target_ids)      
-        #print(type)
+        dprint(add_sensor_source_idsValues)
+        dprint(remove_sensor_source_ids)            
+        dprint(add_sensor_target_idsValues)
+        dprint(remove_sensor_target_ids)      
+        dprint(type)
         
         #template idm project file
-        #print(dir)
+        dprint(dir)
         file=dir+'\\'+template_name+'.idm'
-        #print(file)
+        dprint(file)
         file_data=""
         if os.path.exists(file):
             #read file --> remove deleted connections --> add new connections
             file_data=readFileToList(file)
-            #print(file_data)
+            dprint(file_data)
             file_data=delSensorConnection(file_data,remove_sensor_target_ids,'Target')    
             file_data=delSensorConnection(file_data,remove_sensor_source_ids,'Source')              
             
-            #print(file_data)
-            #print('++++++++++++++---------+++++/////////')
+            dprint(file_data)
+            dprint('++++++++++++++---------+++++/////////')
             if add_sensor_source_idsValues or add_sensor_target_idsValues:
                 data=[]
                 connections=False
@@ -950,7 +971,7 @@ SELECT count(sub.template) FROM sub WHERE sub.template={};""".format(type,templa
             writeToFileFromList(file_data,dir,file)            
 
     def removeHCModeConnection(self,file_data):
-        return [line for line in file_data if not '|HCMode|' in line]
+        return [line for line in file_data if '|HCMode|' not in line]
         
     def removeHCModeLink(self,file_data,remove_sensor_target_ids):
         counter=0
@@ -963,7 +984,7 @@ SELECT count(sub.template) FROM sub WHERE sub.template={};""".format(type,templa
         return data
         
     def addHCModeLink(self,file_data,add_sensor_target_idsValues):
-        #print('--------------++++++++++/////////')
+        dprint('--------------++++++++++/////////')
         data=[]
         for line in file_data:
             data.append(line)

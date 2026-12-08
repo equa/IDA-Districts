@@ -1,22 +1,102 @@
 from qgis.PyQt.QtCore import Qt, QThreadPool
-from qgis.PyQt.QtWidgets import QDialog,QSpacerItem,QSizePolicy,QGroupBox,QMessageBox,QButtonGroup, QInputDialog, QTableWidgetItem,QTableWidget, QTreeView,QPushButton,QHBoxLayout,QVBoxLayout,QLabel,QLineEdit,QComboBox, QProgressBar, QComboBox, QCheckBox, QRadioButton, QListWidget
+from qgis.PyQt.QtWidgets import QDialog, QSpacerItem, QSizePolicy, QGroupBox, QMessageBox, QButtonGroup, QInputDialog, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QComboBox, QProgressBar, QCheckBox, QRadioButton, QListWidget, QWidget, QGridLayout, QDoubleSpinBox
 from qgis.core import QgsProject, QgsMessageLog, QgsVectorLayer, QgsWkbTypes
 from qgis.utils import iface 
 from qgis.PyQt import QtGui, QtCore
 from qgis.PyQt.QtGui import QIcon
 
-from .utility_functions.db import *
-from .utility_functions.topology import *
-from .utility_functions.dialog import *
-from .utility_functions.error_handling import *
-from .utility_functions.layer_visualization import *
+from .pipe_sizing import WorkerPipeSizing, rejectPipeSizingResults
+from .utility_functions.compat import MessageCritical, MessageInfo, MessageWarning
+from .utility_functions.db import (
+    dbConnect, dropDBTriggers, featureCount, getNetworks, getPipeBundleNames, getPlantIds, getTableAttr,
+    getTableNumericAttr, getTemplateNames, getTemplatesInfo, insertDBTriggers, streetsCount,
+)
+from .utility_functions.dialog import CheckableComboBox, checkState, infoTextEdit, qt_item_flag, runWithButtonDisabled
+from .utility_functions.error_handling import checkIntersectingFeatures
+from .utility_functions.layer_visualization import removeTempLayers
+from .utility_functions.protected_lines import loadProtectedLines
+from .utility_functions.protected_lines_widget import ProtectedLinesWidget
+from .utility_functions.topology import checkNetwork, getNetworkSequences, saveTempTables
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import refreshMap
+from .utility_functions.workers import closeConnection, closeConnectionOnFinish, startWorkers
+from .utility_functions.zeta import ZETA_DEFAULTS, ensureConnectionZetaColumn, hasCalculatedJunctionZeta, loadZetaValues, saveZetaValues
+from .utility_functions.debug_log import dprint, debug_enabled
+
+
+def junctionZetaCheckBox(cur,config):
+    """checkbox: calculate the zeta values of the junctions (junction_connections.zeta) from textbook values.
+    Checked if the version already has calculated values (a new topology without the option has none)."""
+    checkbox=QCheckBox(tr('@default','calculate_junction_zeta'))
+    checkbox.setToolTip(tr('@default','calculate_junction_zeta_tooltip'))
+    try:
+        checkbox.setChecked(hasCalculatedJunctionZeta(cur,config['versionName']))
+    except Exception:
+        checkbox.setChecked(False)
+    return checkbox
+
+def runResultSavable(dlg,message):
+    """True if the dialog's last run finished; otherwise warns with message.
+    The temp schema is shared by the dialogs and outlives their runs, so only the dialog's own run says whether it holds a result to save."""
+    if dlg.run_result=='finished':
+        return True
+    iface.messageBar().pushMessage(tr_msg("Warning"), message, level=MessageWarning)
+    return False
+
+
+class JunctionZetaWidget(QWidget):
+    """checkbox 'calculate the zeta values of the junctions' and the zeta values of the flow paths of the tee and cross
+    (spin boxes, default values or the values used last)"""
+    def __init__(self,cur,config):
+        super().__init__()
+        self.checkbox=junctionZetaCheckBox(cur,config)
+        self.spinboxes={}
+        values=loadZetaValues()
+        grid=QGridLayout()
+        grid.setContentsMargins(20,0,0,0)
+        grid.addWidget(QLabel(tr('@default','zeta_run')),0,1)
+        grid.addWidget(QLabel(tr('@default','zeta_branch')),0,2)
+        for row,fitting in enumerate(['tee','cross'],start=1):
+            grid.addWidget(QLabel(tr('@default','zeta_'+fitting)),row,0)
+            for col,path in enumerate(['run','branch'],start=1):
+                key='{}_{}'.format(fitting,path)
+                spinbox=QDoubleSpinBox()
+                spinbox.setRange(0.0,10.0)
+                spinbox.setDecimals(2)
+                spinbox.setSingleStep(0.05)
+                spinbox.setValue(values[key])
+                spinbox.setToolTip(tr('@default','zeta_values_tooltip'))
+                self.spinboxes[key]=spinbox
+                grid.addWidget(spinbox,row,col)
+        self.btn_defaults=QPushButton(tr('@default','zeta_default_values'))
+        self.btn_defaults.clicked.connect(self.setDefaults)
+        grid.addWidget(self.btn_defaults,3,1,1,2)
+        self.values_widget=QWidget()
+        self.values_widget.setLayout(grid)
+        # values only shown with the option
+        self.values_widget.setVisible(self.checkbox.isChecked())
+        self.checkbox.toggled.connect(self.values_widget.setVisible)
+        layout=QVBoxLayout(self)
+        layout.setContentsMargins(0,0,0,0)
+        layout.addWidget(self.checkbox)
+        layout.addWidget(self.values_widget)
+
+    def setDefaults(self):
+        for key,spinbox in self.spinboxes.items():
+            spinbox.setValue(ZETA_DEFAULTS[key])
+
+    def values(self):
+        """values of the spin boxes (also stored as the values used next time)"""
+        values={key:spinbox.value() for key,spinbox in self.spinboxes.items()}
+        saveZetaValues(values)
+        return values
 from .PipeLayingAlgorithm import WorkerPipeLaying 
-from .pipe_sizing import * 
 from .GenerateNetworkTopology import WorkerGenerateNetworkTopology 
 
 import psycopg2
 import psycopg2.extras
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT  
+import traceback
     
 def checkPipeLayingLayerData(config,cur,network):   
     if featureCount(cur,config,network,'customer')==0:
@@ -37,10 +117,12 @@ class PipeLayingDialog(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.setWindowTitle(tr('@default',"pipe_laying_algorithm"))      
         columns=getTableAttr(self.cur,self.config,'customer')
         self.process_running=False
+        self.run_result=None
         
         #heating network
         self.check_heating_network =QCheckBox(tr('@default',"generate_heating_network"))
@@ -118,7 +200,7 @@ class PipeLayingDialog(QDialog):
         self.heating_template_customer =QComboBox()
         try:
             templates=getTemplatesInfo('customer',self.cur)
-        except:
+        except Exception:
             templates=[]
         self.heating_template_customer.addItems(['keep type']+[i['name'] for i in templates])
         self.heating_template_customer.setCurrentText('keep type')
@@ -247,7 +329,7 @@ class PipeLayingDialog(QDialog):
         self.cooling_template_customer =QComboBox()
         try:
             templates=getTemplatesInfo('customer',self.cur)
-        except:
+        except Exception:
             templates=[]
         self.cooling_template_customer.addItems(['keep type']+[i['name'] for i in templates])
         self.cooling_template_customer.setCurrentText('keep type')
@@ -308,13 +390,16 @@ class PipeLayingDialog(QDialog):
         self.keep_unconnected_customers =QCheckBox(tr('@default',"keep_unconnected_customers"))
         self.keep_unconnected_customers.setChecked(True)
 
+        #zeta values of the junctions
+        self.junction_zeta=JunctionZetaWidget(self.cur,self.config)
+        self.check_calc_junction_zeta=self.junction_zeta.checkbox
+
         #redraw submodel polygon including all streets
         self.redraw_submodels_polygons =QCheckBox(tr('@default',"redraw_submodel_polygon"))
         self.redraw_submodels_polygons.setChecked(True)
         
         #customer connection mode
         self.customer_connection_mode=QComboBox()
-        #self.customer_connection_mode.addItems(['shortest-way-connection','loop-in-connection'])
         self.customer_connection_mode.addItems(['shortest-way-connection'])
         
         #tolerance
@@ -328,7 +413,7 @@ class PipeLayingDialog(QDialog):
         layout_networks=QHBoxLayout()
         label_network =QLabel(tr('@default',"network"))
         networks=getNetworks(self.cur,self.config)
-        #print(networks)
+        dprint(networks)
         self.combo_network = QComboBox()
         self.combo_network.addItems(networks)
         layout_networks.addWidget(label_network)
@@ -355,7 +440,7 @@ class PipeLayingDialog(QDialog):
         self.hc_template_customer =QComboBox()
         try:
             templates=getTemplatesInfo('customer',self.cur)
-        except:
+        except Exception:
             templates=[]
         self.hc_template_customer.addItems(['keep type']+[i['name'] for i in templates])
         self.hc_template_customer.setCurrentText('keep type')
@@ -381,9 +466,9 @@ class PipeLayingDialog(QDialog):
         #action buttons
         layout_actionButtons = QHBoxLayout()
         
-        btn_start=QPushButton(tr('@default',"start"))
-        btn_start.pressed.connect(self.execute)
-        layout_actionButtons.addWidget(btn_start)
+        self.btn_start=QPushButton(tr('@default',"start"))
+        self.btn_start.pressed.connect(lambda: runWithButtonDisabled(self.btn_start,self.execute))
+        layout_actionButtons.addWidget(self.btn_start)
         
         self.btn_stop=QPushButton(tr('@default',"stop"))
         layout_actionButtons.addWidget(self.btn_stop)
@@ -391,9 +476,10 @@ class PipeLayingDialog(QDialog):
         self.btn_pause=QPushButton(tr('@default',"pause_resume"))
         layout_actionButtons.addWidget(self.btn_pause)
         
-        #progress bar
+        #progress bar and current step
         self.progress=QProgressBar()
-        
+        self.label_status=QLabel('')
+
         #save reject buttons
         layout_saveButtons = QHBoxLayout()
         btn_save=QPushButton(tr('@default',"save"))
@@ -480,6 +566,8 @@ class PipeLayingDialog(QDialog):
         
         #main layout
         layout_win = QVBoxLayout()
+        self.text_info=infoTextEdit(['pipe_laying_info','zeta_reference_info'])
+        layout_win.addWidget(self.text_info)
         layout_win.addWidget(self.check_heating_network)
         layout_win.addLayout(layout_heating)
         layout_win.addWidget(self.check_cooling_network)
@@ -487,11 +575,13 @@ class PipeLayingDialog(QDialog):
         layout_win.addWidget(self.group_box_hc_type_settings)
         layout_win.addWidget(self.check_extend_network)
         layout_win.addWidget(self.keep_unconnected_customers)
+        layout_win.addWidget(self.junction_zeta)
         #layout_win.addWidget(self.redraw_submodels_polygons)
         layout_win.addWidget(self.customer_connection_mode)
         layout_win.addLayout(layout_tolerance)
         layout_win.addLayout(layout_networks)
         layout_win.addLayout(layout_actionButtons)
+        layout_win.addWidget(self.label_status)
         layout_win.addWidget(self.progress)
         layout_win.addLayout(layout_saveButtons)
         layout_win.addStretch()
@@ -499,16 +589,14 @@ class PipeLayingDialog(QDialog):
         self.setLayout(layout_win)
         
     def heating_type_lines_state_changed(self,text):
-        type=text.split(':')[0]
-        templates=getTemplatesInfo('line',type,self.cur)
+        templates=getTemplatesInfo('line',self.cur)
         self.heating_type_lines.clear()
         self.heating_type_lines.addItems([i['name'] for i in templates])
         if templates:
             self.heating_type_lines.setCurrentText(templates[0]['name'])
 
     def hc_type_lines_state_changed(self,text):
-        type=text.split(':')[0]
-        templates=getTemplatesInfo('line',type,self.cur)
+        templates=getTemplatesInfo('line',self.cur)
         self.hc_type_lines.clear()
         self.hc_type_lines.addItems([i['name'] for i in templates])
         if templates:
@@ -516,17 +604,15 @@ class PipeLayingDialog(QDialog):
 
     def hc_template_customers_state_changed(self,text):
         try:
-            type=text.split(':')[0]
-            templates=getTemplatesInfo('customer',type,self.cur)
-        except:
+            templates=getTemplatesInfo('customer',self.cur)
+        except Exception:
             templates=[]
         self.hc_template_customer.clear()
         self.hc_template_customer.addItems(['keep type']+[i['name'] for i in templates])
         self.hc_template_customer.setCurrentText('keep type')
 
     def cooling_type_lines_state_changed(self,text):
-        type=text.split(':')[0]
-        templates=getTemplatesInfo('line',type,self.cur)
+        templates=getTemplatesInfo('line',self.cur)
         self.cooling_type_lines.clear()
         self.cooling_type_lines.addItems([i['name'] for i in templates])
         if templates:
@@ -535,7 +621,7 @@ class PipeLayingDialog(QDialog):
     def cooling_template_customers_state_changed(self,text):
         try:
             templates=getTemplatesInfo('customer',self.cur)
-        except:
+        except Exception:
             templates=[]
         self.cooling_template_customer.clear()
         self.cooling_template_customer.addItems(['keep type']+[i['name'] for i in templates])
@@ -544,13 +630,14 @@ class PipeLayingDialog(QDialog):
     def execute(self):  
         layerCheck=checkPipeLayingLayerData(self.config,self.cur,self.combo_network.currentText())
         if layerCheck=='no_streets':
-            iface.messageBar().pushMessage("Error", "Please insert streets into the streets layer.", level=MessageCritical)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please insert streets into the streets layer."), level=MessageCritical)
         elif layerCheck=='no_plants':
-            iface.messageBar().pushMessage("Error", f"Please insert a main energy plant of network: {self.combo_network.currentText()} into the energy_plants layer.", level=MessageCritical)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please insert a main energy plant of network: {} into the energy_plants layer.").format(self.combo_network.currentText()), level=MessageCritical)
         elif layerCheck=='no_customers':
-            iface.messageBar().pushMessage("Error", f"Please insert customers of network: {self.combo_network.currentText()} into the customers layer.", level=MessageCritical)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please insert customers of network: {} into the customers layer.").format(self.combo_network.currentText()), level=MessageCritical)
         elif not layerCheck:
             self.process_running=True
+            self.run_result=None
             self.worker = WorkerPipeLaying(tsup_max_col=self.tsup_max_col.currentText(),linearHeatDensity_min_col=self.linearHeatDensity_min_col.currentText(),heat_demand_min_col=self.heat_demand_min_col.currentText(),heating_load_min_col=self.heating_load_min_col.currentText(),
                 tsup_min_col=self.tsup_min_col.currentText(),linearColdDensity_min_col=self.linearColdDensity_min_col.currentText(),cold_demand_min_col=self.cold_demand_min_col.currentText(),cooling_load_min_col=self.cooling_load_min_col.currentText(),
                 checkbox_tsup_min=self.checkbox_tsup_min.isChecked(),checkbox_linearColdDensity_min=self.checkbox_linearColdDensity_min.isChecked(),checkbox_cold_demand_min=self.checkbox_cold_demand_min.isChecked(),checkbox_cooling_load_min=self.checkbox_cooling_load_min.isChecked(),  
@@ -565,30 +652,34 @@ class PipeLayingDialog(QDialog):
                 cooling_load_min=self.cooling_load_min.text(),cooling_template_customer=self.cooling_template_customer.currentText(),cooling_type_lines=self.cooling_type_lines.currentText(),
                 linearColdDensity_min=self.linearColdDensity_min.text(),check_cooling_network_costs=self.check_cooling_network_costs.isChecked(),cold_loss=self.cold_loss.text(),cold_costs=self.cold_costs.text(),
                 amortization_period_cold=self.amortization_period_cold.text(),hc_template_customer=self.hc_template_customer.currentText(),
-                customer_connection_mode=self.customer_connection_mode.currentText(),keep_unconnected_customers=self.keep_unconnected_customers.isChecked(),redraw_submodels_polygons=self.redraw_submodels_polygons.isChecked(),config=self.config,plugin_dir=self.plugin_dir)
+                customer_connection_mode=self.customer_connection_mode.currentText(),keep_unconnected_customers=self.keep_unconnected_customers.isChecked(),calcJunctionZeta=self.check_calc_junction_zeta.isChecked(),junctionZetaValues=self.junction_zeta.values(),redraw_submodels_polygons=self.redraw_submodels_polygons.isChecked(),config=self.config,plugin_dir=self.plugin_dir)
             self.worker.signals.progress.connect(self.update_progress)
-            self.worker.signals.error.connect(self.show_error_message)       
-            self.worker.signals.finished.connect(self.update_finished)       
+            self.worker.signals.error.connect(self.show_error_message)
+            self.worker.signals.status.connect(self.label_status.setText)
+            self.worker.signals.finished.connect(self.update_finished)
+            self.progress.setValue(0)
+            self.label_status.setText(tr_msg('Starting'))
             #execute
-            QThreadPool.globalInstance().start(self.worker) 
+            startWorkers([self.worker],self.btn_start)
             self.btn_stop.pressed.connect(self.worker.kill)
             self.btn_pause.pressed.connect(self.worker.pauseResume)
         
     def show_error_message(self, message):
         # Show the error message in a messageBar
-        iface.messageBar().pushMessage("Error", message, level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
         
     def update_progress(self,progress):
         self.progress.setValue(progress)
     
     def update_finished(self,message):
         self.process_running=False
+        self.run_result=message
         
     def heating_network_generation_state(self,s):
-        #print('change heating network generation state')
-        #print(s)
+        dprint('change heating network generation state')
+        dprint(s)
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.group_box_heating_constr.show()
             self.group_box_heating_type_settings.show()
             self.check_heating_network_costs.setHidden(False)
@@ -597,7 +688,7 @@ class PipeLayingDialog(QDialog):
             if self.check_heating_network_costs.isChecked():
                 self.group_box_heating_costs.show()
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.group_box_heating_constr.hide()
             self.group_box_heating_type_settings.hide()
             self.group_box_heating_costs.hide()
@@ -606,10 +697,10 @@ class PipeLayingDialog(QDialog):
 
     
     def cooling_network_generation_state(self,s):
-        #print('change cooling network generation state')
-        #print(s)
+        dprint('change cooling network generation state')
+        dprint(s)
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.group_box_cooling_constr.show()
             self.group_box_cooling_type_settings.show()
             self.check_cooling_network_costs.setHidden(False)
@@ -618,7 +709,7 @@ class PipeLayingDialog(QDialog):
             if self.check_cooling_network_costs.isChecked():
                 self.group_box_cooling_costs.show()
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.group_box_cooling_constr.hide()
             self.group_box_cooling_type_settings.hide()
             self.group_box_cooling_costs.hide()
@@ -626,31 +717,36 @@ class PipeLayingDialog(QDialog):
             self.group_box_hc_type_settings.hide()
             
     def heating_network_costs_state(self,s):
-        #print('change heating network costs state')
+        dprint('change heating network costs state')
         if checkState()==s:
-            #print('costs checked')
+            dprint('costs checked')
             self.group_box_heating_costs.show()
         else:
-            #print('costs unchecked')
+            dprint('costs unchecked')
             self.group_box_heating_costs.hide()
 
             
     def cooling_network_costs_state(self,s):
-        #print('change cooling network costs state')
+        dprint('change cooling network costs state')
         if checkState()==s:
-            #print('costs checked')
+            dprint('costs checked')
             self.group_box_cooling_costs.show()
         else:
-            #print('costs unchecked')
+            dprint('costs unchecked')
             self.group_box_cooling_costs.hide()
     
     def saveResults(self):
         """Writes results (lines, customers, junctions) from temp schema to version schema"""
-        #print('save Results')
+        if not runResultSavable(self,tr_msg("No pipe laying result to save. Run the pipe laying first.")):
+            return
+        dprint('save Results')
         self.conn=dbConnect(self.config,True)
         if self.conn:
             self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
             dropDBTriggers(self.cur,self.config) #child versions are not updated
+            #same columns in temp and version (zeta of the junction connections is missing in old projects)
+            ensureConnectionZetaColumn(self.cur,'temp')
+            ensureConnectionZetaColumn(self.cur,self.config['versionName'])
             sql="""TRUNCATE "{}".lines, "{}".customers, "{}".junctions, "{}".customer_connections, "{}".junction_connections, "{}".energy_plant_connections, "{}".energy_plants CASCADE;\n""".format(self.config['versionName'],self.config['versionName'],self.config['versionName'],self.config['versionName'],self.config['versionName'],self.config['versionName'],self.config['versionName']) # nosec B608
             sql+=""" INSERT INTO "{}".lines SELECT * FROM temp.lines ORDER BY id;\n""".format(self.config['versionName']) # nosec B608
             sql+=""" INSERT INTO "{}".customers SELECT * FROM temp.customers ORDER BY id;\n""".format(self.config['versionName']) # nosec B608
@@ -659,7 +755,7 @@ class PipeLayingDialog(QDialog):
             sql+=""" INSERT INTO "{}".junction_connections SELECT * FROM temp.junction_connections ORDER BY id;\n""".format(self.config['versionName'])  # nosec B608
             sql+=""" INSERT INTO "{}".customer_connections SELECT * FROM temp.customer_connections ORDER BY id;\n""".format(self.config['versionName'])   # nosec B608
             sql+=""" INSERT INTO "{}".energy_plant_connections SELECT * FROM temp.energy_plant_connections ORDER BY id;\n""".format(self.config['versionName']) # nosec B608
-            #print(sql) 
+            dprint(sql) 
             self.cur.execute(sql)  
             insertDBTriggers(self.cur,self.config)
 
@@ -676,7 +772,8 @@ class PipeLayingDialog(QDialog):
         
     def rejectResults(self):
         """keep old topology"""
-        #print('Reject Results')
+        dprint('Reject Results')
+        self.run_result=None
         removeTempLayers()
         layerTreeRoot = QgsProject.instance().layerTreeRoot()  
         for layer in ['lines','junctions','customers','energy_plants']:
@@ -687,7 +784,7 @@ class PipeLayingDialog(QDialog):
                     layerTreeRoot.findLayer(vlayer).setItemVisibilityChecked(True)
             
     def closeEvent(self, *args, **kwargs):
-        #print("you just closed the PipeLayingWindow!!!")
+        dprint("you just closed the PipeLayingWindow!!!")
         self.rejectResults()
         
 
@@ -698,8 +795,10 @@ class NetworkTopologyDialog(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.setWindowTitle(tr('@default',"generate_topology"))
+        self.run_result=None
         #todo get values from data center
         customer_templates=getTemplateNames(self.cur,'customer')
         pipeBundleTypes=getPipeBundleNames(self.cur)
@@ -842,9 +941,9 @@ class NetworkTopologyDialog(QDialog):
         #buttons
         layout_buttons = QHBoxLayout()
         
-        btn_start=QPushButton(tr('@default',"start"))
-        btn_start.pressed.connect(self.execute)
-        layout_buttons.addWidget(btn_start)
+        self.btn_start=QPushButton(tr('@default',"start"))
+        self.btn_start.pressed.connect(lambda: runWithButtonDisabled(self.btn_start,self.execute))
+        layout_buttons.addWidget(self.btn_start)
                
         btn_save=QPushButton(tr('@default',"save"))
         btn_save.pressed.connect(self.saveResults)
@@ -854,9 +953,10 @@ class NetworkTopologyDialog(QDialog):
         btn_reject.pressed.connect(self.rejectResults)
         layout_buttons.addWidget(btn_reject)
         
-        #progress bar
+        #progress bar and current step
         self.progress=QProgressBar()
-        
+        self.label_status=QLabel('')
+
         #set layouts together
         layout_overrideTemplate = QHBoxLayout()
         layout_overrideTemplate.addLayout(layout_overrideTemplate_label)
@@ -883,15 +983,21 @@ class NetworkTopologyDialog(QDialog):
         layout_additional_options.addLayout(layout_connectCustomers_template)
         layout_additional_options.addWidget(self.check_deleteUnconnectedCustomers)
         layout_additional_options.addWidget(self.check_deleteUnconnectedLines)
+        self.junction_zeta=JunctionZetaWidget(self.cur,self.config)
+        self.check_calc_junction_zeta=self.junction_zeta.checkbox
+        layout_additional_options.addWidget(self.junction_zeta)
         #layout_additional_options.addWidget(self.redraw_submodels_polygons)
-        
+
         layout_win = QVBoxLayout()
+        self.text_info=infoTextEdit(['network_topology_info','zeta_reference_info'])
+        layout_win.addWidget(self.text_info)
         layout_win.addWidget(self.rbtn_keep_templates)
         layout_win.addWidget(self.rbtn_override_templates)
         layout_win.addLayout(layout_overrideTemplate)
         layout_win.addLayout(layout_additional_options)
         layout_win.addLayout(layout_tolerance)
         layout_win.addLayout(layout_networks)
+        layout_win.addWidget(self.label_status)
         layout_win.addWidget(self.progress)
         layout_win.addLayout(layout_buttons)
         layout_win.addStretch()
@@ -900,15 +1006,19 @@ class NetworkTopologyDialog(QDialog):
 
     def show_error_message(self, message):
         # Show the error message in a messageBar
-        iface.messageBar().pushMessage("Error", message, level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
         
-    def execute(self):  
+    def execute(self):
+        networks=[self.combo_network_models.itemText(i) for i in range(self.combo_network_models.count()) if self.combo_network_models.itemText(i) != tr('@default','check_all_items') and self.combo_network_models.itemChecked(i)]
+        if not networks:
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_network_selected'), level=MessageInfo)
+            return
         self.conn=dbConnect(self.config,True)
         if self.conn:
             self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
-            networks=[self.combo_network_models.itemText(i) for i in range(self.combo_network_models.count()) if self.combo_network_models.itemText(i) != tr('@default','check_all_items') and self.combo_network_models.itemChecked(i)]
             if checkNetwork(self.cur,self.config['versionName'],networks):
                 self.process_running=True
+                self.run_result=None
                 self.worker = WorkerGenerateNetworkTopology(config=self.config,plugin_dir=self.plugin_dir, networks=networks ,redraw_submodels_polygons=self.redraw_submodels_polygons, deleteUnconnectedCustomers=self.check_deleteUnconnectedCustomers.isChecked(), deleteUnconnectedLines=self.check_deleteUnconnectedLines.isChecked(),
                     connectCustomers=self.check_connectCustomers.isChecked(),connectCustomers_template_pipeBundle=self.connectCustomers_template_pipeBundle.currentText(),
                     addCustomers=self.check_add_customers_network_ends.isChecked(),addCustomers_template_customers=self.addCustomers_template_customers.currentText(),
@@ -916,79 +1026,83 @@ class NetworkTopologyDialog(QDialog):
                     deleteUnconnectedNetworkEnds=self.check_del_network_ends.isChecked(),
                     keepTemplates=self.rbtn_keep_templates.isChecked(),
                     overrideTemplates=self.rbtn_override_templates.isChecked(),overrideTemplates_customers=self.overrideTemplate_customer.currentText(),overrideTemplates_pipeBundle=self.overrideTemplate_pipeBundle.currentText(),tolerance=self.tolerance.text(),
-                    showTempTables=True)
+                    calcJunctionZeta=self.check_calc_junction_zeta.isChecked(),junctionZetaValues=self.junction_zeta.values(),showTempTables=True)
                 self.worker.signals.error.connect(self.show_error_message)
                 self.worker.signals.progress.connect(self.update_progress)
+                self.worker.signals.status.connect(self.label_status.setText)
                 self.worker.signals.finished.connect(self.update_finished)
-                QThreadPool.globalInstance().start(self.worker)  
+                self.progress.setValue(0)
+                self.label_status.setText(tr_msg('Starting'))
+                startWorkers([self.worker],self.btn_start)
                 
     def update_progress(self,progress):
         self.progress.setValue(progress)
 
     def update_finished(self,message):
         self.process_running=False
+        self.run_result=message
         
     def addCustomers_network_ends_state(self,s):
-        #print('add customers to network ends state')
+        dprint('add customers to network ends state')
         
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.label_addCustomers_template_customers.setHidden(False)
             self.addCustomers_template_customers.setHidden(False)
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.label_addCustomers_template_customers.setHidden(True)
             self.addCustomers_template_customers.setHidden(True)
             
     def connectCustomers_state(self,s):
-        #print('connect customers to network state')
+        dprint('connect customers to network state')
         
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.label_connectCustomers_template_pipeBundle.setHidden(False)
             self.connectCustomers_template_pipeBundle.setHidden(False)
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.label_connectCustomers_template_pipeBundle.setHidden(True)
             self.connectCustomers_template_pipeBundle.setHidden(True)
             
     def connectPlants_state(self,s):
-        #print('connect plants to network state')
+        dprint('connect plants to network state')
         
         if checkState()==s:
-            #print('checked')
+            dprint('checked')
             self.label_connectPlants_template_pipeBundle.setHidden(False)
             self.connectPlants_template_pipeBundle.setHidden(False)
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.label_connectPlants_template_pipeBundle.setHidden(True)
             self.connectPlants_template_pipeBundle.setHidden(True)
             
     def override_template_state(self,s):
-        #print('override template state')
-        if True==s:
-            #print('checked')
+        dprint('override template state')
+        if s:
+            dprint('checked')
             self.label_overrideTemplate_customer.setHidden(False)
             self.label_overrideTemplate_pipeBundle.setHidden(False)
             self.overrideTemplate_customer.setHidden(False)
             self.overrideTemplate_pipeBundle.setHidden(False)
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.label_overrideTemplate_customer.setHidden(True)
             self.label_overrideTemplate_pipeBundle.setHidden(True)
             self.overrideTemplate_customer.setHidden(True)
             self.overrideTemplate_pipeBundle.setHidden(True)
        
     def keep_template_state(self,s):
-        #print('keep template state')
-        if True==s:
-            #print('checked')
+        dprint('keep template state')
+        if s:
+            dprint('checked')
             self.label_overrideTemplate_customer.setHidden(True)
             self.label_overrideTemplate_pipeBundle.setHidden(True)
             self.overrideTemplate_customer.setHidden(True)
             self.overrideTemplate_pipeBundle.setHidden(True)
         else:
-            #print('unchecked')
+            dprint('unchecked')
             self.label_overrideTemplate_customer.setHidden(False)
             self.label_overrideTemplate_pipeBundle.setHidden(False)
             self.overrideTemplate_customer.setHidden(False)
@@ -996,10 +1110,12 @@ class NetworkTopologyDialog(QDialog):
 
     def saveResults(self):
         """Writes results (lines, customers, junctions) from temp schema to version schema"""
+        if not runResultSavable(self,tr_msg("No network topology result to save. Generate the network topology first.")):
+            return
         self.conn=dbConnect(self.config,True)
         if self.conn:
             self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
-            #print('save Results')
+            dprint('save Results')
             saveTempTables(self.cur,self.config)
             layerTreeRoot = QgsProject.instance().layerTreeRoot()  
             iface.mapCanvas().snappingUtils().setIndexingStrategy(iface.mapCanvas().snappingUtils().IndexingStrategy.IndexExtent)
@@ -1013,7 +1129,8 @@ class NetworkTopologyDialog(QDialog):
         
     def rejectResults(self):
         """keep old topolgy"""
-        #print('Reject Results')
+        dprint('Reject Results')
+        self.run_result=None
         removeTempLayers()
         layerTreeRoot = QgsProject.instance().layerTreeRoot()  
         for layer in ['lines','junctions','customers','energy_plants']:
@@ -1024,7 +1141,7 @@ class NetworkTopologyDialog(QDialog):
                     layerTreeRoot.findLayer(vlayer).setItemVisibilityChecked(True)
             
     def closeEvent(self, *args, **kwargs):
-        #print("you just closed the PipeLayingWindow!!!")
+        dprint("you just closed the PipeLayingWindow!!!")
         self.rejectResults()
         
 class PipeSizingDlg(QDialog):
@@ -1034,6 +1151,7 @@ class PipeSizingDlg(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.process_running=False
         self.pipes={}
@@ -1126,7 +1244,10 @@ class PipeSizingDlg(QDialog):
         self.combo_simultaneity.addItems(getTableAttr(self.cur,self.config,'line'))
         self.combo_simultaneity.setHidden(True)
 
-        
+        #zeta values of the junctions (calculated with the sized pipes when the results are saved)
+        self.junction_zeta=JunctionZetaWidget(self.cur,self.config)
+        self.check_calc_junction_zeta=self.junction_zeta.checkbox
+
         #------liquid circuits----
         #label water circuits
         self.label_circuits =QLabel(tr('@default',"liquid_circuits"))
@@ -1162,7 +1283,17 @@ class PipeSizingDlg(QDialog):
         
         #table in order to chack selectable pipes per sequence 
         self.table_sequences = QTableWidget(0,2)   
-        self.table_sequences.setHorizontalHeaderLabels([tr('@default','sequence'),tr('@default','select_considered_pipes')])   
+        self.table_sequences.setHorizontalHeaderLabels([tr('@default','sequence'),tr('@default','select_considered_pipes')])
+
+        #lines whose pipe bundle the sizing keeps
+        self.label_protected=QLabel(tr_msg('Protected lines'))
+        self.label_protected.setFont(font)
+        self.protected_lines=ProtectedLinesWidget(tr_msg('Line IDs whose pipe bundle the pipe sizing never changes. '
+                                                         'The same list as in the hydraulic balancing and the cost optimization, saved with the version at the start.'))
+        try:
+            self.protected_lines.setLines(loadProtectedLines(config))
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
           
         #buttons       
         #save reject buttons
@@ -1183,22 +1314,27 @@ class PipeSizingDlg(QDialog):
         
         #set layouts together
         layout_win = QVBoxLayout()
+        self.text_info=infoTextEdit(['pipe_sizing_info','zeta_reference_info'])
+        layout_win.addWidget(self.text_info)
         layout_win.addLayout(layout_inputs)
         layout_win.addLayout(layout_sizing_options)
         layout_win.addWidget(self.checkBoxSimultaneity)
         layout_win.addWidget(self.combo_simultaneity)
+        layout_win.addWidget(self.junction_zeta)
         layout_win.addWidget(self.label_circuits)
         layout_win.addLayout(layout_buttons_circuits)
         layout_win.addWidget(self.table_circuits)
         layout_win.addWidget(self.label_sequences)
         layout_win.addWidget(self.table_sequences)
+        layout_win.addWidget(self.label_protected)
+        layout_win.addWidget(self.protected_lines)
         layout_win.addLayout(layout_buttons)
         layout_win.addWidget(self.progress)
         
         self.setLayout(layout_win)
         
     def closeEvent(self, *args, **kwargs):
-        #print("you just closed the PipeSizingWindow!!!")
+        dprint("you just closed the PipeSizingWindow!!!")
         rejectPipeSizingResults(self.config,self.conn,self)
         
     def updateSizingOption(self): 
@@ -1255,7 +1391,7 @@ class PipeSizingDlg(QDialog):
         self.table_circuits.setCellWidget(0, 5, energy_demand_colmn)
 
     def on_combo_changed(self, index):
-        #print(f"ComboBox index changed to: {index}")
+        dprint(f"ComboBox index changed to: {index}")
         self.getUsedSequences()
         if index:
             sequence=self.table_circuits.cellWidget(self.table_circuits.currentRow(), self.table_circuits.currentColumn()).currentText()
@@ -1283,7 +1419,7 @@ class PipeSizingDlg(QDialog):
         return table_sequences
         
     def addSequenceRow(self,sequence):
-        #print('--new sequence--')
+        dprint('--new sequence--')
         new_row=self.table_sequences.rowCount()
         self.table_sequences.insertRow(new_row)
         self.table_sequences.setItem(new_row, 0, QTableWidgetItem(sequence))
@@ -1305,7 +1441,7 @@ class PipeSizingDlg(QDialog):
             self.table_circuits.removeRow(selected_row)
             self.on_combo_changed(None)
         else:
-            iface.messageBar().pushMessage("Info", "No row selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No row selected!"), level=MessageInfo)
             
     def update_progress(self,progress):
         self.progress.setValue(progress)
@@ -1315,9 +1451,10 @@ class PipeSizingDlg(QDialog):
         
     def show_error_message(self, message):
         # Show the error message in a messageBar
-        iface.messageBar().pushMessage("Error", message, level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), message, level=MessageCritical)
         
-    def execute(self,networks):  
+    def execute(self,networks):
+        """Start the topology worker (self.worker); returns True if it was started"""
         if self.conn:
             if checkNetwork(self.cur,self.config['versionName'],networks):                 
                 self.worker = WorkerGenerateNetworkTopology(config=self.config,plugin_dir=self.plugin_dir, networks=networks ,redraw_submodels_polygons=False, deleteUnconnectedCustomers=False, deleteUnconnectedLines=False,
@@ -1330,16 +1467,19 @@ class PipeSizingDlg(QDialog):
                     showTempTables=False)
                 self.worker.signals.error.connect(self.show_error_message)
                 self.worker.signals.progress.connect(self.update_progress)
-                QThreadPool.globalInstance().start(self.worker) 
+                startWorkers([self.worker],self.btn_start)
+                return True
+        return False
 
     def doSizing(self,cur,config,dlg,network,plugin_dir,dp,epsilon,rho,cp,kin_viscosity,ambient,pipe_bundles):
-        #print('++do-sizing++')
-        self.worker_pipeSizing=WorkerPipeSizing(cur=cur,config=config,dlg=dlg,network=network,plugin_dir=plugin_dir,dp=dp,epsilon=epsilon,rho=rho,cp=cp,kin_viscosity=kin_viscosity,ambient=ambient,pipe_bundles=pipe_bundles)
+        dprint('++do-sizing++')
+        self.worker_pipeSizing=WorkerPipeSizing(cur=cur,config=config,dlg=dlg,network=network,plugin_dir=plugin_dir,dp=dp,epsilon=epsilon,rho=rho,cp=cp,kin_viscosity=kin_viscosity,ambient=ambient,pipe_bundles=pipe_bundles,protected=getattr(self,'sized_protected',[]))
         self.worker_pipeSizing.signals.error.connect(dlg.show_error_message)
         self.worker_pipeSizing.signals.progress.connect(dlg.update_progress)
         self.worker_pipeSizing.signals.finished.connect(self.update_finished)
-        QThreadPool.globalInstance().start(self.worker_pipeSizing) 
-        pass
+        # the connection of startPipeSizing is only used for this sizing run
+        self.worker_pipeSizing.signals.finished.connect(lambda *_: closeConnection(cur.connection))
+        startWorkers([self.worker_pipeSizing],self.btn_start)
         
 class MapFeaturesDialog(QDialog):
     def __init__(self,config,plugin_dir):     
@@ -1348,6 +1488,7 @@ class MapFeaturesDialog(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.setWindowTitle(self.tr("map_energy_plants_customers_connection_types_to_lines"))
         myBoldFont=QtGui.QFont('Arial', 12)
@@ -1447,16 +1588,16 @@ class MapFeaturesDialog(QDialog):
             lines_layer[0].selectByExpression("id = {}".format(item.text()))
 
     def clickedPlantsId(self, item):
-        #print(item.text())
+        if debug_enabled(): dprint(item.text())
         table_name=self.getTypeTableName()
-        #print(table_name)
+        dprint(table_name)
         #add connection type items to listWidget_plants_connTypes
         self.listWidget_plants_connTypes.clear()
         sql="""SELECT conn_b_t.conn_type_id, conn_b_t.description 
     FROM public.bundle_type_conns conn_b_t, "{}".{} b, public.{}_templates a
     WHERE conn_b_t.conn_bundle_type_id =a.conn_bundle_type AND b.id={} AND a.template=b.template 
     ORDER BY conn_b_t.sequence;""".format(self.config['versionName'],table_name,table_name[:-1],item.text()) # nosec B608
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         conn_ids=[]
         for conn_type in self.cur.fetchall():
@@ -1469,7 +1610,7 @@ class MapFeaturesDialog(QDialog):
         sql='SELECT array_agg(l.id::text) AS lid FROM "{}".lines l, "{}".{} a WHERE ST_dWithIn(l.geom,a.geom,0.001) AND a.id={};'.format(self.config['versionName'],self.config['versionName'],table_name,item.text()) # nosec B608
         self.cur.execute(sql)
         l_ids=self.cur.fetchone()['lid']
-        #print(l_ids)
+        dprint(l_ids)
         if l_ids:
             self.listWidget_lines.addItems(l_ids)
             
@@ -1494,7 +1635,7 @@ class MapFeaturesDialog(QDialog):
         FROM "{}".energy_plant_connections ep_conn, "{}".energy_plants ep, public.energy_plant_templates epa, public.bundle_type_conns conn_b_t
         WHERE ep.id={} AND ep.id=ep_conn.epid AND epa.template=ep.template AND epa.conn_bundle_type=conn_b_t.conn_bundle_type_id AND conn_b_t.sequence=ep_conn.ep_seq
         ORDER BY conn_b_t.sequence;""".format(self.config['versionName'],self.config['versionName'],id) # nosec B608
-            #print(sql)
+            dprint(sql)
         elif table_name=='customers':
             sql="""SELECT conn_b_t.sequence AS sequence, CONCAT(conn_b_t.conn_type_id, ':', conn_b_t.description, '  -->  ', c_conn.lid) AS connection
     FROM "{}".customer_connections c_conn, "{}".customers c, public.customer_templates ca, public.bundle_type_conns conn_b_t
@@ -1502,12 +1643,12 @@ class MapFeaturesDialog(QDialog):
     ORDER BY conn_b_t.sequence;""".format(self.config['versionName'],self.config['versionName'],id) # nosec B608
         self.cur.execute(sql)
         conns=self.cur.fetchall()
-        #print(conns)
+        dprint(conns)
         
         rowPosition = 0
         for conn in conns:
-            #print(conn)
-            #print(conn['connection'])
+            dprint(conn)
+            if debug_enabled(): dprint(conn['connection'])
             self.tableWidget.insertRow(rowPosition)
             item=QTableWidgetItem(str(conn['sequence']))
             item.setFlags(item.flags() & ~qt_item_flag("ItemIsEnabled"))
@@ -1519,15 +1660,15 @@ class MapFeaturesDialog(QDialog):
         
     def getTypeTableName(self):
         """ return the table name: devide or plant from the sender"""
-        if self.rbtn_plants.isChecked()==True:
+        if self.rbtn_plants.isChecked():
             return 'energy_plants'
-        elif self.rbtn_customers.isChecked()==True:
+        elif self.rbtn_customers.isChecked():
             return 'customers'
                  
     def updatePlantsCustomersLists(self,s):
         """Update the list of plants or customer based on the radio button """
-        #print('Update feature list')
-        #print(self.sender())
+        dprint('Update feature list')
+        if debug_enabled(): dprint(self.sender())
         if self.sender()==self.rbtn_plants:
             table='energy_plants'
             text='Energy plants'
@@ -1536,10 +1677,10 @@ class MapFeaturesDialog(QDialog):
             text='Customers'
         self.label_listWidget_Plants.setText(text)
         sql='SELECT array_agg(id::TEXT ORDER BY id) AS ids FROM "{}".{};'.format(self.config['versionName'],table) # nosec B608
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         ids=self.cur.fetchone()['ids']
-        #print(ids)
+        dprint(ids)
         self.listWidget_plants_ids.clear()
         self.listWidget_plants_connTypes.clear()
         self.listWidget_lines.clear()
@@ -1552,26 +1693,26 @@ class MapFeaturesDialog(QDialog):
         if id:
             id=id.text()
         else:
-            iface.messageBar().pushMessage("Info", "No energy plant selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No energy plant selected!"), level=MessageInfo)
             return False
         if conn_type:
             conn_type=conn_type.text().split(':')[0]
         else:
-            iface.messageBar().pushMessage("Info", "No connection type selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No connection type selected!"), level=MessageInfo)
             return False
         if lid:
             lid=lid.text()
         else:
-            iface.messageBar().pushMessage("Info", "No line selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No line selected!"), level=MessageInfo)
             return False
-        #print(id)
-        #print(conn_type)
-        #print(lid)
+        dprint(id)
+        dprint(conn_type)
+        dprint(lid)
         return [id, conn_type, lid]
         
     def connect(self):
         """Connects the connection types with the lid`s """
-        #print('Connects the connection types with the lid`s')
+        dprint('Connects the connection types with the lid`s')
         table_name=self.getTypeTableName()
         id=self.listWidget_plants_ids.currentItem()
         conn_type=self.listWidget_plants_connTypes.currentItem()
@@ -1581,16 +1722,16 @@ class MapFeaturesDialog(QDialog):
         else:
             return
         seq=self.listWidget_plants_connTypes.currentRow()+1
-        #print(seq)
+        dprint(seq)
         if seq:
             if table_name=="energy_plants":
                 sql="""SELECT count(*) FROM "{}".energy_plant_connections WHERE lid={} AND epid={} AND ep_seq={};""".format(self.config['versionName'],lid,id,seq) # nosec B608
             elif table_name=="customers":
                 sql="""SELECT count(*) FROM "{}".customer_connections WHERE lid={} AND cid={} AND c_seq={};""".format(self.config['versionName'],lid,id,seq) # nosec B608
-            #print(sql)
+            dprint(sql)
             self.cur.execute(sql)
             if self.cur.fetchone()['count']!=0: 
-                iface.messageBar().pushMessage("Info", "Already connected!", level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Already connected!"), level=MessageInfo)
                 return
             else:
                 if seq and id and lid:
@@ -1599,7 +1740,7 @@ class MapFeaturesDialog(QDialog):
                     elif table_name=="customers":
                         sql="""INSERT INTO "{}".customer_connections (cid,c_seq,lid) VALUES({},{},{});""".format(self.config['versionName'],id,seq,lid) # nosec B608
                     
-                    #print(sql)
+                    dprint(sql)
                     self.cur.execute(sql)
                     self.updateConnections(table_name,id)    
      
@@ -1609,7 +1750,7 @@ class MapFeaturesDialog(QDialog):
     FROM public.bundle_type_conns conn_b_t, "{}".{} a, public.{}_templates b 
     WHERE a.id={} AND b.template=a.template AND b.conn_bundle_type=conn_b_t.conn_bundle_type_id AND conn_b_t.conn_type_id={}
     ORDER BY conn_b_t.sequence;""".format(self.config['versionName'],table_name,table_name[:-1],id,conn_type) # nosec B608
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         seq=self.cur.fetchone()
         if seq:
@@ -1619,13 +1760,13 @@ class MapFeaturesDialog(QDialog):
         
     def disconnect(self):
         """Disconnects the connection types with the lid`s """
-        #print('Disconnects the connection types with the lid`s')
+        dprint('Disconnects the connection types with the lid`s')
         table_name=self.getTypeTableName()
         conn=self.tableWidget.item(self.tableWidget.currentRow(),1)
         if conn:
             conn=conn.text()
         else:
-            iface.messageBar().pushMessage("Info", "No connection selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No connection selected!"), level=MessageInfo)
             return False
         id=self.listWidget_plants_ids.currentItem().text()
         conn_type=conn.split(':')[0]
@@ -1636,6 +1777,6 @@ class MapFeaturesDialog(QDialog):
             sql="""DELETE FROM "{}".energy_plant_connections WHERE lid={} AND epid={} AND ep_seq={};""".format(self.config['versionName'],lid,id,seq) # nosec B608
         elif table_name=="customers":
             sql="""DELETE FROM "{}".customer_connections WHERE lid={} AND cid={} AND c_seq={};""".format(self.config['versionName'],lid,id,seq) # nosec B608
-        #print(sql)
+        dprint(sql)
         self.cur.execute(sql)
         self.updateConnections(table_name,id) 

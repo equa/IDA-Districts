@@ -1,22 +1,50 @@
 from qgis.PyQt.QtCore import QThreadPool
 
-from .utility_functions.compat import *
-from .utility_functions.files import *
-from .utility_functions.dialog import *
-from .utility_functions.workers import *
+import os
+import psycopg2
+import re
+from qgis.PyQt.QtWidgets import QComboBox, QMessageBox, QTableWidgetItem
+from qgis.utils import iface
+from .boreholes import checkBoreholes
+from .cosim import writeCosimMacroIdc, writeCosimMacroIdm
+from .utility_functions.compat import ItemIsEditable, MessageCritical, MessageInfo, MessageWarning
+from .utility_functions.db import (
+    dbConnect, getDropDownItems, getMaxIdAcrossSchemas, getTableIds, getTemplateNamesFilteredByCustomerIds,
+    getUsedSubmodels,
+)
+from .utility_functions.dialog import closeDialog
+from .utility_functions.files import (
+    FEATURE_OUTPUTS, copyFile, getResourcesFromFileDataList, loadInvokedOutputs, loadRequestedOutputs, readFileToList,
+    readFileToString, writeModellingSettings, writeNetworkSimData, writePropertyListIDMToFile,
+    writeSimulatedOutputs, writeToFileFromList,
+)
+from .utility_functions.ida_components import (
+    getCompClass, getCompName, getIDAListComponents, getSimData, propertyListCompsIDM,
+)
+from .utility_functions.invoke import invokeOneFeature
+from .utility_functions.sensor_signals import getSensorData, getSensorDecData
+from .utility_functions.templateFiles import CopyDecoupledTemplateMacro, readDecoupledFeatureSensorSignals
+from .utility_functions.topology import (
+    checkNetworkTopology, getConnsValuesByFeature, getConnsValuesIdentTypeDict, getPMT2muxName, getUnconnectedFeatures,
+    networkTopologyMessage, unconnectedFeaturesToExclude,
+)
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import copy_tree_filter_extensions_and_folders, is_number
+from .utility_functions.workers import (
+    WorkerOpenModelCmd, WorkerOpenRunScriptAPI, WorkerSimulateAPI, show_error_message, startWorkers,
+)
 from .supervisory_control import Supervisory_control
 from qgis.core import Qgis, QgsMessageLog
 
 from .outputs import WorkerSetRequestedOutputs
 from .invoke_network import WorkerBuildNetworkModel
     
-import pandas as pd
-import numpy as np
 import traceback
+from .utility_functions.debug_log import dprint
 
 def addBoreholefieldTableRow(dlg,main):
     """Insert table row"""
-    #print('-------insert row---------------')
+    dprint('-------insert row---------------')
     dropdowns=[[20,'public','liquids','id','liquid']]
 
     maxId=max([getMaxIdAcrossSchemas(main.config,main.cur,'borehole_fields')+1]+[int(dlg.tableWidget.item(i,0).text())+1 for i in range(dlg.tableWidget.rowCount())])
@@ -54,7 +82,7 @@ def addBoreholefieldTableRow(dlg,main):
         # Add items to the comboBox, storing the original key as user data
         for original_key, translated_text in items.items():
             comboBox.addItem(translated_text, original_key) # The second argument is the userData
-    except:
+    except Exception:
         comboBox.addItems(dropdownItems)
     dlg.tableWidget.setCellWidget(0, 20, comboBox) #liquid
     dlg.tableWidget.setItem(0,21,QTableWidgetItem('0')) #Tfreeze
@@ -80,7 +108,7 @@ def setBoreholeFieldSettings(dlg,main):
     
     sql=""
     for row in range(dlg.tableWidget.rowCount()):
-        #print(row)
+        dprint(row)
         boreholefieldsData[int(table.item(row, 0).text())]={'ep_id': dlg.tableWidget.cellWidget(row, 1).currentText(),'zhole': table.item(row,2).text(),'rhole': table.item(row,3).text(),'rb': table.item(row,4).text(),
             'rpipegrout': table.item(row,5).text(),'rpipeearth': table.item(row,6).text(),'rgroutgrout': table.item(row,7).text(),'rgroutearth': table.item(row,8).text(), 'rringearth': table.item(row,9).text(),
             'cpgrd': table.item(row,10).text(),'lambgrd': table.item(row,11).text(),'rhogrd': table.item(row,12).text(),'cpgrout': table.item(row,13).text(),
@@ -91,7 +119,7 @@ def setBoreholeFieldSettings(dlg,main):
             'nzhole': table.item(row,29).text(),'nlayt': table.item(row,30).text(),'n1': table.item(row,31).text(),'n2': table.item(row,32).text(),
             'n3': table.item(row,33).text(),'toutput': table.item(row,34).text(),'tmean': table.item(row,35).text(),'geotgrad': table.item(row,36).text()}
     
-    #print(boreholefieldsData)
+    dprint(boreholefieldsData)
     
     sql="""TRUNCATE "{}".borehole_fields;""".format(main.config['versionName'])
     
@@ -110,11 +138,11 @@ def setBoreholeFieldSettings(dlg,main):
             boreholefieldsData[key_table]['lambliq'],boreholefieldsData[key_table]['tmean'],boreholefieldsData[key_table]['geotgrad']) # nosec B608               
     
     try:
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         closeDialog(dlg)
     except Exception as e:
-        iface.messageBar().pushMessage("Error", str(e), level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), str(e), level=MessageCritical)
 
 def showBoreholeFieldSettingsData(dlg,main):
     sql="""SELECT * FROM "{}".borehole_fields;""".format(main.config['versionName']) # nosec B608
@@ -165,7 +193,7 @@ def showBoreholeFieldSettingsData(dlg,main):
             # Add items to the comboBox, storing the original key as user data
             for original_key, translated_text in items.items():
                 comboBox.addItem(translated_text, original_key) # The second argument is the userData
-        except:
+        except Exception:
             comboBox.addItems(dropdownItems)
             
         sql="SELECT liquid FROM liquids WHERE id = {};".format(i['liqtype']) # nosec B608
@@ -195,7 +223,7 @@ def openSupervisoryCtrl(cur,plugin_dir,config):
     Supervisory_control(plugin_dir,config)
     #setSupervisoryCrtlSubmodel(dlg,cur)
     file = config['pathProjects']+'{}\\versions\\{}\\supervisory_control\\supervisory_control.idm'.format(config['projectName'],config['versionName'])
-    #print(file)
+    dprint(file)
     worker_openSupervisory = WorkerOpenModelCmd(file,config)
     QThreadPool.globalInstance().start(worker_openSupervisory)
     worker_openSupervisory.signals.error.connect(show_error_message)
@@ -206,33 +234,32 @@ def setSupervisoryCrtlSubmodel(dlg,cur):
     closeDialog(dlg)
         
 def checkSimOutputs(invokedOutputs,requestedOutputs):
-    #check customers plants
+    #check customers plants: every output of the feature type (a record without a key was invoked without that output)
     for type in ['customers','energy_plants']:
-        for i in invokedOutputs['customers']:
-            for j in invokedOutputs['customers'][i]:
-                if invokedOutputs['customers'][i][j]!=requestedOutputs[j]:
+        for i in invokedOutputs.get(type,{}):
+            for j in FEATURE_OUTPUTS[type]:
+                if bool(invokedOutputs[type][i].get(j,False))!=bool(requestedOutputs.get(j,False)):
                     return False
-    
+
     #check lines
     for i in invokedOutputs['lines']:
-        if invokedOutputs['lines'][i]!=requestedOutputs[i]:
+        if invokedOutputs['lines'][i]!=requestedOutputs.get(i,False):
             return False
     
     return True
         
 def openModel(dlg,plugin_dir,config,mode='network'):
-    #print('-***-')
     if len([i for i in range(dlg.combo_submodels.count()) if dlg.combo_submodels.itemText(i) != tr('@default','check_all_items') and dlg.combo_submodels.itemChecked(i)])==0:
-        iface.messageBar().pushMessage("Info", "Please select one or more submodels!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select one or more submodels!"), level=MessageInfo)
         return False
     requestedOutputs=loadRequestedOutputs(plugin_dir,config)
     for i in range(dlg.combo_submodels.count()):
         if dlg.combo_submodels.itemText(i) != tr('@default','check_all_items') and dlg.combo_submodels.itemChecked(i):        
             submodel=dlg.combo_submodels.itemText(i)
-            #print(submodel)
+            dprint(submodel)
             dir=config['pathProjects']+'{}\\versions\\{}\\'.format(config['projectName'],config['versionName'])
             fname=dir+'{}_{}.idm'.format(mode,submodel)
-            #print(fname)
+            dprint(fname)
             worker_openNetwork = WorkerOpenModelCmd(fname,config,submodel=submodel)
             QThreadPool.globalInstance().start(worker_openNetwork) 
             worker_openNetwork.signals.error.connect(show_error_message)
@@ -241,7 +268,7 @@ def openModel(dlg,plugin_dir,config,mode='network'):
 
 def setNetworkSimData(dlg,plugin_dir,config):
     """run network simulation"""
-    #print("run network simulation")
+    dprint("run network simulation")
     networkSimData={}
     #-----------calc type------------
     if dlg.rbtn_calc_type_periodic.isChecked():
@@ -261,11 +288,11 @@ def setNetworkSimData(dlg,plugin_dir,config):
     networkSimData['calc_time_from']=dlg.dateedit_calcFrom.text()
     networkSimData['calc_time_to']=dlg.dateedit_calcTo.text()
     if not is_number(dlg.max_timestep.text()):
-        iface.messageBar().pushMessage("Warning", "Please enter a number as maximal timestep!", level=MessageWarning)
+        iface.messageBar().pushMessage(tr_msg("Warning"), tr_msg("Please enter a number as maximal timestep!"), level=MessageWarning)
         return False
     else:
         networkSimData['max_timestep']=dlg.max_timestep.text()
-    #print(networkSimData)                
+    dprint(networkSimData)                
     writeNetworkSimData(config,networkSimData)
     return networkSimData
         
@@ -274,12 +301,12 @@ def runModel(dlg,plugin_dir,config):
     if networkSimData:
         dlg.n_sims=len([i for i in range(dlg.combo_submodels.count()) if dlg.combo_submodels.itemText(i) != tr('@default','check_all_items') and dlg.combo_submodels.itemChecked(i)])
         if dlg.n_sims==0:
-            iface.messageBar().pushMessage("Info", "Please select one or more submodels!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select one or more submodels!"), level=MessageInfo)
             return False
         requestedOutputs=loadRequestedOutputs(plugin_dir,config)
         invokedOutputs=loadInvokedOutputs(config)
         if checkSimOutputs(invokedOutputs,requestedOutputs):
-            dlg.updateStatusBar('Running')
+            dlg.updateStatusBar(tr_msg('Running'))
             worker_runNetwork={}
             dlg.finished_sims=0
             dlg.process_running=True
@@ -287,17 +314,17 @@ def runModel(dlg,plugin_dir,config):
                 if dlg.combo_submodels.itemText(i) != tr('@default','check_all_items') and dlg.combo_submodels.itemChecked(i):        
                     submodel=dlg.combo_submodels.itemText(i)
             
-                    #print('----Update simulation data----')
+                    dprint('----Update simulation data----')
                     dir=config['pathProjects']+'{}\\versions\\{}\\'.format(config['projectName'],config['versionName'])
                     fname=dir+'network_{}.idm'.format(submodel)
-                    #print(fname)
+                    dprint(fname)
                     components_idm=propertyListCompsIDM(getIDAListComponents(readFileToString(fname)))
                     
                     data_idm=[]
                     for comp in components_idm:
-                        #print(comp)
+                        dprint(comp)
                         if getCompClass(comp)=='SIMULATION_DATA':
-                            #print('++++++++simulation data+++++++')
+                            dprint('++++++++simulation data+++++++')
                             data_idm.append(propertyListCompsIDM(getIDAListComponents(getSimData(requestedOutputs,networkSimData))))             
                         else:
                             data_idm.append(comp) 
@@ -305,13 +332,13 @@ def runModel(dlg,plugin_dir,config):
                     writePropertyListIDMToFile(data_idm,dir,fname,config)
                     writeSimulatedOutputs(config,requestedOutputs)
                     
-                    worker_runNetwork[i] = WorkerSimulateAPI(fname,plugin_dir,config)
-                    QThreadPool.globalInstance().start(worker_runNetwork[i]) 
+                    worker_runNetwork[i] = WorkerSimulateAPI(fname,plugin_dir,config,hidden=dlg.check_hidden.isChecked())
                     worker_runNetwork[i].signals.error.connect(dlg.show_error_message)
-                    worker_runNetwork[i].signals.status.connect(dlg.updateStatusBar)   
-                    worker_runNetwork[i].signals.finished.connect(dlg.update_finished)   
+                    worker_runNetwork[i].signals.status.connect(dlg.updateStatusBar)
+                    worker_runNetwork[i].signals.finished.connect(dlg.update_finished)
+            startWorkers(list(worker_runNetwork.values()),dlg.btn_runModel)
         else:
-            iface.messageBar().pushMessage("Info", "The requested outputs differ from the invoked outputs. Please reinvoke the templates.", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The requested outputs differ from the invoked outputs. Please reinvoke the templates."), level=MessageInfo)
 
 def buildModel(dlg,main):
     networks=[]
@@ -319,159 +346,121 @@ def buildModel(dlg,main):
         if dlg.combo_network_models.itemText(i) != tr('@default','check_all_items') and dlg.combo_network_models.itemChecked(i):        
             networks.append(dlg.combo_network_models.itemText(i))
                 
-    #print(networks)
+    dprint(networks)
     submodels=[dlg.combo_submodels.itemText(i) for i in range(dlg.combo_submodels.count()) if dlg.combo_submodels.itemText(i) != tr('@default','check_all_items') and dlg.combo_submodels.itemChecked(i)]
-    #print(submodels)
+    dprint(submodels)
     if networks and submodels:
-        main.worker_invokeNetwork = WorkerBuildNetworkModel(main=main,config=main.config,plugin_dir=main.plugin_dir,dlg=dlg,networks=networks,submodels=submodels)
-        QThreadPool.globalInstance().start(main.worker_invokeNetwork) 
+        exclude_features=checkTopologyBeforeBuild(main,networks)
+        if exclude_features is None:
+            return
+        warnBoreholes(main)
+        main.worker_invokeNetwork = WorkerBuildNetworkModel(main=main,config=main.config,plugin_dir=main.plugin_dir,dlg=dlg,networks=networks,submodels=submodels,
+            exclude_features=exclude_features)
         main.worker_invokeNetwork.signals.error.connect(show_error_message)
-        main.worker_invokeNetwork.signals.progress.connect(dlg.update_progress)   
-        main.worker_invokeNetwork.signals.finished.connect(dlg.update_finished)   
+        main.worker_invokeNetwork.signals.progress.connect(dlg.update_progress)
+        main.worker_invokeNetwork.signals.status.connect(dlg.update_status)
+        main.worker_invokeNetwork.signals.finished.connect(dlg.update_finished)
+        startWorkers([main.worker_invokeNetwork],dlg.btn_buildNetworkModel)
     else:
-        iface.messageBar().pushMessage("Info", "Please select one or more submodels and one or more networks!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select one or more submodels and one or more networks!"), level=MessageInfo)
+
+def warnBoreholes(main):
+    """Warn about boreholes the borehole fields leave out; the build goes on."""
+    if not main.cur:
+        return
+    try:
+        warnings=checkBoreholes(main.cur,main.config['versionName'])
+    except Exception:
+        #the check must not prevent the build (e.g. older version schema)
+        QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageWarning)
+        return
+    for text in warnings:
+        QgsMessageLog.logMessage(text,"Districts",MessageWarning)
+    if warnings:
+        iface.messageBar().pushMessage(tr_msg("Warning"),'\n'.join(warnings),level=MessageWarning)
+
+def checkTopologyBeforeBuild(main,networks):
+    """Check the network topology of the networks before building the model. If it is not valid
+    (lines, customers or energy plants edited after generating the topology), ask whether the topology
+    should be updated (opens the dialog 'generate network topology') or the build canceled.
+    Unconnected customers and energy plants (not part of the model, the simulation will probably fail) are
+    reported as a warning: update the topology, neglect them in the model, build anyway or cancel.
+    Returns None if the build is canceled, otherwise the features to exclude from the model
+    ({'customers': [ids], 'energy_plants': [ids]}, empty: nothing excluded)."""
+    if not main.cur:
+        return {}
+    try:
+        problems=checkNetworkTopology(main.cur,main.config['versionName'],networks)
+        unconnected=getUnconnectedFeatures(main.cur,main.config['versionName'],networks)
+    except Exception:
+        #the check must not prevent the build (e.g. older version schema)
+        QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageWarning)
+        return {}
+    if not problems and not unconnected:
+        return {}
+
+    networks_text=', '.join(networks)
+    text_unconnected=tr_msg("""Warning: customers or energy plants of network(s) {} are not connected to the network:
+
+{}
+
+They are not part of the network model, the simulation will probably fail. Connect or delete them with 'Generate network topology' (options '{}', '{}' or '{}') or in the layers, or neglect them in the model (they are also removed from the sensor signals).""").format(
+        networks_text,networkTopologyMessage(unconnected),tr('@default','connect_unconnected_customers_to_network'),
+        tr('@default','connect_unconnected_plants_to_network'),tr('@default','delete_unconnected_customers')) if unconnected else ''
+    dlg_question=QMessageBox()
+    dlg_question.setIcon(QMessageBox.Icon.Warning)
+    if problems:
+        dlg_question.setWindowTitle(tr_msg('Network topology not valid'))
+        dlg_question.setText(tr_msg("""The network topology of network(s) {} does not match the lines, customers and energy plants (e.g. they were edited after generating the topology):
+
+{}
+{}
+Should the topology be updated with 'Generate network topology' or the build be canceled?""").format(networks_text,networkTopologyMessage(problems),'\n'+text_unconnected+'\n' if text_unconnected else ''))
+    else:
+        dlg_question.setWindowTitle(tr_msg('Unconnected customers or energy plants'))
+        dlg_question.setText(text_unconnected+'\n\n'+tr_msg('Should the topology be updated, the unconnected customers/energy plants be neglected in the model, the model be built anyway or the build be canceled?'))
+    btn_update=dlg_question.addButton(tr_msg('Update topology'),QMessageBox.ButtonRole.AcceptRole)
+    #a valid topology with unconnected features can be built without them or anyway
+    btn_neglect=dlg_question.addButton(tr_msg('Neglect in model'),QMessageBox.ButtonRole.AcceptRole) if not problems else None
+    btn_build=dlg_question.addButton(tr_msg('Build anyway'),QMessageBox.ButtonRole.DestructiveRole) if not problems else None
+    dlg_question.addButton(QMessageBox.StandardButton.Cancel)
+    dlg_question.setDefaultButton(btn_update)
+    dlg_question.exec()
+
+    clicked=dlg_question.clickedButton()
+    if btn_neglect is not None and clicked==btn_neglect:
+        exclude_features=unconnectedFeaturesToExclude(unconnected)
+        QgsMessageLog.logMessage("Build network model: neglected unconnected features {}".format(exclude_features),"Districts",MessageInfo)
+        return exclude_features
+    if btn_build is not None and clicked==btn_build:
+        return {}
+    if clicked==btn_update:
+        main.generateNetworkTopology()
+        dlg_topology=getattr(main,'window_topology',None)
+        if dlg_topology:
+            #preselect the networks of the build
+            combo=dlg_topology.combo_network_models
+            for i in range(combo.count()):
+                if combo.itemText(i) in networks:
+                    combo.setItemChecked(i,True)
+            dlg_topology.raise_()
+            dlg_topology.activateWindow()
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Build the network model again after saving the updated network topology."), level=MessageInfo)
+    return None
 
 def setRequestedOutputs(config,plugin_dir,dlg,requestedOutputs):
     """set requested outputs"""
-    #print("set requested outputs")
-    #print(config)
+    dprint("set requested outputs")
+    dprint(config)
     worker_setRequestedOutputs = WorkerSetRequestedOutputs(config=config,plugin_dir=plugin_dir,dlg=dlg,requestedOutputs=requestedOutputs)
     worker_setRequestedOutputs.signals.error.connect(show_error_message)
     worker_setRequestedOutputs.signals.progress.connect(dlg.update_progress)   
-    worker_setRequestedOutputs.signals.finished.connect(dlg.update_finished)  
-    QThreadPool.globalInstance().start(worker_setRequestedOutputs) 
-
-def calculateKusudaSettings(file,modellingSettings):
-    # --------------------------------------------------
-    # Read climate file
-    # --------------------------------------------------
-
-    # Try reading with header
-    df = pd.read_csv(file, sep=r"\s+")
-
-    # If no recognizable header exists,
-    # assume:
-    #   column 0 = time
-    #   column 1 = ambient air temperature
-    if "#Time" not in df.columns and "TAir" not in df.columns:
-
-        df = pd.read_csv(
-            file,
-            sep=r"\s+",
-            header=None
-        )
-
-        df = df.rename(
-            columns={
-                0: "#Time",
-                1: "TAir"
-            }
-        )
-
-    else:
-
-        # Handle possible variations
-        time_col = df.columns[0]
-
-        tair_col = None
-        for c in df.columns:
-            if c.lower() in ["tair", "tair", "airtemp", "temperature"]:
-                tair_col = c
-                break
-
-        if tair_col is None:
-            raise ValueError("Could not identify air temperature column.")
-
-        df = df.rename(
-            columns={
-                time_col: "#Time",
-                tair_col: "TAir"
-            }
-        )
-
-    # --------------------------------------------------
-    # Create datetime index
-    # --------------------------------------------------
-
-    start = pd.Timestamp("2026-01-01 00:00:00")
-    df["datetime"] = start + pd.to_timedelta(df["#Time"], unit="h")
-
-    # Remove only the extra endpoint of the next year
-    df = df[df["datetime"] < "2027-01-01"]
-
-    df = df.set_index("datetime")
-
-    # --------------------------------------------------
-    # 1. Annual mean air temperature
-    # --------------------------------------------------
-
-    Tm = df["TAir"].mean()
-    modellingSettings['TSurfMean']=round(Tm,2)
-
-    # --------------------------------------------------
-    # 2. Mean daily temperature amplitude
-    # --------------------------------------------------
-
-    daily_max = df["TAir"].resample("D").max()
-    daily_min = df["TAir"].resample("D").min()
-
-    mean_daily_amplitude = (daily_max - daily_min).mean() / 2
-    modellingSettings['TSurfAmpl']=round(mean_daily_amplitude,2)
-
-    # --------------------------------------------------
-    # 3. Kusuda phase shift
-    #    (2628000 s = 730 h trailing moving average)
-    # --------------------------------------------------
-
-    window_hours = int(2628000 / 3600)  # 730
-
-    T = df["TAir"].values
-
-    # cyclic extension using end of previous year
-    T_ext = np.concatenate([
-        T[-(window_hours - 1):],
-        T
-    ])
-
-    moving_avg = (
-        pd.Series(T_ext)
-          .rolling(
-              window=window_hours,
-              min_periods=window_hours
-          )
-          .mean()
-          .values
-    )
-
-    moving_avg = moving_avg[
-        window_hours - 1 :
-        window_hours - 1 + len(T)
-    ]
-
-    idx_min = np.nanargmin(moving_avg)
-
-    phase_date = df.index[idx_min]
-    phase_shift = (
-        phase_date.dayofyear
-        + phase_date.hour / 24
-        + phase_date.minute / 1440
-    )
-
-    modellingSettings['Theta']=round(phase_shift,2)
-
-    # --------------------------------------------------
-    # Results
-    # --------------------------------------------------
-    #print(f"Annual mean temperature     = {Tm:.2f} °C")
-    #print(f"Mean daily amplitude        = {mean_daily_amplitude:.2f} °C")
-    #print(f"Kusuda phase shift          = {phase_shift:.2f} d")
-    #print(f"Minimum date               = {phase_date}")
-    
-    return modellingSettings
+    worker_setRequestedOutputs.signals.finished.connect(dlg.update_finished)
+    startWorkers([worker_setRequestedOutputs],dlg.btn_ok)
 
 def setModellingSettings(plugin_dir,config,dlg):
     """set modelling settings"""
-    #print("set modelling settings")
+    dprint("set modelling settings")
     modellingSettings={}
     #pipe settings
     #-------------fd pipe------------
@@ -518,20 +507,21 @@ def setModellingSettings(plugin_dir,config,dlg):
     writeModellingSettings(config,modellingSettings)
     closeDialog(dlg)    
   
-def buildBuildingModel(dlg):
+def buildBuildingModel(dlg,main):
                 
     submodel_templates={dlg.tableWidget.cellWidget(i,0).currentText(): dlg.tableWidget.cellWidget(i,1).currentText() for i in range(dlg.tableWidget.rowCount())}
 
     if submodel_templates:
-        #print(submodel_templates)
-        config=getDBConnectionData(plugin_dir)
+        dprint(submodel_templates)
+        config=main.config
+        plugin_dir=main.plugin_dir
         conn=dbConnect(config,False)
         if conn:
             if config['versionName']:
                 cur=conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)  
                 for submodel in submodel_templates:
                     ida_scripts=[]
-                    #print(submodel)
+                    dprint(submodel)
                     sql="""SELECT 
   (ST_XMax(ST_Extent(geom))-ST_XMin(ST_Extent(geom)))/2 + ST_XMin(ST_Extent(geom)) AS x_center, 
   (ST_YMax(ST_Extent(geom))-ST_YMin(ST_Extent(geom)))/2 + ST_YMin(ST_Extent(geom)) AS y_center
@@ -539,13 +529,13 @@ FROM "{}".buildings
 WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
                     cur.execute(sql)
                     center=cur.fetchone()
-                    #print(center)
+                    dprint(center)
                     
                     sql="""SELECT b.id,b_id,z_id,ST_AsText(geom) AS geom,z_height_m,z_bh_m, win_facade_ratio, z_construction, zt.name AS z_template, u.name AS room_unit 
     FROM "{}".buildings b, room_units u, zone_templates zt
     WHERE b.submodel={} AND u.id=b.room_unit AND zt.id=b.z_template
     ORDER BY b_id,z_id;""".format(config['versionName'],submodel) # nosec B608
-                    #print(sql)
+                    dprint(sql)
                     cur.execute(sql)
                     zones=cur.fetchall()
                     b_ids=set(str(zone["b_id"]) for zone in zones)
@@ -555,13 +545,13 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
     GROUP BY t.conn_bundle_type, b.b_id;""".format(config['versionName'],config['versionName'],','.join(b_ids)) # nosec B608
                     cur.execute(sql)
                     conn_data={i['b_id']: getConnsValuesIdentTypeDict(cur,i['conn_bundle_type']) for i in cur.fetchall()}
-                    #print(conn_data)
+                    dprint(conn_data)
                     conn_data_alist="""'({})""".format(' '.join(["""({} . ({}))""".format(i,' '.join(['(:N "'+j +
                                                                                             '" :T ' + str(conn_data[i][j][':T'])+
                                                                                             ' :V-VAR '+str(conn_data[i][j][':V-VAR'])+
                                                                                             ' :VAR "'+str(conn_data[i][j][':VAR'])+
                                                                                             '" :V-T '+str(conn_data[i][j][':V-T'])+')' for j in conn_data[i]])) for i in conn_data]))
-                    #print(conn_data_alist)
+                    dprint(conn_data_alist)
                     ida_script="""(set-slot [@] 'name "building_{}")
 (apply 'delete-components (:call :sections [@]))
 (insert-district-distr [@] '({}))
@@ -585,7 +575,7 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
                     
                     zone_win_dict={}
                     for counter,zone in enumerate(zones):
-                        #print(zone)
+                        dprint(zone)
                         wkt_string=zone['geom']
                         
                         # Regular expression to match coordinates in the format (x y)
@@ -593,7 +583,7 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
 
                         # Find all the coordinates
                         coordinates = re.findall(pattern, wkt_string)
-                        #print(coordinates)
+                        dprint(coordinates)
 
                         corners = []
                         for coordinate in coordinates:
@@ -603,7 +593,7 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
 
                         # Format the corners with brackets but no commas between coordinates
                         corners_str = f"({') ('.join([f'{x} {y}' for x, y in corners[:-1]])})"
-                        #print(corners_str)
+                        dprint(corners_str)
                         
                         #constructions
                         sql="""SELECT bc.construction_type_id, bc.construction_name,bct.type AS construction_type
@@ -613,8 +603,8 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
                         cur.execute(sql)
                         constructions=cur.fetchall()
                         constructions_dict={i['construction_type'] : i['construction_name'] for i in constructions}
-                        #print(constructions)
-                        #print(constructions_dict)
+                        dprint(constructions)
+                        dprint(constructions_dict)
                         zone_win_dict["Zone_{}_{}".format(zone['b_id'],zone['z_id'])]={'temp_name':constructions_dict['win_template'],'win_facade_ratio':zone['win_facade_ratio']}
                         
                         ida_script_="""(make-zone-from-qgis [@] "Zone_{}_{}" {} {} {} #2A({}))\n""".format(
@@ -627,7 +617,7 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
                         ida_script_+="""(:SET z_ [@ "Zone_{}_{}"])\n""".format(zone['b_id'],zone['z_id'])
                         #constructions
                         construction_plist="'("+' '.join([":" + i + ' "' +constructions_dict[i]+'"' for i in constructions_dict])+")"
-                        #print(construction_plist)
+                        dprint(construction_plist)
                         ida_script_+="""(set-zone-constructions [@ z_] {})\n""".format(construction_plist)
                         
                         #room units
@@ -656,7 +646,7 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
 
                         if len(ida_script_)+len(ida_script)<32000:
                             ida_script+=ida_script_
-                            #print(len(ida_script))
+                            dprint(len(ida_script))
                         else:
                             ida_scripts.append('('+ida_script+')')
                             ida_script=ida_script_
@@ -664,7 +654,7 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
                         ida_script_="""(insert-win-by-ratio [@] {} :zones (:call list [@ "{}"]) :sia_380_1 nil :win-template "{}")\n""".format(zone_win_dict[zone]['win_facade_ratio'],zone,zone_win_dict[zone]['temp_name'])
                         if len(ida_script_)+len(ida_script)<32000:
                             ida_script+=ida_script_
-                            #print(len(ida_script))
+                            dprint(len(ida_script))
                         else:
                             ida_scripts.append('('+ida_script+')')
                             ida_script=ida_script_
@@ -675,17 +665,17 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
                     ida_script+="""(save-document [@])"""
                     ida_scripts.append('('+ida_script+')')
                     
-                    src_dir=getDataCenterDir(plugin_dir)+"\\{}\\building_templates\\".format(config['projectName'])
-                    #print(src_dir)
-                    buildingModel_dir=plugin_dir+'\\versions\\{}\\{}\\'.format(config['projectName'],config['versionName'])
-                    #print(buildingModel_dir)
+                    src_dir=config['pathProjects']+config['projectName']+'\\building_templates\\'
+                    dprint(src_dir)
+                    buildingModel_dir=config['pathProjects']+config['projectName']+'\\versions\\{}\\{}\\'.format(config['projectName'],config['versionName'])
+                    dprint(buildingModel_dir)
                     file_path=buildingModel_dir+'building_{}.idm'.format(submodel)
-                    #print(file_path)
+                    dprint(file_path)
                     copyFile(src_dir+submodel_templates[submodel]+'.idm',buildingModel_dir,file_path)
                     copy_tree_filter_extensions_and_folders(src_dir+submodel_templates[submodel], buildingModel_dir+'building_'+str(submodel))
                 
                     
-                    worker_buildBuildingModel = WorkerOpenRunScriptAPI(file_path,plugin_dir,ida_scripts,exit_ida=False,finished_fn=finishedBuildBuildingModel,finished_fn_args={'dlg': dlg,'submodel': submodel,'conn_data': conn_data})
+                    worker_buildBuildingModel = WorkerOpenRunScriptAPI(file_path,plugin_dir,config,ida_scripts,exit_ida=False,finished_fn=finishedBuildBuildingModel,finished_fn_args={'dlg': dlg,'submodel': submodel,'conn_data': conn_data,'config': config,'cur': cur})
                     QThreadPool.globalInstance().start(worker_buildBuildingModel)
                     worker_buildBuildingModel.signals.error.connect(show_error_message)
                     worker_buildBuildingModel.signals.progress.connect(dlg.update_progress)
@@ -693,57 +683,56 @@ WHERE submodel={};""".format(config['versionName'],submodel) # nosec B608
 
                     
                     """self.util=Util_api(self.plugin_dir)
-                    #print(self.util.pid)
                     # IDA Districts connection test
                     connectionTest = self.util.ida_lib.connect_to_ida(b"5945", self.util.pid.encode())
-                    #print(connectionTest)
                     self.building = self.util.call_ida_api_function(self.util.ida_lib.openDocument, file_path.encode('utf-8'))
-                    #print(self.building)
                     changeWallFlag = self.util.call_ida_api_function(self.util.ida_lib.runIDAScript, self.building, ida_script.encode('utf-8'))"""          
 
             else:
-                iface.messageBar().pushMessage("Info", "No project version is loaded!", level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No project version is loaded!"), level=MessageInfo)
         else:
-            iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)  
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)  
     else:
-        iface.messageBar().pushMessage("Info", "Please select one or more submodels!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select one or more submodels!"), level=MessageInfo)
 
 def finishedBuildBuildingModel(args):
-    #print('------finished build building model----------')
+    dprint('------finished build building model----------')
     try:
         dlg=args['dlg']
         submodel=args['submodel']
         conn_data=args['conn_data']
+        config=args['config']
+        cur=args['cur']
         co_sim=dlg.checkbox_cosim.isChecked()
         reinvoke=dlg.checkbox_reinvokeFeatures.isChecked()
-        #print(co_sim)
-        #print(reinvoke)    
-        #print(submodel)    
-        #print(conn_data) 
+        dprint(co_sim)
+        dprint(reinvoke)    
+        dprint(submodel)    
+        dprint(conn_data) 
         source_dir=config['pathProjects']+config['projectName']+'\\versions\\{}\\{}\\invoked_customers\\'.format(config['projectName'],config['versionName'])
         target_dir=config['pathProjects']+config['projectName']+'\\versions\\{}\\{}\\building_{}\\plant\\'.format(config['projectName'],config['versionName'],submodel)
-        #print(source_dir) 
+        dprint(source_dir) 
         sensor_data=getSensorData(cur,config,filter='')
-        #print(sensor_data)
+        dprint(sensor_data)
 
                     
         for b_id in conn_data:
-            #print(b_id)
+            dprint(b_id)
             #idm
             source_f="{}\\Customer_{}\\Customer_{}.idm".format(source_dir,b_id,b_id)
-            #print(source_f)
+            dprint(source_f)
             if not os.path.exists(source_f) or reinvoke:
-                #print('reinvoke')
+                dprint('reinvoke')
                 invokeOneFeature(False,str(b_id),cur,config,'customer',False)
         
         dir=config['pathProjects']+config['projectName']+'\\versions\\{}\\{}'.format(config['projectName'],config['versionName'])
-        #print(dir)
+        dprint(dir)
             
         if co_sim:
-            #print('+++++++cosim++++++')
+            dprint('+++++++cosim++++++')
             dec_templates=CopyDecoupledTemplateMacro(str(submodel),dir,config,cur,sensor_data,mode='building')
-            #print('---finished dec---')
-            #print(dec_templates.resources)
+            dprint('---finished dec---')
+            dprint(dec_templates.resources)
             if dec_templates.resources:
                 file_data=readFileToList("{}\\building_{}.idm".format(dir,submodel))
                 file_data[2:2]=dec_templates.resources
@@ -753,21 +742,20 @@ def finishedBuildBuildingModel(args):
             feature_dec_irefs=[]
             for submodel_ in getUsedSubmodels(cur, config):
                 #decoupling: make macro with import/export connections for features which are connected to the submodel lines but not in the submodel  
-                #print('//////************------//////*------')
+                dprint('//////************------//////*------')
                 for i in readDecoupledFeatureSensorSignals(submodel_,dir,config,cur,sensor_data):
-                    #print('++++++++--++')
-                    #print(i)
+                    dprint(i)
                     if i not in feature_dec_irefs:
                         feature_dec_irefs.append(i)
-            #print(feature_dec_irefs)
+            dprint(feature_dec_irefs)
 
             sensor_dec_data=getSensorDecData(sensor_data,feature_dec_irefs,cur,config)   
-            #print(sensor_dec_data)
+            dprint(sensor_dec_data)
 
-            #print(dir)
-            #print(type(submodel))
+            dprint(dir)
+            dprint(type(submodel))
             data_dec_idm=writeCosimMacroIdm(config,cur,submodel,dir,sensor_data,sensor_dec_data,mode='building')
-            #print(data_dec_idm)
+            dprint(data_dec_idm)
 
             writeCosimMacroIdc(config,cur,submodel,dir,mode='building')
     
@@ -776,15 +764,15 @@ def finishedBuildBuildingModel(args):
             template_names=getTemplateNamesFilteredByCustomerIds(cur,config,conn_data) 
             resources=[]        
             for template in template_names:
-                #print('+++++resource: '+template)
+                dprint('+++++resource: '+template)
                 source_f_idm="{}{}\\customer_templates\\{}.idm".format(config['pathProjects'],config['projectName'],template)
-                #print(source_f_idm)
+                dprint(source_f_idm)
                 file_data=readFileToList(source_f_idm)
                 resource=getResourcesFromFileDataList(file_data)
-                #print(resource)
+                dprint(resource)
                 if resource not in resources:
                     resources+=resource
-            #print(resources)
+            dprint(resources)
                     
             if resources:
                 file_data=readFileToList("{}\\building_{}.idm".format(dir,submodel))
@@ -792,29 +780,28 @@ def finishedBuildBuildingModel(args):
                 writeToFileFromList(file_data,dir,"{}\\building_{}.idm".format(dir,submodel))
                     
             for b_id in conn_data:
-                #print(b_id)
+                dprint(b_id)
                 #idm
                 source_f_idm="{}Customer_{}\\Customer_{}.idm".format(source_dir,b_id,b_id)
-                #print(source_f_idm)
+                dprint(source_f_idm)
                 
                 components_idm=propertyListCompsIDM(getIDAListComponents(readFileToString(source_f_idm)))
-                #print(getConnsValuesByFeature(1,str(b_id),cur,config))
                 building_pmt2s=['"'+getPMT2muxName(cur,i['conn_bundle_type_id'],i['conn_id'])+'"' for i in getConnsValuesByFeature(1,str(b_id),cur,config) if i['type'] not in [1,2]]
-                #print(building_pmt2s)
+                dprint(building_pmt2s)
                 data_idm=[]
                 for comp in components_idm:
                     if getCompName(comp) in building_pmt2s:
                         data=[]
                         for i in comp:
                             if getCompName(i)=='|M_var|':
-                                #print('|M_var|')
+                                dprint('|M_var|')
                                 i[':B']=['-1','|term_b|','1']
                                 data.append(i)
                             elif getCompName(i)=='|term_b|':
                                 instream_data=[]
                                 for j in i:
                                     if getCompName(j)=='|inStream(T)|':
-                                        #print('|inStream(T)|')
+                                        dprint('|inStream(T)|')
                                         j[':B']=['-1','|term_b|','2']
                                     instream_data.append(j)
                                 data.append(instream_data)
@@ -827,12 +814,12 @@ def finishedBuildBuildingModel(args):
 
 
                 source_f_idc="{}Customer_{}\\Customer_{}.idc".format(source_dir,b_id,b_id)
-                #print(source_f_idc)
+                dprint(source_f_idc)
                 copyFile(source_f_idc,target_dir,target_dir+'substation b{}.idc'.format(b_id))
                 if os.path.exists("{}\\Customer_{}\\Customer_{}".format(source_dir,b_id,b_id)):
                     copy_tree_filter_extensions_and_folders("{}\\Customer_{}\\Customer_{}".format(source_dir,b_id,b_id),target_dir+'substation b{}'.format(b_id),exclude_extensions=['prn'])
     except Exception as e:
-        #print(e)
+        dprint(e)
         QgsMessageLog.logMessage(
                                     traceback.format_exc(),
                                     "Districts",

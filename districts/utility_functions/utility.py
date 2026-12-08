@@ -3,8 +3,8 @@ from qgis.PyQt.QtCore import QSettings
 from qgis.PyQt import QtCore
 from qgis.utils import iface
 
-from .translations import *
-from .compat import *
+from .compat import MessageCritical, MessageInfo
+from .translations import tr, tr_msg
 
 from datetime import datetime 
 from scipy.interpolate import interp1d
@@ -19,15 +19,15 @@ import ntpath
 import traceback
 
 
-import ast
 import operator as op
+from .debug_log import dprint
 
 def checkSpecialCharacters(s):
     if re.search(r'[^a-zA-Z0-9\s()_]', s):
-        #print("Contains special characters")
+        dprint("Contains special characters")
         return True
     else:
-        #print("No special characters")
+        dprint("No special characters")
         return False
     
 operators = {
@@ -134,11 +134,11 @@ def checkToolPaths(config):
     if os.path.exists(os.path.join(config['pathDistricts'],'bin','districts.exe')):
         pathCheck['pathDistricts']=True
     else:
-        iface.messageBar().pushMessage("Info", "Please update your IDA Districts path!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please update your IDA Districts path!"), level=MessageInfo)
     if os.path.exists(config['pathProjects']):
         pathCheck['pathProjects']=True
     else:
-        iface.messageBar().pushMessage("Info", "Please update your project path!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please update your project path!"), level=MessageInfo)
 
     return pathCheck
     
@@ -166,6 +166,12 @@ def standardizePath(path: str, create_if_not_exists: bool = False,trailingBackSl
         
     return standardized
     
+POSTGRESQL_TOOLS = ('psql.exe', 'pg_dump.exe')
+
+def missingPostgresqlTools(pathPostgresql: str) -> list:
+    """the PostgreSQL client programs the plugin starts (projects, version copies) that are not in <pathPostgresql>\\bin"""
+    return [tool for tool in POSTGRESQL_TOOLS if not os.path.isfile(os.path.join(pathPostgresql or '', 'bin', tool))]
+
 def getIDAVersion(config):
     return config['ida_version']
     
@@ -205,8 +211,8 @@ def load_plugin_settings():
         "pathProjects": settings.value("pathProjects","C:\\projects\\"),
         "pathDistricts": settings.value("pathDistricts","C:\\Program Files (x86)\\IDA Districts\\"),
         "pathPostgresql": settings.value("pathPostgresql","C:\\Program Files\\PostgreSQL\\18\\"),
-        "districts_api_delay": settings.value("districts_api_delay","10"),
         "debug": settings.value("debug",False, type=bool),
+        "debug_console": settings.value("debug_console",False, type=bool),
         "autosave": settings.value("autosave", True, type=bool),
         "autosave_dt": settings.value("autosave_dt", "120"),
         "exportInvokedFeatures": settings.value("exportInvokedFeatures", False, type=bool),
@@ -215,8 +221,9 @@ def load_plugin_settings():
         #db
         "host": settings.value("host", "localhost"),
         "port": settings.value("port", "5432"),
-        "autosave": settings.value("autosave", False, type=bool),
         "auth_id": settings.value("auth_id", ""),
+        # API key of the AI assistant in the QGIS authentication database (OpenSpec ai-chat-panel D2)
+        "ai_auth_id": settings.value("ai_auth_id", ""),
         #project
         "projectName": settings.value("projectName",""),
         "versionName": settings.value("versionName",""),        
@@ -228,7 +235,7 @@ def load_plugin_settings():
     }
 
     settings.endGroup()
-    #print(config)
+    dprint(config)
     return config
     
 def rmtree_long_path(dir):
@@ -308,7 +315,7 @@ def isNumber(input):
             return True
         else:
             return False
-    except:
+    except Exception:
         return False
         
 def interpolateTimeData(dt,file_data):
@@ -372,14 +379,14 @@ def isInt(str):
     try:
         int(str)
         return True
-    except:
+    except Exception:
         return False
 
 def isFloat(str):
     try:
         float(str)
         return True
-    except:
+    except Exception:
         return False 
 
 def strToDict(s: str) -> dict:
@@ -405,7 +412,7 @@ def strToDict(s: str) -> dict:
             return result
         else:
             return {}
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -418,7 +425,7 @@ def strToDict(s: str) -> dict:
         result = json.loads(s_clean)
         if isinstance(result, dict):
             return result
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -464,12 +471,12 @@ def checkString(my_string):
 
     #checking empty string
     if len(my_string)==0:
-        iface.messageBar().pushMessage("Error", "Please enter a name!", level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a name!"), level=MessageCritical)
         return False
 
     #start with a character
     if not my_string[0].isalpha():
-        iface.messageBar().pushMessage("Error", "Please start with an alphabetic character!", level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please start with an alphabetic character!"), level=MessageCritical)
         return False
         
     ok=True
@@ -489,7 +496,7 @@ def checkString(my_string):
         ok = False
         
     if not ok:
-        iface.messageBar().pushMessage("Info", "Please don`t use upper cases, white spaces or special characters in your name!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please don`t use upper cases, white spaces or special characters in your name!"), level=MessageInfo)
     
     return ok
     
@@ -499,11 +506,12 @@ def refreshMap():
     
 def zoomToLayer(layerName):
     """Zoom extends to layer with layerName"""
-    vLayer = QgsProject.instance().mapLayersByName(tr('@default',layerName))[0]
-    canvas = iface.mapCanvas()
-    extent = vLayer.extent()
-    canvas.setExtent(extent)
-    refreshMap()
+    vLayer = QgsProject.instance().mapLayersByName(tr('@default',layerName))
+    if vLayer:
+        canvas = iface.mapCanvas()
+        extent = vLayer[0].extent()
+        canvas.setExtent(extent)
+        refreshMap()
     
 def checkStringSize(str,limit):
     """check if the string size is within the limit """
@@ -572,7 +580,7 @@ def is_number(s):
     try:
         float(s)
         return True
-    except:
+    except Exception:
         return False
         
 def is_date(date):
@@ -583,7 +591,7 @@ def is_date(date):
             return True
         else:
             return False
-    except:
+    except Exception:
         return False
     
             
