@@ -363,6 +363,7 @@ def _register_translation_keys():
     tr("secondary_network")
     tr("hc_network")
     tr("dynamic_optimization")
+    tr("network_extension")
     
     #descriptions
     tr("description_importPRNData")

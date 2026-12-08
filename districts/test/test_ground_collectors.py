@@ -144,6 +144,37 @@ def test_groundmo_contract_version(tmp_path):
     assert gc.groundMoContractVersion(str(tmp_path)) == 2
     eo.write_text('(:par :n |nLoops| :t INTEGER :v 1)')
     assert gc.groundMoContractVersion(str(tmp_path)) is None
+    # the new layout: GroundCollector in Districts\Mo\DistrictsMo.eo, which wins over an old GroundMo folder
+    new = tmp_path / 'lib' / 'Components' / 'Districts' / 'Mo'
+    new.mkdir(parents=True)
+    (new / 'DistrictsMo.eo').write_text('((TEMPLATE :n |GroundCollector| :c MODEL :x HX)\n (:par :n |contractVersion| :t INTEGER  :v 2))')
+    assert gc.groundMoContractVersion(str(tmp_path)) == 2
+
+
+def test_model_paths_follow_the_installation(tmp_path):
+    from districts.utility_functions.ida_layout import layoutPaths, newFolder
+    assert newFolder('HydroNmf') == 'Hydro/Nmf' and newFolder('EnvelopeNMF') == 'Envelope/Nmf'
+    assert newFolder('GroundMo') == 'Districts/Mo' and newFolder('PsycfuncNmf') == 'psycfunc/Nmf'
+    assert newFolder('Macros') is None
+    idc = ('(EQUATION-FRAME :ICON "sys:Components/ControlNmf/symbols/adder.ids")\n'
+           '(EQUATION-FRAME :ICON "sys:Components\\\\DistrictsMo\\\\symbols\\\\hx.ids")\n'
+           '(EQUATION-FRAME :ICON "sys:Components/Macros/symbols/x.ids")')
+    assert layoutPaths(idc, str(tmp_path)) == idc  # old layout: unchanged
+    (tmp_path / 'lib' / 'Components' / 'Districts' / 'Mo').mkdir(parents=True)
+    new = layoutPaths(idc, str(tmp_path))
+    assert 'sys:Components/Control/Nmf/symbols/adder.ids' in new
+    assert 'sys:Components\\\\Districts\\\\Mo\\\\symbols\\\\hx.ids' in new
+    assert 'sys:Components/Macros/symbols/x.ids' in new
+    assert layoutPaths(new, str(tmp_path)) == new  # a path of the new layout stays
+
+
+def test_component_icons_follow_the_installation(tmp_path):
+    from districts.utility_functions.ida_layout import componentIcon
+    assert componentIcon(str(tmp_path), 'Mo', 'FDpipebundle.ids') == 'sys:Components/DistrictsMo/symbols/FDpipebundle.ids'
+    assert componentIcon(str(tmp_path), 'Ground', 'GroundCollector.ids') == 'sys:Components/GroundMo/symbols/GroundCollector.ids'
+    (tmp_path / 'lib' / 'Components' / 'Districts' / 'Mo').mkdir(parents=True)
+    assert componentIcon(str(tmp_path), 'Nmf', 'flowmeter2.ids') == 'sys:Components/Districts/Nmf/symbols/flowmeter2.ids'
+    assert componentIcon(str(tmp_path), 'Ground', 'GroundCollector.ids') == 'sys:Components/Districts/Mo/symbols/GroundCollector.ids'
 
 
 def test_every_preset_builds_its_geometry():

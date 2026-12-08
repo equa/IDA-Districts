@@ -465,8 +465,10 @@ def lineTerminals(lid, sequences, loop_sequence):
 
 
 def groundMoContractVersion(path_districts):
-    """contractVersion of GroundCollector in the installed GroundMo library, None if not installed or not marked."""
-    eo = os.path.join(path_districts, 'lib', 'Components', 'GroundMo', 'GroundMo.eo')
+    """contractVersion of GroundCollector in the installation (Districts\\Mo, older: GroundMo), None if not installed
+    or not marked. contractVersion is a parameter of GroundCollector only, so the whole DistrictsMo.eo can be searched."""
+    from .ida_layout import packageEo
+    eo = packageEo(path_districts, 'Ground')
     if not os.path.exists(eo):
         return None
     with open(eo, encoding='utf-8', errors='replace') as f:

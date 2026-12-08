@@ -53,6 +53,9 @@ def pytest_addoption(parser):
                      help="slow mode to watch the tests: pause SECONDS before each button click, "
                           "after a dialog opens and after each test step (default: DISTRICTS_TEST_SLOW or 0). "
                           "Needs the GUI: -o qgis_gui_enabled=true")
+    parser.addoption("--write-sim-cases", default=os.environ.get("DISTRICTS_WRITE_SIM_CASES"), metavar="DIR",
+                     help="test_templates.py: write the built model of each template version as the simulation "
+                          "test case DIR\\<case>.idm (simulation_tests/pack_case.py)")
     parser.addoption("--update-mypy-baseline", action="store_true",
                      help="static type check (test_static_mypy.py): store the findings of this run "
                           "as the known findings in test/mypy_baseline.txt")

@@ -100,7 +100,10 @@ would exist twice).
 Before writing a model with collectors, `invoke_network` checks:
 - GroundMo is installed in the configured IDA Districts (`lib/Components/GroundMo/GroundMo.eo` exists) with contract
   version 2. The Modelica model gets `final parameter Integer contractVersion = 2` in `GroundCollector` (a one-line
-  change of GroundMo); the check reads its value from `GroundMo.eo`;
+  change of GroundMo); the check reads its value from `GroundMo.eo`. Since 2026-12-03 GroundCollector and
+  GroundSurface are part of DistrictsMo in `lib/Components/Districts/Mo` (role HX); the check reads `DistrictsMo.eo`
+  there and falls back to `GroundMo.eo` in installations of the old layout (`ida_layout.py`), which also gives the
+  icon paths of the network models;
 - the climate macro provides `IGlob` (change `climate-macro-build`);
 - every used resource has an accepted fit (R6).
 Each failure stops the build with a `tr_msg` naming what is missing. `model_checks` (MCP rules) gets the same checks.

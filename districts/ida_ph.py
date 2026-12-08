@@ -1107,7 +1107,7 @@ def finishedImportProject(dlg=None,main=None,projectName=''):
         main.loadProject()
         # before loadVersion: its worker uses main.cur in another thread, and a psycopg2 cursor is not thread-safe
         setDistrictsModelerVersion2DB(main.cur,main.config)
-        if dlg and dlg.selectTemplate.currentData() in ['heating_network','hc_network','secondary_network','dynamic_optimization']:
+        if dlg and dlg.selectTemplate.currentData() in ['heating_network','hc_network','secondary_network','dynamic_optimization','network_extension']:
             main.config['versionName']='base1'
             loadVersion(main=main)
         else:

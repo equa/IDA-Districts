@@ -27,6 +27,7 @@ from .utility_functions.templateFiles import (
 )
 from .utility_functions.utility import getDatetimeFromString, getIDADistrictsVersion, getIDAVersion
 from .utility_functions.ground_collector_contract import CONTRACT_VERSION
+from .utility_functions.ida_layout import componentIcon
 from .utility_functions.ground_collectors import (
     collectorLines, fitFor, groundMoContractVersion, groundParameters, lineTerminals, liquidNames, loopPipe, readCollectors,
     startValues,
@@ -657,8 +658,8 @@ ORDER BY m.id;
                                                 mdot,
                                                 qamb,
                                                 p)
-            idc+="""(EQUATION-FRAME :AT (({} {})) :R (10 10) :ICON "sys:Components/DistrictsMo/symbols/FDpipebundle.ids" :SYMMETRY {} :SLOT ("Pipebundle_{}") :NAME "Pipebundle_{}" :DATA MODEL) 
-""".format(coordinates['x_pipe'],coordinates['y_pipe'],coordinates['angle'],lid,lid)
+            idc+="""(EQUATION-FRAME :AT (({} {})) :R (10 10) :ICON "{}" :SYMMETRY {} :SLOT ("Pipebundle_{}") :NAME "Pipebundle_{}" :DATA MODEL) 
+""".format(coordinates['x_pipe'],coordinates['y_pipe'],componentIcon(self.config['pathDistricts'],'Mo','FDpipebundle.ids'),coordinates['angle'],lid,lid)
         
         return idm,idc
     
@@ -781,9 +782,11 @@ ORDER BY m.id;
             eps=params['epsilon'],h=params['hConv'],d_layer=params['dLayer'],rho_c_layer=params['rhoCLayer'],
             spacing=params['spacing'],t_surf=start['TStartSurface'],
             albedo='(1 "Climate-macro" "albedo" |y_var|)' if context['albedo_signal'] else resource['albedo'])
-        idc="""(EQUATION-FRAME :AT (({} {})) :R (20 10) :ICON "sys:Components/GroundMo/symbols/GroundCollector.ids" :SYMMETRY {} :SLOT ("Collector_{}") :NAME "Collector_{}" :DATA MODEL)
-(EQUATION-FRAME :AT (({} {})) :R (8 6) :ICON "sys:Components/GroundMo/symbols/GroundSurface.ids" :SLOT ("CollectorSurface_{}") :NAME "CollectorSurface_{}" :DATA MODEL)
-""".format(coordinates['x_pipe'],coordinates['y_pipe'],coordinates['angle'],lid,lid,coordinates['x_pipe'],coordinates['y_pipe']-25,lid,lid)
+        idc="""(EQUATION-FRAME :AT (({} {})) :R (20 10) :ICON "{}" :SYMMETRY {} :SLOT ("Collector_{}") :NAME "Collector_{}" :DATA MODEL)
+(EQUATION-FRAME :AT (({} {})) :R (8 6) :ICON "{}" :SLOT ("CollectorSurface_{}") :NAME "CollectorSurface_{}" :DATA MODEL)
+""".format(coordinates['x_pipe'],coordinates['y_pipe'],componentIcon(self.config['pathDistricts'],'Ground','GroundCollector.ids'),
+           coordinates['angle'],lid,lid,coordinates['x_pipe'],coordinates['y_pipe']-25,
+           componentIcon(self.config['pathDistricts'],'Ground','GroundSurface.ids'),lid,lid)
         self.collectorConns.append('\n (("Collector_{}" |surface|) ("CollectorSurface_{}" |ground|) 0 0 NIL)'.format(lid,lid))
         terminals=lineTerminals(lid,sequences,loop_sequence)
         #the connection writers address a pipe by its position in the bundle (1..n in sequence order)
@@ -1414,7 +1417,7 @@ ORDER BY j.id;""".format(self.config['versionName'],self.config['versionName'],s
 {}
  ((RECORD :N |nodebdl|)
   (:PAR :N |vol| :DIM ({}) :V #({})))) """.format(jid,junction['n_connections'],max_seq,connector,max_seq,' '.join(modellingSettings['node_vol'] for x in range(0,max_seq)))
-        idc="""(EQUATION-FRAME :AT (({} {})) :R (10 10) :ICON "sys:Components/DistrictsMo/symbols/nodebundle.ids" :SLOT ("NodeBundle_{}") :NAME "NodeBundle_{}" :DATA MODEL)\n""".format(x,y,jid,jid)
+        idc="""(EQUATION-FRAME :AT (({} {})) :R (10 10) :ICON "{}" :SLOT ("NodeBundle_{}") :NAME "NodeBundle_{}" :DATA MODEL)\n""".format(x,y,componentIcon(self.config['pathDistricts'],'Mo','nodebundle.ids'),jid,jid)
         return idm,idc
                 
     def insertCustomers(self,submodel,idm,idc,sensor_dec_data,networks,feature_dec_irefs):

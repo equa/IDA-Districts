@@ -3849,6 +3849,10 @@
             <translation>Dynamische Optimierung</translation>
         </message>
         <message>
+            <source>network_extension</source>
+            <translation>Netzerweiterung</translation>
+        </message>
+        <message>
             <location filename="../utility_functions/workers.py" line="114" />
             <source>@default</source>
             <comment>path_not_exists</comment>

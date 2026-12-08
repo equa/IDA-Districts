@@ -10,6 +10,9 @@ processes (run_simulation.py), each with its own work folder: a copy of the mode
 the simulation) and its own TEMP folder (IDA writes footprint.txt there). The test compares the footprint
 with the reference values of the case (<model>.reference.json next to the model).
 
+The cases of 'combined systems' are the versions of the IDA Districts samples, written by
+test/test_templates.py --write-sim-cases "<cases>\\combined systems" (pack_case.py); afterwards --update-references.
+
 Options:
     --sim-cases DIR         folder with the models (env DISTRICTS_SIM_CASES, default C:\\EQUA\\Projekte\\districts\\testing)
     --sim-workers N         parallel simulations (default: half of the CPU cores, max. 4)

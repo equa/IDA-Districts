@@ -405,13 +405,21 @@ def readFileToString(file,skipFirstLine=True):
     dprint(data)
     return data
     
+def idaLayout(data,file):
+    """an IDA model or form (.idm, .idc, .ids) with the component paths of the configured installation's layout"""
+    if not str(file).lower().endswith(('.idm','.idc','.ids')):
+        return data
+    from qgis.PyQt.QtCore import QSettings
+    from .ida_layout import layoutPaths
+    return layoutPaths(data,QSettings().value('districts/pathDistricts',''))
+
 def writeToFile(data,dir,file):
     """ write data to file in dir"""
     dprint(dir)
     if os.path.exists(dir):
         dprint(file)
         with open(file,'w') as myfile:
-            myfile.write(data) 
+            myfile.write(idaLayout(data,file)) 
             
 def writeToFileFromList(data,dir,file):
     """ write data to file in dir"""
@@ -420,7 +428,7 @@ def writeToFileFromList(data,dir,file):
         dprint(file)
         with open(file,'w') as myfile:
             for line in data:
-                myfile.write(line) 
+                myfile.write(idaLayout(line,file)) 
             
 def appendToFile(data,dir,file):
     """ write data to file in dir"""
@@ -428,7 +436,7 @@ def appendToFile(data,dir,file):
     if os.path.exists(dir):
         dprint(file)
         with open(file,'a') as myfile:
-            myfile.write(data) 
+            myfile.write(idaLayout(data,file)) 
             
 def checkFilePathExists(title,file_path):
     if not title:

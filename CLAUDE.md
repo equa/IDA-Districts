@@ -81,9 +81,15 @@ say what each git command does before you run it.
   cached in its `fits`; costs, results, export/import), dialog
   `ground_collectors_dialog.py` (saves row by row: the generic table dialog's
   `TRUNCATE … CASCADE` would empty `line_types`). The build
-  (`invoke_network.collectorModels`, `pipeTerminal`) needs GroundMo with
+  (`invoke_network.collectorModels`, `pipeTerminal`) needs GroundCollector with
   `contractVersion` = `CONTRACT_VERSION` in the IDA installation; sizing and
-  the cost optimization skip collector lines (`notCollector`).
+  the cost optimization skip collector lines (`notCollector`). IDA's package
+  folders: `lib/Components/<Base>/<Nmf|Mo|For>` (e.g. `Hydro/Nmf`,
+  `Districts/Mo` with GroundCollector), older installations the flat
+  `HydroNmf`, `DistrictsMo`, `GroundMo`. The plugin writes the old names;
+  `files.writeToFile` (and its siblings) rewrite them for an installation of
+  the new layout (`utility_functions/ida_layout.py`), which also finds the
+  `.eo` with GroundCollector.
 - Statics model (change statics-model): `utility_functions/statics_model.py`
   (bend rules, pure functions), `statics_db.py` (version tables
   `statics_model_*`, overrides `statics_points`/`statics_sections`, build,
@@ -178,7 +184,15 @@ say what each git command does before you run it.
   Marker `e2e` needs the test DB (`DISTRICTS_TEST_DB_*`), `ida` needs IDA
   Districts; `-m "not ida"` skips the simulations. `test/run_in_qgis.py` runs
   them inside a running QGIS.
-- `districts/simulation_tests` runs only when named; it takes long.
+- `districts/simulation_tests` runs only when named; it takes long. Its
+  cases are packed IDA models (7z) with a hand-wired macro `footprint`
+  (the compared values); `test_templates.py` tests every version of the IDA
+  Districts samples (create, build, simulate a day, results) and with
+  `--write-sim-cases DIR` writes their built models as the cases
+  (`simulation_tests/pack_case.py`: the footprint of the replaced or donor
+  case is carried over and its references checked; the cases simulate a
+  full year, `pack_case.py --period` changes it in a packed case); new
+  references then with `--update-references`.
 - `test_static_mypy.py` runs mypy (`districts/mypy.ini`) against the known
   findings in `test/mypy_baseline.txt`; `test_messages.py` checks that every
   `tr_msg` text and every entry of `districts_en.ts` is translated in each
