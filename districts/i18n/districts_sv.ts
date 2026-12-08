@@ -2741,6 +2741,10 @@ Nätmodell: ζ&lt;sub&gt;line&lt;/sub&gt; = lines.zeta + Σ junctions.zeta/2 + �
             <source>dynamic_optimization</source>
             <translation type="unfinished">Dynamisk optimering</translation>
         </message>
+        <message>
+            <source>network_extension</source>
+            <translation type="unfinished">Nätutbyggnad</translation>
+        </message>
     </context>
     <context>
         <name>BuildNetworkModelDialog</name>
