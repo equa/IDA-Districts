@@ -36,8 +36,9 @@ jobs:
   plugin-tests:
     name: plugin-tests (QGIS ${{ matrix.qgis }})
     runs-on: [self-hosted, windows, districts]
-    # a full run takes about 15 min (run 48014718450); twice that leaves room for a slow runner
-    timeout-minutes: 30
+    # a full run takes about 43 min since the network_extension, plant-concept and AI-job simulations (local run of
+    # 2026-12-09); the limit still stops a hidden IDA blocked by a dialog
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 1  # one IDA Districts / one test DB at a time
