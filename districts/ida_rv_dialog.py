@@ -1,4 +1,4 @@
-from qgis.PyQt.QtWidgets import QFormLayout, QTextEdit, QDialog, QGroupBox, QButtonGroup, QSpinBox, QShortcut, QListWidgetItem, QListWidget, QTabWidget, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QCheckBox, QComboBox, QProgressBar, QRadioButton
+from qgis.PyQt.QtWidgets import QFormLayout, QTextEdit, QDialog, QGroupBox, QButtonGroup, QSpinBox, QShortcut, QListWidgetItem, QListWidget, QTabWidget, QTableWidgetItem, QTableWidget, QTreeView, QPushButton, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit, QCheckBox, QComboBox, QProgressBar, QRadioButton, QPlainTextEdit
 from qgis.utils import iface
 from qgis.core import Qgis, QgsMessageLog, QgsWkbTypes, QgsProperty, QgsSymbolLayer, QgsLineSymbol, QgsSymbol, QgsGraduatedSymbolRenderer, QgsStyle, QgsTemplatedLineSymbolLayerBase, QgsMarkerSymbol, QgsSimpleMarkerSymbolLayer, QgsMarkerLineSymbolLayer, QgsRuleBasedRenderer, QgsClassificationQuantile, QgsTextFormat, QgsInterval, QgsDateTimeRange, QgsTemporalNavigationObject, QgsVectorLayerSimpleLabeling, QgsPalLayerSettings
 
@@ -11,6 +11,7 @@ from .utility_functions.compat import MessageCritical, MessageInfo
 from .utility_functions.db import getNetworkInfo, getPlantIds, getResultVars, getTableAttr, getResultTimeRange
 from .utility_functions.dialog import CheckableComboBox, addTableRow, checkState, infoTextEdit
 from .utility_functions.files import loadModellingSettings
+from .utility_functions.measurement_prn import normaliseName
 from .utility_functions.show_on_map import renderMapPlot
 from .utility_functions.thermal_properties import MelinderFluidEstimator
 from .utility_functions.topology import (
@@ -28,6 +29,9 @@ import traceback
 
 from matplotlib.path import Path
 from .utility_functions.debug_log import dprint, debug_enabled
+
+# the problem list stays readable; the rest is counted
+MAX_PROBLEMS_SHOWN=20
 
 class ImportMeasuremntsDialog(QDialog):
     def __init__(self):     
@@ -61,6 +65,7 @@ class ImportMeasuremntsDialog(QDialog):
         
         self.tableVars = QTableWidget(0,4)  
         self.tableVars.setHorizontalHeaderLabels([tr('@default','variables'),tr('@default','alias'),tr('@default','min'),tr('@default','max')])     
+        self.tableVars.itemChanged.connect(self.normalise_alias)
         
         #interpolate timestep
         layout_interpolation=QVBoxLayout()
@@ -81,6 +86,12 @@ class ImportMeasuremntsDialog(QDialog):
         self.btn_cancel=QPushButton(tr('@default','cancel'))
         layout_btn.addWidget(self.btn_import)
         layout_btn.addWidget(self.btn_cancel)
+
+        self.progress=QProgressBar()
+        self.progress.setHidden(True)
+        self.problems=QPlainTextEdit()
+        self.problems.setReadOnly(True)
+        self.problems.setHidden(True)
         
         #---------------set layouts together-------------------
         layout = QVBoxLayout()
@@ -91,6 +102,8 @@ class ImportMeasuremntsDialog(QDialog):
         layout.addLayout(layout_interpolation)
         layout.addWidget(self.delete_existing_data)
         layout.addWidget(self.delete_existingID_data)
+        layout.addWidget(self.progress)
+        layout.addWidget(self.problems)
         layout.addLayout(layout_btn)
         layout.addStretch()
         
@@ -98,6 +111,44 @@ class ImportMeasuremntsDialog(QDialog):
         
     def interpolation_dt_state(self, s):
         self.interpolation_dt.setHidden(s != checkState())
+
+    def normalise_alias(self, item):
+        """the alias becomes the table name: show the normalised name before the import"""
+        if item.column()!=1:
+            return
+        name=normaliseName(item.text())
+        if name!=item.text():
+            self.tableVars.blockSignals(True)
+            item.setText(name)
+            self.tableVars.blockSignals(False)
+
+    def show_problems(self, problems):
+        shown=problems[:MAX_PROBLEMS_SHOWN]
+        if len(problems)>MAX_PROBLEMS_SHOWN:
+            shown.append(tr_msg("… and {} more").format(len(problems)-MAX_PROBLEMS_SHOWN))
+        self.problems.setPlainText('\n'.join(shown))
+        self.problems.setHidden(False)
+
+    def start_import(self):
+        self.problems.setHidden(True)
+        self.progress.setValue(0)
+        self.progress.setFormat('%p%')
+        self.progress.setHidden(False)
+
+    def update_progress(self, progress):
+        self.progress.setValue(progress)
+
+    def update_status(self, text):
+        self.progress.setFormat('%p%  ' + text.replace('%','%%') if text else '%p%')
+
+    def update_finished(self, result):
+        self.progress.setHidden(True)
+        if result.get('ok'):
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("{} files with {} values imported into {}").format(
+                result['files'], result['values'], ', '.join(result['tables'])), level=MessageInfo)
+            self.close()
+        else:
+            self.show_problems(result['problems'])
             
 class NetworkReportDialog(QDialog):
     def __init__(self,plugin_dir):

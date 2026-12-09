@@ -7,31 +7,29 @@ import os
 import numpy as np
 from qgis.PyQt.QtWidgets import QTableWidgetItem
 from .load_results import WorkerLoadResults
+from .measurement_import import newWorker, problemText
 from .path_report import WorkerPathReport
 from .utility_functions.compat import MessageInfo
-from .utility_functions.db import StringIteratorIO, checkTableNameExists, clean_csv_value, getMaxIdSchema
 from .utility_functions.dialog import checkState, closeDialog, qt_item_flag, uncheckState
 from .utility_functions.files import (
-    loadModellingSettings, loadNetworkSimData, loadProjectConfig, loadSimulatedOutputs, readFileToList,
+    loadModellingSettings, loadNetworkSimData, loadProjectConfig, loadSimulatedOutputs,
+)
+from .utility_functions.measurement_prn import (
+    aliasProblems, normaliseName, prnFiles, readHeader, selectableNames,
 )
 from .utility_functions.plots import matplotlibBalancePlots, matplotlibPowerPlots
 from .utility_functions.show_on_map import WorkerShowOnMap
 from .utility_functions.translations import tr, tr_msg
-from .utility_functions.utility import getDatetimeFromString, isNumber, is_number
+from .utility_functions.utility import getDatetimeFromString, is_number
 from .utility_functions.workers import show_error_message, startWorkers
 
-from datetime import datetime, timedelta
+from datetime import datetime
 from .utility_functions.debug_log import dprint, debug_enabled
 
 def getSourceVars(source):
-    if os.path.isfile(source):
-        vars=readFileToList(source)[0].split()
-        dprint(vars)
-    elif os.path.exists(source):
-        if debug_enabled(): dprint(os.listdir(source))
-        vars=readFileToList(source+'/'+os.listdir(source)[0])[0].split()
-        dprint(vars)
-    return [var.lower() for var in vars if var not in ['#time','#','time','order']]
+    """the variables of the first .prn file of a source (the import checks that every file has the selected ones)"""
+    files=prnFiles(source)
+    return selectableNames(readHeader(files[0])) if files else []
         
 def dataSourceDialog(dlg,title,open_type):
     if open_type=='file':
@@ -45,11 +43,10 @@ def dataSourceDialog(dlg,title,open_type):
     if source:
         dlg.lineEditSourceName.setText(source)
         dlg.tableVars.setRowCount(0)
-        if os.path.isdir(source):
-            source=[source+'/'+i for i in os.listdir(source)][0]
-        vars=getSourceVars(source)
-        dlg.checked_vars={i: False for i in vars}
-        for counter,var in enumerate(vars):
+        if not prnFiles(source):
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("There is no .prn file in {}!").format(source), level=MessageInfo)
+            return
+        for counter,var in enumerate(getSourceVars(source)):
             dlg.tableVars.insertRow(counter)
 
             chkBoxItem=QTableWidgetItem(var)
@@ -60,43 +57,6 @@ def dataSourceDialog(dlg,title,open_type):
             dlg.tableVars.setItem(counter, 1, QTableWidgetItem(''))
             dlg.tableVars.setItem(counter, 2, QTableWidgetItem(''))
             dlg.tableVars.setItem(counter, 3, QTableWidgetItem(''))
-    
-def checkImportData(dlg,source,cur,config,feature_type):
-    #check file names
-    if os.path.isfile(source):
-        files=[source]   
-    elif os.path.exists(source):
-        files=[source+'/'+i for i in os.listdir(source)]
-    else:
-        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select a file or directory!"), level=MessageInfo)
-        return False
-    
-    ids=[]
-    for file in files:
-        id = os.path.splitext(os.path.basename(file))[0]
-        extension = os.path.splitext(os.path.basename(file))[1]
-        if not isNumber(id):
-            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The file name ({}) must be an ID, which refers to the {} layer!").format(id,tr('@default',feature_type)), level=MessageInfo)
-            return False
-        elif extension not in ['.prn','.PRN']:
-            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The source file ({}) must be an .prn file!").format(file), level=MessageInfo)
-            return False  
-        
-        #check if id exists in feature layer
-        sql="""SELECT id FROM "{}".{} WHERE id={};""".format(config['versionName'],feature_type,id) # nosec B608
-        cur.execute(sql)
-        result=cur.fetchone()
-        if not result:
-            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The ID ({}) is not present in the feature layer ({})!").format(id,tr('@default',feature_type)), level=MessageInfo)
-            return False  
-    
-    
-    #check if at leat var is selected
-    if len([i for i in range(dlg.tableVars.rowCount()) if dlg.tableVars.item(i,0).checkState() == checkState()])==0:
-        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select at least one variable!"), level=MessageInfo)
-        return False         
-        
-    return True
 
 def limitValue(text):
     """a min/max limit of the dialog, or None without one; decimals and negative values count"""
@@ -114,175 +74,61 @@ def clampValue(value,min_value,max_value):
         value=min(value,max_value)
     return value
 
-def interpolationHours(start_h,end_h,dt_s):
-    """time axis [h] of the interpolated measurement data: steps of dt_s seconds (the unit of the dialog, as in
-    load results) on full multiples of the step, covering start_h..end_h"""
-    dt=dt_s/3600
-    return np.arange(start_h-start_h%dt, end_h-end_h%dt+dt, dt)
+def featureType(dlg):
+    return 'customers' if dlg.rbtn_customers.isChecked() else ('energy_plants' if dlg.rbtn_plants.isChecked() else 'lines')
 
-def importMeasurementData(dlg,config,cur,plugin_dir,conn):
+def cellText(dlg,row,column):
+    item=dlg.tableVars.item(row,column)
+    return item.text() if item else ''
+
+def importSettings(dlg):
+    """(settings, problems): the dialog as plain values for the worker, and the problems found without reading a file"""
+    feature_type=featureType(dlg)
+    variables=[{'name':cellText(dlg,i,0),
+                'alias':normaliseName(cellText(dlg,i,1)) or cellText(dlg,i,0),
+                'min':limitValue(cellText(dlg,i,2)),
+                'max':limitValue(cellText(dlg,i,3))}
+               for i in range(dlg.tableVars.rowCount()) if dlg.tableVars.item(i,0).checkState() == checkState()]
+    problems=[]
+    if not variables:
+        problems.append(tr_msg("Please select at least one variable!"))
+    dt_s=None
+    if dlg.checkbox_timestep.checkState() == checkState():
+        dt_s=limitValue(dlg.interpolation_dt.text())
+        if dt_s is None or dt_s<=0:
+            problems.append(tr_msg("Please enter a positive interpolation time!"))
+    problems+=[problemText(key,{'name':name}) for key,name in aliasProblems([v['alias'] for v in variables],feature_type)]
+    settings={'source':dlg.lineEditSourceName.text().strip(),
+              'feature_type':feature_type,
+              'variables':variables,
+              'dt_s':dt_s,
+              'delete_all':dlg.delete_existing_data.checkState() == checkState(),
+              'delete_ids':dlg.delete_existingID_data.checkState() == checkState()}
+    return settings,problems
+
+def importMeasurementData(dlg,config,plugin_dir):
+    """checks the dialog and starts the import worker; True if it was started"""
     if not config.get('versionName'):
         iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         return False
-    source=dlg.lineEditSourceName.text()
-    feature_type='customers' if dlg.rbtn_customers.isChecked() else ('energy_plants' if dlg.rbtn_plants.isChecked() else 'lines')
-    if not checkImportData(dlg,source,cur,config,feature_type):
+    settings,problems=importSettings(dlg)
+    if problems:
+        dlg.show_problems(problems)
         return False
-        
-    var_dict=[{'var':dlg.tableVars.item(i,0).text(),
-                'colmn':i+2,
-                'alias':(dlg.tableVars.item(i,1).text() if dlg.tableVars.item(i,1).text() else dlg.tableVars.item(i,0).text()),
-                'min': limitValue(dlg.tableVars.item(i,2).text()),
-                'max': limitValue(dlg.tableVars.item(i,3).text())} 
-                for i in range(dlg.tableVars.rowCount()) if dlg.tableVars.item(i,0).checkState() == checkState()]
-    dprint(var_dict)
-    
-    srid=loadProjectConfig(config)['srid']
-    if os.path.isfile(source):
-        files=[source]
-    elif os.path.exists(source):
-        files=[source+'/'+i for i in os.listdir(source)]
-    
-    for counter,file in enumerate(files):
-        filedata=readFileToList(file)
-        dprint(filedata)
-            
-        for var in var_dict:
-            dprint(var)
-            id=file.split('/')[-1].split('.')[0]
-            dprint(id)
-            table_name=feature_type[:-1]+'_m_'+var['alias']
-            dprint(table_name)
-            if debug_enabled(): dprint(checkTableNameExists(cur,config,table_name))
-            if not checkTableNameExists(cur,config,table_name):
-                sql="""CREATE TABLE IF NOT EXISTS "{}".{}
-(
-    id serial,
-    fid INTEGER,
-    time timestamp,
-    geom geometry({},{}),
-    "${}" numeric,
-    CONSTRAINT {}_pkey PRIMARY KEY (id));""".format(config['versionName'],table_name,'LineStringZ' if feature_type=='lines' else 'PointZ', srid,var['alias'],table_name) # nosec B608
-                dprint(sql)
-                cur.execute(sql)
-            elif dlg.delete_existing_data.checkState() == checkState() and counter==0:
-                sql="""TRUNCATE "{}".{};""".format(config['versionName'],table_name) # nosec B608
-                cur.execute(sql)
-            elif dlg.delete_existingID_data.checkState() == checkState():
-                sql="""DELETE FROM "{}".{} WHERE fid={};""".format(config['versionName'],table_name,id) # nosec B608
-                cur.execute(sql)
-                
-        vars_data={var['colmn']:[] for var in var_dict}
-        dprint(vars_data)
-        
-        # Base datetime: Jan 1 of the simulated year
-        base_time = datetime(getDatetimeFromString(loadNetworkSimData(plugin_dir,config)['calc_time_from']).year, 1, 1)
-        for i,line in enumerate(filedata):
-            if i>0:
-                data=line.strip().split()
-                for colmn,max_value,min_value in [[i['colmn'],i['max'],i['min']] for i in var_dict]:
-                    time=base_time+timedelta(hours=float(data[0]))
-                    vars_data[colmn].append([time,clampValue(float(data[colmn]),min_value,max_value)])
-                    
-
-        vars_data_np={i:np.array(vars_data[i]) for i in vars_data} 
-        dprint(vars_data_np)
-        start_time_m=vars_data_np[[i for i in vars_data_np][0]][0][0]
-        end_time_m=vars_data_np[[i for i in vars_data_np][0]][-1][0]
-
-
-        if dlg.checkbox_timestep.checkState() == checkState():
-            if debug_enabled(): dprint(dlg.interpolation_dt.text())
-
-            if is_number(dlg.interpolation_dt.text()) and float(dlg.interpolation_dt.text()) > 0:
-                if vars_data_np:
-
-                    first_key = list(vars_data_np.keys())[0]
-
-                    # Convert source time to hours since base_time
-                    src_time_dict = {}
-
-                    for k in vars_data_np:
-                        src_time_dict[k] = np.array([
-                            (t[0] - base_time).total_seconds() / 3600
-                            for t in vars_data_np[k]
-                        ])
-
-                    time_hours = interpolationHours(src_time_dict[first_key][0], src_time_dict[first_key][-1],
-                                                    float(dlg.interpolation_dt.text()))
-
-                else:
-                    iface.messageBar().pushMessage(
-                        tr_msg("Info"), tr_msg("Please select a variable!"), level=MessageInfo
-                    )
-                    return
-            else:
-                iface.messageBar().pushMessage(
-                    tr_msg("Info"), tr_msg("Please enter a positive interpolation time!"), level=MessageInfo
-                )
-                return
-
-
-        # ----------------------------
-        # PROCESS EACH VARIABLE
-        # ----------------------------
-
-        for var in var_dict:
-
-            key = var['colmn']
-            table_name = feature_type[:-1] + '_m_' + var['alias']
-
-            if dlg.checkbox_timestep.checkState() == checkState():
-
-                src_time = src_time_dict[key]
-                src_values = np.array([v[1] for v in vars_data_np[key]], dtype=float)
-
-                var_interp = np.interp(time_hours, src_time, src_values)
-
-                time_out = np.datetime64(base_time) + (time_hours * 3600).astype('timedelta64[s]')
-
-            else:
-                time_out = np.array([t[0] for t in vars_data_np[key]])
-                var_interp = np.array([t[1] for t in vars_data_np[key]], dtype=float)
-
-            dprint(time_out)
-            dprint(var_interp)
-
-            sql = 'SELECT geom FROM "{}".{} WHERE id={};'.format(config['versionName'], feature_type, id)# nosec B608
-            cur.execute(sql)
-            fid_geom = cur.fetchone()
-
-            if fid_geom:
-                fid_geom = fid_geom['geom']
-            else:
-                fid_geom = None
-
-            copy_string_iterator_mData(
-                conn,
-                var_interp,
-                getMaxIdSchema(cur, table_name, config['versionName']) + 1,
-                id,
-                time_out,
-                fid_geom,
-                table_name,
-                dlg,
-                config
-            )    
-    closeDialog(dlg)
-        
-def copy_string_iterator_mData(connection, mdata, id_max,fid,time,geom,table_name,dlg,config) -> None:
-    with connection.cursor() as cursor:
-        mdata_string_iterator = StringIteratorIO((
-            '|'.join(map(clean_csv_value, (
-                id,
-                fid,
-                data[0],
-                geom,
-                data[1]
-            ))) + '\n'
-            for id,data in enumerate(zip(time,mdata),id_max)
-        ))
-        cursor.copy_expert("""COPY "{}".{} FROM STDIN WITH (FORMAT csv, DELIMITER '|')""".format(config['versionName'],table_name),mdata_string_iterator)
+    # read in the main thread: the worker reads no plugin files
+    settings['base_time']=datetime(getDatetimeFromString(loadNetworkSimData(plugin_dir,config)['calc_time_from']).year, 1, 1)
+    settings['srid']=loadProjectConfig(config)['srid']
+    worker=newWorker(config,settings)
+    if not worker:
+        return False
+    worker.signals.progress.connect(dlg.update_progress)
+    worker.signals.status.connect(dlg.update_status)
+    worker.signals.finished.connect(dlg.update_finished)
+    worker.signals.error.connect(show_error_message)
+    dlg.worker_import=worker
+    dlg.start_import()
+    startWorkers([worker],dlg.btn_import)
+    return True
                 
 
 def showOnMap(dlg,main,networkReportDlg=None):

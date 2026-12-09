@@ -136,6 +136,11 @@ say what each git command does before you run it.
   balance (IDA: heat into the network positive), so `Qsup_heat_ep` is heat fed in and `Qsup_cold_ep` heat taken out;
   `versions/<version>/kpi_convention.json` (`writeKpiConvention`/`loadKpiConvention`, files.py) marks the build, and
   `reports.plantKpiNotes` warns for a build without it. Customer KPIs count demand (heat out of the network) positive.
+- Measurement import (change measurement-import-fixes): `utility_functions/measurement_prn.py` (pure: header rule,
+  `readPrn`, `normaliseName`, `aliasProblems`, `interpolationHours`), `measurement_import.py` (worker
+  `WorkerImportMeasurements`: own connection with autocommit off, all files checked before one transaction; a table
+  without the column `$<name>` is re-created only with "delete existing data"; index `(fid, time)`, ids from the
+  sequence), `ida_rv.importSettings`/`importMeasurementData` and the dialog `ImportMeasuremntsDialog`.
 - Representative periods (`representative_periods.py`, `utility_functions/periods.py`):
   a period run keeps the result tables of each week as `<table>_period<k>`
   and writes `versions/<version>/periods.json`; the economic evaluation

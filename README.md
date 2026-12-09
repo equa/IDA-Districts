@@ -16,6 +16,7 @@ In addition, when configured with **IDA Districts**, the plugin enables advanced
 - Pipe laying algorithmn: customers are connected to the nearest street (shortest way)
 - OSM import: the import tab shows an OSM preview of the map extent; offline it shows "OSM preview not available offline" instead of tile errors
 - Pipe sizing
+- Measurement import (import tab): `.prn` files named after a customer, plant or line id; the first line is the header with the column names, the first column the time in hours since 1 January of the simulated year, each variable read from the column with its name; names and aliases are normalised to lowercase letters, digits and `_` (table `customer_m_<name>`, `energy_plant_m_<name>`, `line_m_<name>`); every file is checked first and the import runs in the background in one transaction, so a problem writes nothing
 - Result visualization: Show temporal measurement data or simulation results on map, network reports, path reports, diagrams, etc.
 
 ---

@@ -940,7 +940,7 @@ class Districts:
                 
                 self.dlg_importMeasurements.btn_file_source.clicked.connect(lambda: dataSourceDialog(self.dlg_importMeasurements,tr('@default','select_file'),'file'))
                 self.dlg_importMeasurements.btn_dir_source.clicked.connect(lambda: dataSourceDialog(self.dlg_importMeasurements,tr('@default','select_directory'),'directory'))
-                self.dlg_importMeasurements.btn_import.clicked.connect(lambda: importMeasurementData(self.dlg_importMeasurements,self.config,self.cur,self.plugin_dir,self.conn))
+                self.dlg_importMeasurements.btn_import.clicked.connect(lambda: importMeasurementData(self.dlg_importMeasurements,self.config,self.plugin_dir))
                 self.dlg_importMeasurements.btn_cancel.clicked.connect(lambda: closeDialog(self.dlg_importMeasurements))
                 self.dlg_importMeasurements.show()
             else:

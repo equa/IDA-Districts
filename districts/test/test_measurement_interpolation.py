@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from ..ida_rv import clampValue, interpolationHours, limitValue
+from ..ida_rv import clampValue, limitValue
+from ..utility_functions.measurement_prn import interpolationHours
 
 
 def test_step_in_seconds():

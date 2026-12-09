@@ -10,9 +10,8 @@ from .. import ida_rv, osm
 from ..utility_functions.translations import tr, tr_msg
 
 
-class NoSqlCursor:
-    def execute(self, *args, **kwargs):
-        raise AssertionError('no SQL without a loaded version')
+def no_worker(*args, **kwargs):
+    raise AssertionError('no DB connection without a loaded version')
 
 
 def fake_iface(monkeypatch, module):
@@ -24,7 +23,8 @@ def fake_iface(monkeypatch, module):
 
 def test_measurement_import_needs_a_version(monkeypatch):
     messages = fake_iface(monkeypatch, ida_rv)
-    assert ida_rv.importMeasurementData(None, {'versionName': ''}, NoSqlCursor(), '', None) is False
+    monkeypatch.setattr(ida_rv, 'newWorker', no_worker)
+    assert ida_rv.importMeasurementData(None, {'versionName': ''}, '') is False
     assert messages == [tr('@default', 'no_version_loaded')]
 
 
