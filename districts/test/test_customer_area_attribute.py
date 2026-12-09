@@ -35,7 +35,8 @@ def message(bar):
 def test_text_attribute_refused(bar, function):
     dlg = FakeDialog(attribute='name')
     function(dlg, 1)
-    assert "'name'" in message(bar) and 'not numeric' in message(bar)
+    # the message names the attribute as the dialog lists it, translated
+    assert "'{}'".format(ida_ph.tr('@default', 'name')) in message(bar) and 'not numeric' in message(bar)
     dlg.cur.execute.assert_not_called()
 
 
@@ -60,9 +61,13 @@ def test_numeric_attribute_written(bar):
     assert dlg.cur.execute.call_args.args[1] == {'factor': 30.5}
 
 
-def test_database_error_reported(bar):
+def test_database_error_reported(bar, monkeypatch):
     import psycopg2
+    # the traceback would reach the message log after this test and fail the next one's check for critical messages
+    log = mock.MagicMock()
+    monkeypatch.setattr(ida_ph, 'QgsMessageLog', log)
     dlg = FakeDialog(attribute='gfa_m2')
     dlg.cur.execute.side_effect = psycopg2.Error('boom')
     ida_ph.setGFAAttribute(dlg, 1)
     assert 'has failed' in message(bar) and 'boom' in message(bar)
+    assert 'boom' in log.logMessage.call_args.args[0]
