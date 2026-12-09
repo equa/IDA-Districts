@@ -164,11 +164,23 @@ say what each git command does before you run it.
   `validationLimits` (`CostModel.limitLines`) and `validationPlot` compare it with the forecast.
 - AI connection (change ai-mcp-connection): `districts/mcp/` holds the bridge in QGIS (`bridge.py`, opt-in
   menu action, `districts_mcp.json` with port and token in the QGIS profile), the tool registry
-  (`tools.py`, each tool on a rolled-back transaction), the guidance (`guidance.py`, `wiki_map.json`: workflow
+  (`tools.py`, each read tool on a rolled-back transaction), the guidance (`guidance.py`, `wiki_map.json`: workflow
   step → wiki pages of the XWiki space IDA_Districts → rules) and the stand-alone MCP server (`server.py`,
   standard library only, never imported by the plugin; `tools_snapshot.json` must equal the registry, see
   `test_mcp_server.py`). Rules: `utility_functions/model_checks.py`; key figures shared with the network report:
   `utility_functions/version_kpis.py`. Marker `online` reads the public wiki.
+- Solver debugging (change ai-solver-debug): `utility_functions/solver_log.py` (SCREEN.TXT of `%TEMP%\idamod*` and
+  `<version>\**\idamod*`, message categories, the trace `ida_lispL.TRC`, the debug run `IDASolver i=ida_lisp
+  l/<step>` on a copy in `<version>\solver_debug\` as a background process); tools `solver_log`, `solver_trace`,
+  `solver_debug` (kind `writes`).
+- AI jobs (change ai-modelling-jobs): `@tool(..., kind='read'|'writes')` (MCP annotation `readOnlyHint`); a
+  `writes` tool is refused while `public.ai_settings.read_only` is on (default true, checkbox in the AI tab,
+  `access.saveReadOnly`) and asks in QGIS before every start (`ToolContext.confirm` / `ask`, one question at a time:
+  `tools.asking`). `districts/mcp/jobs.py`: job kinds `run_pipe_laying`, `run_topology`, `run_pipe_sizing`,
+  `build_model`, `run_simulation`, `load_results`, each through its button's dialog (opened, set, started with its
+  own function, saved by its own save); a `Job` polled by a QTimer, `job_status`; "Run on a copy" creates
+  `<version>_ai<k>` (`createChildVersion`) and loads it first. Loading a version is refused while a job runs. The pipe
+  sizing dialog remembers its circuits in `versions/<version>/pipe_sizing.json` (`sizingState`/`applySizingState`).
 - AI assistant tab (change ai-chat-panel): `districts/ai/` (`access.py`: SDK, API key in the QGIS authentication
   database `ai_auth_id`, per-project permission in `public.ai_settings` created by `upgrade.py`; `conversation.py`:
   manual tool loop over `client.beta.messages.stream`, tools run in the main thread; `costs.py`: price table with its
@@ -181,11 +193,6 @@ say what each git command does before you run it.
 - Tests: pytest with pytest-qgis in `districts/test` (`districts/pytest.ini`),
   run from `districts/` with the QGIS Python, e.g.
   `& "C:\Program Files\QGIS 4.2.3\bin\python-qgis.bat" -m pytest`.
-- Solver debugging (change ai-solver-debug): `utility_functions/solver_log.py` (SCREEN.TXT of `%TEMP%\idamod*` and
-  `<version>\**\idamod*`, message categories, the trace `ida_lispL.TRC`, the debug run `IDASolver i=ida_lisp
-  l/<step>` on a copy in `<version>\solver_debug\` as a background process); tools `solver_log`, `solver_trace`,
-  `solver_debug`. `solver_debug` is the only tool that starts a process or writes files: it asks in QGIS
-  (`ToolContext.confirm`) before every start, for every client.
   Marker `e2e` needs the test DB (`DISTRICTS_TEST_DB_*`), `ida` needs IDA
   Districts; `-m "not ida"` skips the simulations. `test/run_in_qgis.py` runs
   them inside a running QGIS.

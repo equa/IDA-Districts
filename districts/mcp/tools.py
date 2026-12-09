@@ -1,8 +1,8 @@
 # coding=utf-8
-"""Tool registry of the AI connection (D3, D5). The tools read: each gets a cursor whose transaction is rolled back
-(ToolContext.cursor), so no tool can change the project database, even through a helper that writes a temp table.
-A tool that starts a process or writes files (solver_debug, OpenSpec ai-solver-debug) asks the user in QGIS before
-every start (ToolContext.confirm), whichever client called it."""
+"""Tool registry of the AI connection (D3, D5). A tool of kind 'read' gets a cursor whose transaction is rolled back
+(ToolContext.cursor), so it cannot change the project database, even through a helper that writes a temp table.
+A tool of kind 'writes' (solver_debug, the jobs of OpenSpec ai-modelling-jobs) is refused while the project is
+"Read only" and asks the user in QGIS before every start (ToolContext.confirm / ask), whichever client called it."""
 import base64
 import contextlib
 import copy
@@ -22,19 +22,40 @@ from ..utility_functions.db import dbConnect
 MAX_FEATURES = 1000
 MAX_SERIES_ROWS = 5000
 TOOLS = []
-DEBUG_ASKING: list = []
+ASKING: list = []
 
 
 class ToolError(Exception):
     """an error the AI can act on (no traceback)"""
 
 
-def tool(name, description, properties=None, required=None):
+@contextlib.contextmanager
+def asking(what):
+    """one question in QGIS at a time: the question's event loop serves further bridge requests, which must not open a
+    second one"""
+    if ASKING:
+        raise ToolError('the user is being asked about {} already'.format(ASKING[0]))
+    ASKING.append(what)
+    try:
+        yield
+    finally:
+        ASKING.clear()
+
+
+def tool(name, description, properties=None, required=None, kind='read'):
+    """kind 'writes': the tool changes data or starts a job; it asks the user in QGIS first and is refused while the
+    project's "Read only" is on (OpenSpec ai-modelling-jobs J1, J2)"""
+    assert kind in ('read', 'writes'), kind
+
     def register(handler):
-        TOOLS.append({'name': name, 'description': description, 'handler': handler,
+        TOOLS.append({'name': name, 'description': description, 'handler': handler, 'kind': kind,
                       'input_schema': {'type': 'object', 'properties': properties or {}, 'required': required or []}})
         return handler
     return register
+
+
+def toolKind(name):
+    return next((t.get('kind', 'read') for t in TOOLS if t['name'] == name), 'read')
 
 
 VERSION = {'version': {'type': 'string', 'description': 'version name (default: the loaded version)'}}
@@ -91,12 +112,32 @@ class ToolContext:
                                       QMessageBox.StandardButton.No)
         return answer == QMessageBox.StandardButton.Yes
 
+    def ask(self, text, choices):
+        """the user's choice in QGIS among choices [(key, label)], the last one being the cancel; None when cancelled"""
+        from qgis.PyQt.QtWidgets import QMessageBox
+        from qgis.utils import iface
+        from ..utility_functions.translations import tr_msg
+        box = QMessageBox(QMessageBox.Icon.Question, tr_msg('AI assistant'), text, QMessageBox.StandardButton.NoButton,
+                          iface.mainWindow() if iface else None)
+        buttons = {}
+        for k, (key, label) in enumerate(choices):
+            role = QMessageBox.ButtonRole.RejectRole if k == len(choices) - 1 else QMessageBox.ButtonRole.AcceptRole
+            buttons[box.addButton(label, role)] = key
+        cancel = [b for b, key in buttons.items() if key == choices[-1][0]][0]
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        key = buttons.get(box.clickedButton())
+        return None if key in (None, choices[-1][0]) else key
+
     def jobRunning(self):
         return bool(getattr(self.plugin, 'process_running', False)) or QThreadPool.globalInstance().activeThreadCount() > 0
 
 
 def listTools():
-    return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['input_schema']} for t in TOOLS]
+    # the kind as MCP's standard tool annotations, which clients show or use for their own confirmation
+    return [{'name': t['name'], 'description': t['description'], 'inputSchema': t['input_schema'],
+             'annotations': {'readOnlyHint': t.get('kind', 'read') == 'read', 'destructiveHint': False}} for t in TOOLS]
 
 
 def callTool(ctx, name, args):
@@ -114,8 +155,12 @@ def checkPermission(ctx, name):
     if not ctx.plugin.config.get('projectName'):
         return
     settings = ctx.aiSettings()
-    if not toolAllowed(settings, name, ctx.provider):
+    kind = toolKind(name)
+    if not toolAllowed(settings, name, ctx.provider, kind):
         project = ctx.plugin.config['projectName']
+        if toolAllowed(settings, name, ctx.provider):
+            raise ToolError('read only is on in project {}: {} changes data or starts a job; the user can switch "Read only" '
+                            'off in the Districts Modeler, tab AI assistant'.format(project, name))
         if not providerAllowed(settings, ctx.provider):
             if ctx.provider is None:
                 raise ToolError('the AI client {} is unknown: project {} allows it only when every AI provider is allowed '
@@ -129,7 +174,7 @@ def allowedTools(ctx):
     """the tool definitions the project allows"""
     from ..ai.access import toolAllowed
     settings = ctx.aiSettings()
-    return [t for t in listTools() if toolAllowed(settings, t['name'], ctx.provider)]
+    return [t for t in listTools() if toolAllowed(settings, t['name'], ctx.provider, toolKind(t['name']))]
 
 
 # ---------------- state ----------------
@@ -447,7 +492,7 @@ def solverTraceTool(ctx, args):
       'solver_log (folder = the copy, debug_run) and read the trace with solver_trace. One run at a time, stopped after the time limit.',
       dict(VERSION, folder={'type': 'string', 'description': 'IDA folder listed by solver_log (default: the newest run of the version)'},
            step={'type': 'integer', 'description': 'time step (NStepTot) to start the trace at (default: 3 steps before the last step of SCREEN.TXT)'},
-           timeout_min={'type': 'integer', 'description': 'time limit in minutes (default 30, at most 120)'}))
+           timeout_min={'type': 'integer', 'description': 'time limit in minutes (default 30, at most 120)'}), kind='writes')
 def solverDebugTool(ctx, args):
     from ..utility_functions.solver_log import SCREEN, copyForDebug, parseScreen, readText, runningJob, solverExe, startDebug
     from ..utility_functions.translations import tr_msg
@@ -469,14 +514,8 @@ def solverDebugTool(ctx, args):
     timeout_min = max(1, min(int(args.get('timeout_min') or 30), 120))
     question = tr_msg('The AI asks to run the IDA solver again to debug a simulation:\n\n{}\n\nfrom time step {}, on a copy in '
                       '{}, for at most {} minutes. The trace can take several hundred MB.\n\nStart the debug run?')
-    # the dialog's event loop serves further bridge requests: a second call must not open a second dialog
-    if DEBUG_ASKING:
-        raise ToolError('the user is being asked about a debug run already')
-    DEBUG_ASKING.append(folder)
-    try:
+    with asking('a debug run'):
         agreed = ctx.confirm(question.format(folder, step, os.path.join(version_dir, 'solver_debug'), timeout_min))
-    finally:
-        DEBUG_ASKING.clear()
     if not agreed:
         raise ToolError('the user declined the debug run')
     copy_dir = copyForDebug(folder, version_dir)
@@ -486,6 +525,124 @@ def solverDebugTool(ctx, args):
         raise ToolError('the debug run did not start: {}'.format(e)) from e
     return {'version': config['versionName'], 'started': True, 'folder': copy_dir, 'source_folder': folder, 'step': step,
             'timeout_min': timeout_min, 'next': 'solver_log with folder = {} shows the run; solver_trace reads the trace'.format(copy_dir)}
+
+
+# ---------------- jobs (OpenSpec ai-modelling-jobs) ----------------
+JOB_NOTE = (' Kind writes: refused while the project is "Read only"; QGIS asks the user first (Run, Run on a copy, Cancel). '
+            'Runs on the loaded version (or its copy <version>_ai<k>), returns at once with a job id: follow it with job_status.')
+NAMES = {'type': 'array', 'items': {'type': 'string'}}
+
+
+def startJobTool(ctx, args, name):
+    """checks, the dialog set up, the question, then the job in the background"""
+    from ..utility_functions.translations import tr_msg
+    from .jobs import KINDS, currentJob, openConfigured, startJob
+    from ..utility_functions.dialog import closeDialog
+    kind = KINDS[name]
+    config = ctx.config(None)
+    if args.get('version') and args['version'] != config['versionName']:
+        raise ToolError('jobs run on the loaded version {}; ask the user to load {} first'.format(config['versionName'], args['version']))
+    running = currentJob()
+    if running:
+        raise ToolError('job {} ({}) is still {}; follow it with job_status'.format(running.id, running.kind.name, running.state))
+    if ctx.jobRunning():
+        raise ToolError('a job is running in the Districts Modeler; wait until it has finished')
+    try:
+        dlg = openConfigured(ctx.plugin, kind, args)
+    except ToolError:
+        raise
+    except Exception as e:
+        raise ToolError(str(e)) from e
+    try:
+        question = tr_msg('The AI asks to run a job in version {}:\n\n{}\n\n{}\n\nRun it here, or on a copy (a new child version '
+                          '{}_ai<k>, loaded in its place)?').format(config['versionName'], kind.title(), kind.overwrites(ctx.plugin, dlg),
+                                                                    config['versionName'])
+        with asking(kind.title()):
+            choice = ctx.ask(question, [('run', tr_msg('Run')), ('copy', tr_msg('Run on a copy')), ('cancel', tr_msg('Cancel'))])
+    except BaseException:
+        closeDialog(dlg)
+        raise
+    if choice is None:
+        closeDialog(dlg)
+        raise ToolError('the user declined the job')
+    if choice == 'copy':
+        # the dialog belongs to this version: the copy opens its own
+        closeDialog(dlg)
+        job = startJob(ctx.plugin, kind, args, True)
+    else:
+        job = startJob(ctx.plugin, kind, args, False, dlg)
+    out = job.status()
+    out['next'] = 'job_status with job = {} until the state is finished, failed or stopped'.format(job.id)
+    return out
+
+
+@tool('run_pipe_laying', 'Pipe laying along the streets for the loaded version, saved into it (the button Pipe laying).' + JOB_NOTE,
+      dict(VERSION, heating={'type': 'boolean', 'description': 'lay a heating network (default: as the dialog was last set)'},
+           cooling={'type': 'boolean', 'description': 'lay a cooling network'},
+           network={'type': 'string', 'description': 'network number'},
+           heating_customer_template={'type': 'string', 'description': 'template of the connected heating customers'},
+           cooling_customer_template={'type': 'string', 'description': 'template of the connected cooling customers'}), kind='writes')
+def runPipeLayingTool(ctx, args):
+    return startJobTool(ctx, args, 'run_pipe_laying')
+
+
+@tool('run_topology', 'Network topology of the loaded version (junctions, connections, cleanup), saved into it (the button Generate '
+      'topology).' + JOB_NOTE,
+      dict(VERSION, networks=dict(NAMES, description='networks to process (default: as the dialog shows)'),
+           delete_network_ends={'type': 'boolean'}, connect_customers={'type': 'boolean'}, connect_plants={'type': 'boolean'},
+           delete_unconnected_customers={'type': 'boolean'}, delete_unconnected_lines={'type': 'boolean'}), kind='writes')
+def runTopologyTool(ctx, args):
+    return startJobTool(ctx, args, 'run_topology')
+
+
+@tool('run_pipe_sizing', 'Pipe sizing of the loaded version, saved into it (the button Pipe sizing). Uses the circuits the sizing '
+      'dialog remembers for the version; circuits replaces them.' + JOB_NOTE,
+      dict(VERSION, network={'type': 'string', 'description': 'network model'},
+           circuits={'type': 'array', 'description': 'liquid circuits (default: the remembered ones)', 'items': {
+               'type': 'object', 'properties': {'supply': {'type': 'string', 'description': 'supply sequence'},
+                                                'supply_temperature': {'type': 'number'},
+                                                'return': {'type': 'string', 'description': 'return sequence'},
+                                                'return_temperature': {'type': 'number'},
+                                                'load_column': {'type': 'string', 'description': 'numeric customer column with the load'}},
+               'required': ['supply', 'supply_temperature', 'return', 'return_temperature', 'load_column']}}), kind='writes')
+def runPipeSizingTool(ctx, args):
+    return startJobTool(ctx, args, 'run_pipe_sizing')
+
+
+@tool('build_model', 'Build the IDA Districts network model of the loaded version (the button Build network model).' + JOB_NOTE,
+      dict(VERSION, networks=dict(NAMES, description='networks (default: as the dialog shows)'),
+           submodels=dict(NAMES, description='submodels (default: as the dialog shows)')), kind='writes')
+def buildModelTool(ctx, args):
+    return startJobTool(ctx, args, 'build_model')
+
+
+@tool('run_simulation', 'Simulate built submodels of the loaded version with IDA Districts (the button Run model). On failure read '
+      'solver_log first.' + JOB_NOTE,
+      dict(VERSION, submodels=dict(NAMES, description='submodels (default: as the dialog shows)')), kind='writes')
+def runSimulationTool(ctx, args):
+    return startJobTool(ctx, args, 'run_simulation')
+
+
+@tool('load_results', 'Load the simulation results of the loaded version into its result tables (the button Load results).' + JOB_NOTE,
+      dict(VERSION, submodels=dict(NAMES, description='submodels (default: as the dialog shows)')), kind='writes')
+def loadResultsTool(ctx, args):
+    return startJobTool(ctx, args, 'load_results')
+
+
+@tool('job_status', 'State of a job started by run_pipe_laying, run_topology, run_pipe_sizing, build_model, run_simulation or '
+      'load_results: copying, running, saving, finished, failed or stopped, its messages and, at the end, its result. Without job: '
+      'the latest job.', {'job': {'type': 'string', 'description': 'job id (default: the latest)'}})
+def jobStatusTool(ctx, args):
+    from .jobs import CURRENT, JOBS
+    if args.get('job'):
+        job = JOBS.get(args['job'])
+        if job is None:
+            raise ToolError('unknown job {} (jobs of this QGIS session: {})'.format(args['job'], ', '.join(JOBS) or 'none'))
+    else:
+        job = CURRENT[0] if CURRENT else None
+        if job is None:
+            raise ToolError('no job was started in this QGIS session')
+    return job.status()
 
 
 @tool('template_components', 'Components of a customer or energy plant template (IDA .idm): component, type and variables.',

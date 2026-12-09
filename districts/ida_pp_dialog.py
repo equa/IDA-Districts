@@ -95,9 +95,9 @@ from .GenerateNetworkTopology import WorkerGenerateNetworkTopology
 
 import psycopg2
 import psycopg2.extras
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT  
+from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 import traceback
-    
+
 def checkPipeLayingLayerData(config,cur,network):   
     if featureCount(cur,config,network,'customer')==0:
         return 'no_customers'
@@ -1294,7 +1294,7 @@ class PipeSizingDlg(QDialog):
             self.protected_lines.setLines(loadProtectedLines(config))
         except Exception:
             QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
-          
+
         #buttons       
         #save reject buttons
         layout_buttons = QHBoxLayout()
@@ -1442,9 +1442,54 @@ class PipeSizingDlg(QDialog):
             self.on_combo_changed(None)
         else:
             iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No row selected!"), level=MessageInfo)
-            
+
     def update_progress(self,progress):
         self.progress.setValue(progress)
+
+    def sizingState(self):
+        """the circuits and the pipes checked per sequence (OpenSpec ai-modelling-jobs J7)"""
+        circuits = []
+        for row in range(self.table_circuits.rowCount()):
+            circuits.append({'supply': self.table_circuits.cellWidget(row, 0).currentText(),
+                             'supply_temperature': self.table_circuits.item(row, 1).text(),
+                             'return': self.table_circuits.cellWidget(row, 3).currentText(),
+                             'return_temperature': self.table_circuits.item(row, 4).text(),
+                             'load_column': self.table_circuits.cellWidget(row, 5).currentText()})
+        pipes = {self.table_sequences.item(row, 0).text(): self.table_sequences.cellWidget(row, 1).getCheckItems()
+                 for row in range(self.table_sequences.rowCount())}
+        return {'network': self.combo_network_models.currentText(), 'circuits': circuits, 'pipes': pipes}
+
+    def applySizingState(self, state):
+        """fills the tables from sizingState(); a sequence, column or pipe that no longer exists is left empty"""
+        if state.get('network') and self.combo_network_models.findText(state['network']) >= 0:
+            self.combo_network_models.setCurrentText(state['network'])
+        # the sequences come from the piped lines; without any, addRow has none to offer
+        if not getNetworkSequences(self.cur, self.config, self.combo_network_models.currentText()):
+            return
+        self.table_circuits.setRowCount(0)
+        self.table_sequences.setRowCount(0)
+        # addRow inserts at the top
+        for circuit in reversed(state.get('circuits') or []):
+            self.addRow()
+            for col, key in ((0, 'supply'), (3, 'return'), (5, 'load_column')):
+                combo = self.table_circuits.cellWidget(0, col)
+                combo.blockSignals(True)
+                combo.setCurrentIndex(combo.findText(str(circuit.get(key) or '')))
+                combo.blockSignals(False)
+            self.table_circuits.item(0, 1).setText(str(circuit.get('supply_temperature', '')))
+            self.table_circuits.item(0, 4).setText(str(circuit.get('return_temperature', '')))
+        self.getUsedSequences()
+        for sequence in self.used_sequences:
+            if sequence and sequence not in self.getTableSequences():
+                self.addSequenceRow(sequence)
+        for row, sequence in reversed(list(enumerate(self.getTableSequences()))):
+            if sequence not in self.used_sequences:
+                self.table_sequences.removeRow(row)
+                continue
+            checked = set((state.get('pipes') or {}).get(sequence, []))
+            combo = self.table_sequences.cellWidget(row, 1)
+            for i, name in enumerate(self.pipes_list):
+                combo.setItemChecked(i + 1, name in checked)
 
     def update_finished(self,message):
         self.process_running=False

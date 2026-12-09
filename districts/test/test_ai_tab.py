@@ -122,3 +122,60 @@ def test_no_key_text_is_the_translatable_copy():
     from qgis.PyQt.QtCore import QCoreApplication
     assert QCoreApplication.translate('Messages', NO_KEY_TEXT) == chat_widget.noKeyText()
     assert 'platform.claude.com' in NO_KEY_TEXT and 'MCP configuration' in NO_KEY_TEXT
+
+
+# ---------------- "Read only" and the AI's jobs (OpenSpec ai-modelling-jobs) ----------------
+def test_read_only_checkbox_saves_for_the_project(tab, monkeypatch):
+    state = dict(ALLOWED, read_only=True)
+    saved = []
+
+    def save(cur, read_only):
+        saved.append(read_only)
+        state['read_only'] = read_only
+        return True
+    monkeypatch.setattr(chat_widget.AiAssistantTab, 'projectSettings', lambda self: dict(state))
+    monkeypatch.setattr(access, 'saveReadOnly', save)
+    tab.plugin.cur = object()
+    tab.refresh()
+    assert tab.check_read_only.isChecked() and tab.check_read_only.isEnabled()
+    assert 'read only' in tab.label_status.text()
+    tab.check_read_only.setChecked(False)
+    assert saved == [False] and not tab.check_read_only.isChecked() and 'read only' not in tab.label_status.text()
+
+
+def test_read_only_needs_an_allowed_project(tab, monkeypatch):
+    monkeypatch.setattr(chat_widget.AiAssistantTab, 'projectSettings', lambda self: dict(ALLOWED, allowed=False, providers=[]))
+    tab.plugin.cur = object()
+    tab.refresh()
+    assert tab.check_read_only.isChecked() and not tab.check_read_only.isEnabled()
+
+
+def test_writing_tools_greyed_out_in_the_permission_dialog():
+    from qgis.PyQt.QtCore import Qt
+
+    dialogs = []
+
+    def items(read_only):
+        dlg = chat_widget.PermissionDialog(dict(ALLOWED, read_only=read_only), 'p')
+        dialogs.append(dlg)  # the items live as long as their dialog
+        return {dlg.list_tools.item(k).data(Qt.ItemDataRole.UserRole): dlg.list_tools.item(k) for k in range(dlg.list_tools.count())}
+    on, off = items(True), items(False)
+    for name in ('solver_debug', 'build_model', 'run_pipe_sizing'):
+        assert not on[name].flags() & Qt.ItemFlag.ItemIsEnabled and off[name].flags() & Qt.ItemFlag.ItemIsEnabled, name
+    assert on['run_checks'].flags() & Qt.ItemFlag.ItemIsEnabled
+
+
+def test_running_job_shown_with_stop(tab, monkeypatch):
+    from districts.mcp import jobs
+    stopped = []
+    job = SimpleNamespace(state='running', kind=SimpleNamespace(title=lambda: 'Build network model'), version='v_ai1', id='job7',
+                          stop=lambda: stopped.append(True))
+    monkeypatch.setattr(jobs, 'currentJob', lambda: job)
+    tab.show()
+    tab.jobChanged(job)
+    assert tab.job_box.isVisible() and 'v_ai1' in tab.label_job.text() and 'job7' in tab.label_job.text()
+    tab.btn_stop_job.click()
+    assert stopped and not tab.job_box.isVisible()
+    job.state = 'finished'
+    tab.jobChanged(job)
+    assert not tab.job_box.isVisible()

@@ -123,12 +123,16 @@ class Server:
         version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
         return {'protocolVersion': version, 'capabilities': {'tools': {}, 'resources': {}},
                 'serverInfo': {'name': SERVER_NAME, 'version': SERVER_VERSION},
-                'instructions': 'Tools of the Districts Modeler (QGIS plugin for district energy systems). They read: state, '
+                'instructions': 'Tools of the Districts Modeler (QGIS plugin for district energy systems). Most read: state, '
                                 'model checks (run_checks), key figures (version_kpis, compare_versions), workflow_state and the '
-                                'IDA Districts wiki (search_help, read_help_page). Numerical problems of a simulation: solver_log '
-                                '(SCREEN.TXT messages, last step, debug command and its procedure), then solver_debug (the debug '
-                                'run IDASolver i=ida_lisp l/<step> on a copy of the IDA folder, in the background; the user '
-                                'agrees in QGIS before every start) and solver_trace on the resulting ida_lispL.TRC. ' + HINT}
+                                'IDA Districts wiki (search_help, read_help_page). The tools with readOnlyHint false start jobs on '
+                                'the loaded version (run_pipe_laying, run_topology, run_pipe_sizing, build_model, run_simulation, '
+                                'load_results, solver_debug): refused while the project is "Read only" (a checkbox in the tab AI '
+                                'assistant), and QGIS asks the user before each one (Run, Run on a copy, Cancel). Follow every job '
+                                'with job_status, continue in the version it ran in, and do not repeat a declined job unasked. '
+                                'Numerical problems of a simulation: solver_log (SCREEN.TXT messages, last step, debug command and '
+                                'its procedure) first, then solver_debug (the debug run IDASolver i=ida_lisp l/<step> on a copy of '
+                                'the IDA folder, in the background) and solver_trace on the resulting ida_lispL.TRC. ' + HINT}
 
     def toolsList(self):
         try:

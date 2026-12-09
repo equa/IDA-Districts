@@ -110,7 +110,7 @@ class PermissionDialog(QDialog):
 
     def __init__(self, settings, project, parent=None):
         super().__init__(parent)
-        from ..mcp.tools import listTools
+        from ..mcp.tools import listTools, toolKind
         self.setWindowTitle(tr_msg('AI assistant in project {}').format(project))
         layout = QVBoxLayout(self)
         text = QLabel(tr_msg('When an AI provider is allowed, everything a tool returns is sent to that provider as part of the '
@@ -136,6 +136,10 @@ class PermissionDialog(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, tool['name'])
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked if tool['name'] in settings['disabled_tools'] else Qt.CheckState.Checked)
+            if toolKind(tool['name']) == 'writes' and settings.get('read_only', True):
+                # refused anyway while "Read only" is on; its own switch keeps its state for later
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+                item.setText(item.text() + ' ' + tr_msg('(read only is on)'))
             self.list_tools.addItem(item)
         layout.addWidget(self.list_tools)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -171,9 +175,26 @@ class AiAssistantTab(QWidget):
                                          SessionCosts(self.limit))
 
         layout = QVBoxLayout(self)
+        self.check_read_only = QCheckBox(tr_msg('Read only'))
+        self.check_read_only.setToolTip(tr_msg('For everyone working on this project: the AI only reads. Unchecked, it may start '
+                                               'jobs (pipe laying, topology, sizing, build, simulation, loading results, the '
+                                               "solver's debug run); QGIS asks before each one."))
+        self.check_read_only.setChecked(True)
+        layout.addWidget(self.check_read_only)
         self.label_status = QLabel()
         self.label_status.setWordWrap(True)
         layout.addWidget(self.label_status)
+        # the AI's running job (ai-modelling-jobs J5)
+        self.job_box = QWidget()
+        job_row = QHBoxLayout(self.job_box)
+        job_row.setContentsMargins(0, 0, 0, 0)
+        self.label_job = QLabel()
+        self.label_job.setWordWrap(True)
+        self.btn_stop_job = QPushButton(tr_msg('Stop job'))
+        job_row.addWidget(self.label_job, 1)
+        job_row.addWidget(self.btn_stop_job)
+        self.job_box.setVisible(False)
+        layout.addWidget(self.job_box)
         row = QHBoxLayout()
         self.combo_model = QComboBox()
         for m in MODELS:
@@ -226,6 +247,10 @@ class AiAssistantTab(QWidget):
         self.btn_export.clicked.connect(self.export)
         self.btn_install.clicked.connect(self.install)
         self.btn_permission.clicked.connect(self.editPermission)
+        self.check_read_only.toggled.connect(self.readOnlyChanged)
+        self.btn_stop_job.clicked.connect(self.stopJob)
+        from ..mcp import jobs
+        jobs.LISTENERS.append(self.jobChanged)
         self.combo_model.currentIndexChanged.connect(self.modelChanged)
         self.combo_effort.currentIndexChanged.connect(self.effortChanged)
         self.view.anchorClicked.connect(self.toggleTool)
@@ -267,10 +292,17 @@ class AiAssistantTab(QWidget):
         else:
             parts.append(tr_msg('allowed in this project') + (tr_msg(', switched off: {}').format(', '.join(settings['disabled_tools']))
                                                               if settings['disabled_tools'] else ''))
+        if settings is not None and settings.get('read_only', True):
+            parts.append(tr_msg('read only'))
         self.label_status.setText(' · '.join(parts))
         busy = self.worker is not None
         # the tab sends to Anthropic
         allowed = bool(settings and 'anthropic' in settings['providers'])
+        self.check_read_only.blockSignals(True)
+        self.check_read_only.setChecked(settings is None or settings.get('read_only', True))
+        self.check_read_only.blockSignals(False)
+        # a row of ai_settings exists only once a provider was allowed (saveReadOnly)
+        self.check_read_only.setEnabled(bool(settings and settings['allowed']) and not busy and self.plugin.cur is not None)
         self.btn_send.setEnabled(ready and allowed and not busy)
         self.btn_stop.setEnabled(busy)
         self.btn_new.setEnabled(not busy)
@@ -452,6 +484,27 @@ class AiAssistantTab(QWidget):
         if dlg.exec():
             access.saveAiSettings(self.plugin.cur, dlg.providers(), dlg.disabledTools())
             self.refresh()
+
+    def jobChanged(self, job):
+        active = job.state in ('copying', 'running', 'saving')
+        self.job_box.setVisible(active)
+        if active:
+            self.label_job.setText(tr_msg('AI job: {} in version {} ({})').format(job.kind.title(), job.version, job.id))
+
+    def stopJob(self):
+        from ..mcp.jobs import currentJob
+        job = currentJob()
+        if job is not None:
+            job.stop()
+        self.job_box.setVisible(False)
+
+    def readOnlyChanged(self, checked):
+        if self.plugin.cur is not None:
+            try:
+                access.saveReadOnly(self.plugin.cur, checked)
+            except Exception:
+                QgsMessageLog.logMessage(traceback.format_exc(), 'Districts AI', MessageCritical)
+        self.refresh()
 
     def install(self):
         self.text_install.setVisible(True)

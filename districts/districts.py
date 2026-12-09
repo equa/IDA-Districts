@@ -82,7 +82,7 @@ from .ida_rv_dialog import (
     PlotLoadProfilesDialog, ShowOnMapDialog,
 )
 from .osm import WorkerOSMImport, get_overpass_bbox, osmTilesReachable
-from .pipe_sizing import loadPipes, rejectPipeSizingResults, savePipeSizingResults, startPipeSizing
+from .pipe_sizing import loadPipes, rejectPipeSizingResults, restoreSizingState, savePipeSizingResults, startPipeSizing
 from .dynamic_pipe_sizing import DynamicPipeSizingDialog
 from .update_sensors import UpdateSensors
 from .utility_functions.compat import ApplicationShortcut, MessageCritical, MessageInfo, QAction
@@ -557,6 +557,13 @@ class Districts:
             self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 
     def loadSelectedVersion(self):
+        from .mcp.jobs import currentJob
+        job = currentJob()
+        if job is not None:
+            # the job would go on writing into the version it started in (ai-modelling-jobs)
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("The AI job {} is running in version {}; stop it in the tab AI assistant before loading another version.").format(
+                job.kind.title(), job.version), level=MessageInfo)
+            return
         try:
             mdlIdx=self.dlg.treeViewVersions.selectedIndexes()[0]
             item=self.model.itemFromIndex(mdlIdx)
@@ -1160,7 +1167,8 @@ class Districts:
                 self.dlg_pipeSizing.btn_reject.pressed.connect(lambda: rejectPipeSizingResults(self.config,self.conn,self.dlg_pipeSizing))
                 
                 loadPipes(self.config, self.cur,self.dlg_pipeSizing)
-                self.dlg_pipeSizing.show()  
+                restoreSizingState(self.config, self.dlg_pipeSizing)
+                self.dlg_pipeSizing.show()
             else:
                 self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
         else:

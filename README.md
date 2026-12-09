@@ -66,11 +66,19 @@ velocity and pressure loss, plants that never run, and the data a cost optimizat
 evaluated for every customer and plant, pipe costs, economic scenario, supply/return pairs, required loads, climate
 file, pump and energy-use lists), give the key figures of a version as in the network report
 (heat, losses, pump energy, energy and costs per carrier, NPV) and compare two versions, report the workflow state
-and read the IDA Districts wiki. No tool changes data or starts a simulation.
+and read the IDA Districts wiki.
 
-1. In QGIS, menu **Plugins → Districts Modeler → MCP configuration ...**: choose the AI client (Claude Code, Claude
-   Desktop, ChatGPT / Codex); the dialog shows, with the paths of this computer, the command for Claude Code (`claude mcp add districts --scope user -- ...`, run once in a terminal; the
-   dialog says whether the `claude` command is installed), the entry for the Chat tab of Claude Desktop (Settings →
+**Read only, and the AI's jobs.** The checkbox **Read only** at the top of the tab AI assistant decides, for everyone
+working on the project, whether the AI may start jobs; it is on in every project until someone unchecks it (stored in
+`public.ai_settings.read_only`). Unchecked, the AI can run the core chain on the loaded version: `run_pipe_laying`,
+`run_topology`, `run_pipe_sizing`, `build_model`, `run_simulation`, `load_results`, and the solver's debug run
+`solver_debug`. **QGIS asks before every job, whichever AI client asked for it**, naming the version and what the job
+replaces, with **Run**, **Run on a copy** (a new child version `<version>_ai<k>`, loaded in its place; the copies stay
+until you delete them) and **Cancel**. A job runs in its own dialog, as from its button, and saves its result
+there; the AI follows it with `job_status`, and the tab shows it with **Stop job**. While it runs, another version
+cannot be loaded. The pipe sizing dialog remembers its circuits per version (`versions/<version>/pipe_sizing.json`),
+which the AI's sizing uses. MCP clients see which tools write through the tool annotation `readOnlyHint`.
+
 **Numerical problems of a simulation.** `solver_log` reads the solver output `SCREEN.TXT` of a run (in
 `%TEMP%\idamod*`, or in the version folder for the weeks of a period run): the solver's messages sorted by kind
 (boundary values that do not match the variables, boundary files, connections, singular matrix, start values,
@@ -82,6 +90,9 @@ whichever AI client asked for it**; the trace can take several hundred MB, and t
 `solver_debug`. The same command can be run by hand in the run's IDA folder:
 `"C:\Program Files (x86)\IDA Districts\bin\x64\IDASolver" i=ida_lisp l/<step>`.
 
+1. In QGIS, menu **Plugins → Districts Modeler → MCP configuration ...**: choose the AI client (Claude Code, Claude
+   Desktop, ChatGPT / Codex); the dialog shows, with the paths of this computer, the command for Claude Code (`claude mcp add districts --scope user -- ...`, run once in a terminal; the
+   dialog says whether the `claude` command is installed), the entry for the Chat tab of Claude Desktop (Settings →
    Developer → Edit Config, under `mcpServers`), each with a copy button, and "Write .mcp.json ..." for the Code tab of
    Claude Desktop and the VS Code extension (they have no `claude` command and read `.mcp.json` in the folder they
    open; the file holds paths of one computer and is not committed), or for ChatGPT / Codex the values for the desktop

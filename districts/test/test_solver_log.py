@@ -282,4 +282,4 @@ def test_solver_debug_tool_no_second_dialog(ctx, monkeypatch, tmp_path):
     monkeypatch.setattr(ctx.tool, 'confirm', confirm, raising=False)
     with pytest.raises(tools.ToolError, match='declined'):
         tools.solverDebugTool(ctx.tool, {})
-    assert inner and tools.DEBUG_ASKING == []
+    assert inner and tools.ASKING == []

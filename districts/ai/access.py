@@ -17,6 +17,7 @@ AI_SETTINGS_SQL = """CREATE TABLE IF NOT EXISTS public.ai_settings
     allowed boolean NOT NULL DEFAULT false,
     providers text[] NOT NULL DEFAULT '{}',
     disabled_tools text[] NOT NULL DEFAULT '{}',
+    read_only boolean NOT NULL DEFAULT true,
     changed_by text,
     changed_at timestamp
 );"""
@@ -122,10 +123,12 @@ def ensureAiSettingsTable(cur):
     if not cur.fetchone()['n']:
         cur.execute("ALTER TABLE public.ai_settings ADD COLUMN providers text[] NOT NULL DEFAULT '{}';")
         cur.execute("UPDATE public.ai_settings SET providers = ARRAY['anthropic'] WHERE allowed;")
+    # "Read only" came later still (ai-modelling-jobs J2): an old project starts read only
+    cur.execute('ALTER TABLE public.ai_settings ADD COLUMN IF NOT EXISTS read_only boolean NOT NULL DEFAULT true;')
 
 
 def emptySettings():
-    return {'allowed': False, 'providers': [], 'disabled_tools': [], 'changed_by': None, 'changed_at': None}
+    return {'allowed': False, 'providers': [], 'disabled_tools': [], 'read_only': True, 'changed_by': None, 'changed_at': None}
 
 
 def loadAiSettings(cur):
@@ -141,7 +144,7 @@ def loadAiSettings(cur):
     providers = list(row['providers'] or []) if 'providers' in row else (['anthropic'] if row['allowed'] else [])
     providers = [p for p in providers if p in PROVIDERS]
     return {'allowed': bool(providers), 'providers': providers, 'disabled_tools': list(row['disabled_tools'] or []),
-            'changed_by': row['changed_by'], 'changed_at': row['changed_at']}
+            'read_only': row.get('read_only') is not False, 'changed_by': row['changed_by'], 'changed_at': row['changed_at']}
 
 
 def saveAiSettings(cur, providers, disabled_tools):
@@ -152,6 +155,14 @@ def saveAiSettings(cur, providers, disabled_tools):
         ON CONFLICT (id) DO UPDATE SET allowed = EXCLUDED.allowed, providers = EXCLUDED.providers, disabled_tools = EXCLUDED.disabled_tools,
         changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at;""",
                 (bool(providers), providers, sorted(set(disabled_tools)), currentUser()))
+
+
+def saveReadOnly(cur, read_only):
+    """the project's "Read only" (ai-modelling-jobs J2); a row exists only once the assistant was allowed"""
+    ensureAiSettingsTable(cur)
+    cur.execute('UPDATE public.ai_settings SET read_only = %s, changed_by = %s, changed_at = now() WHERE id = 1;',
+                (bool(read_only), currentUser()))
+    return cur.rowcount == 1
 
 
 def providerOfClient(name):
@@ -178,7 +189,9 @@ def currentUser():
         return None
 
 
-def toolAllowed(settings, name, provider='anthropic'):
+def toolAllowed(settings, name, provider='anthropic', kind='read'):
     if name in ALWAYS_ALLOWED:
         return True
+    if kind == 'writes' and settings.get('read_only', True):
+        return False
     return providerAllowed(settings, provider) and name not in settings['disabled_tools']

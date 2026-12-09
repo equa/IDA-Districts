@@ -18,8 +18,11 @@ from .utility_functions.workers import APISignals, runInMainThread
 from .utility_functions.zeta import updateJunctionZeta
 from .GenerateNetworkTopology import WorkerGenerateNetworkTopology 
 
+import json
+import os
+
 import psycopg2
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT     
+from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 import numpy as np
 import math
 from scipy.optimize import fsolve,leastsq
@@ -52,6 +55,8 @@ def solvePipeSize(z,dp,epsilon,rho,Re,mdot):
     
 def setEnergyColLines(cur,version,network,energy_columns,main_plant_id):
     """Update the number of customers and the peak power of each line, which are supplied by the main plant"""
+    # two circuits may share a load column; a repeated column makes the SQL ambiguous
+    energy_columns=list(dict.fromkeys(energy_columns))
     dprint(energy_columns)
     sql='\n'.join(["""DO $$
 BEGIN
@@ -107,7 +112,7 @@ class WorkerPipeSizing(QRunnable):
         self.ambient=kwargs['ambient']
         self.pipe_bundles=kwargs['pipe_bundles']
         self.protected=kwargs.get('protected') or []
-           
+
     @pyqtSlot()
     def run(self):
         try:
@@ -265,11 +270,45 @@ def checkPipeSizingInput(dlg):
             return False
     return True
     
+SIZING_STATE_FILE = 'pipe_sizing.json'
+
+
+def sizingStatePath(config):
+    return os.path.join(config['pathProjects'] + config['projectName'], 'versions', config['versionName'], SIZING_STATE_FILE)
+
+
+def loadSizingState(config):
+    """the circuits remembered for the version (OpenSpec ai-modelling-jobs J7), None without"""
+    try:
+        with open(sizingStatePath(config), encoding='utf-8') as f:
+            state = json.load(f)
+        return state if state.get('circuits') else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def saveSizingState(config, dlg):
+    path = sizingStatePath(config)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(dlg.sizingState(), f, indent=1)
+    except OSError as e:
+        dprint('pipe sizing state not saved: {}'.format(e))
+
+
+def restoreSizingState(config, dlg):
+    state = loadSizingState(config)
+    if state:
+        dlg.applySizingState(state)
+
+
 def startPipeSizing(config,dlg,plugin_dir):
     """Start pipe sizing"""
     dprint('Start pipe sizing')
     if not checkPipeSizingInput(dlg):
         return
+    saveSizingState(config, dlg)
     conn=dbConnect(config,True)
     if conn:
         cur=conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
@@ -324,7 +363,7 @@ def startPipeSizing(config,dlg,plugin_dir):
             iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('Protected lines not in network {}, not protected in this run: {}').format(
                 network, ', '.join(str(lid) for lid in foreign)), level=MessageInfo)
         dlg.sized_protected=[lid for lid in protected if lid not in foreign]
-            
+
         #write pipes into temp.lines table
         sql="""DROP TABLE IF EXISTS temp.lines;
 CREATE TABLE temp.lines (

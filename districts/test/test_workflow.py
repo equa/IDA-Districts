@@ -836,6 +836,7 @@ class TestWorkflow:
         wait_until(lambda: dlg.btn_start.isEnabled(), 10, "start button not enabled again after pipe sizing")
         savePipeSizingResults(plugin.config, plugin.conn, dlg)
         wait(500)
+        state = dlg.sizingState()
         closeDialog(dlg)
         errors.check()
         assert count(plugin, 'lines', 'WHERE pipe_bundle_type_id IS NULL') == 0
@@ -846,6 +847,76 @@ class TestWorkflow:
         assert loadProtectedLines(plugin.config) == [protected['lid']]
         saveProtectedLines(plugin.config, [])  # the list is shared with the balancing and the cost optimization of later tests
         assert_junction_zeta(plugin)
+        # ai-modelling-jobs J7: the dialog opens again with the circuits and pipes of the last start
+        plugin.pipeSizing()
+        reopened = plugin.dlg_pipeSizing
+        try:
+            assert state['circuits'][0]['supply_temperature'] == '70' and state['pipes']
+            assert reopened.sizingState() == state
+        finally:
+            closeDialog(reopened)
+
+    def test_ai_job_pipe_sizing(self, wf, errors, monkeypatch):
+        """ai-modelling-jobs: the AI's pipe sizing with the remembered circuits, in the version and on a copy"""
+        only_for(wf, *NETWORK_TEMPLATES)
+        from districts.mcp import jobs
+        from districts.mcp import tools as mcp_tools
+        from districts.utility_functions.utility import write_plugin_settings
+        plugin = wf.plugin
+        base = plugin.config['versionName']
+        ctx = mcp_tools.ToolContext(plugin)
+        monkeypatch.setattr(ctx, 'aiSettings', lambda: {'allowed': True, 'providers': ['anthropic'], 'disabled_tools': [],
+                                                        'read_only': False, 'changed_by': None, 'changed_at': None})
+        asked = []
+
+        def answer(choice):
+            def ask(text, choices):
+                asked.append(text)
+                return choice
+            monkeypatch.setattr(ctx, 'ask', ask, raising=False)
+
+        def run(choice):
+            answer(choice)
+            out = mcp_tools.callTool(ctx, 'run_pipe_sizing', {})
+            job = jobs.JOBS[out['job']]
+            wait_until(lambda: job.state in ('finished', 'failed', 'stopped'), 180, lambda: str(job.status()))
+            wait_for_process(job.dlg, timeout=30)
+            closeDialog(job.dlg)
+            return job.status()
+
+        # half of the lines unpiped: the dialog takes its sequences from the piped ones
+        unpipe = 'UPDATE "{}".lines SET pipe_bundle_type_id = NULL WHERE id % 2 = 0;'.format(base)  # nosec B608
+        plugin.cur.execute(unpipe)
+        unpiped = self.count_in(plugin, base, 'WHERE pipe_bundle_type_id IS NULL')
+        assert unpiped > 0
+        status = run('run')
+        assert status['state'] == 'finished', status
+        assert status['version'] == base and status['result']['lines_with_pipe'] == status['result']['lines'] > 0
+        assert base in asked[0] and '70' in asked[0], asked[0]
+        errors.check()
+
+        # on a copy: the copy is loaded and sized, the base version keeps its unpiped lines
+        plugin.cur.execute(unpipe)
+        try:
+            status = run('copy')
+            assert status['state'] == 'finished', status
+            copy = status['version']
+            assert copy == base + '_ai1' and status['copy_of'] == base and plugin.config['versionName'] == copy
+            assert count(plugin, 'lines', 'WHERE pipe_bundle_type_id IS NULL') == 0
+            assert self.count_in(plugin, base, 'WHERE pipe_bundle_type_id IS NULL') == unpiped
+        finally:
+            plugin.config['versionName'] = base
+            write_plugin_settings(plugin.config)
+            loadVersion(main=plugin)
+            wait(3000)
+        # the base version sized again for the tests that follow
+        assert run('run')['state'] == 'finished'
+        errors.check()
+
+    @staticmethod
+    def count_in(plugin, version, where=''):
+        plugin.cur.execute('SELECT count(*) AS n FROM "{}".lines {};'.format(version, where))  # nosec B608
+        return plugin.cur.fetchone()['n']
 
     def test_pipe_diameter_style(self, wf, errors):
         """style action of the lines: categorized by the inner pipe diameter; with a parent version by the difference
@@ -1165,6 +1236,29 @@ GROUP BY l.id ORDER BY l.id;""".format(v=v))  # nosec B608
         errors.check()
         assert table_names(plugin, 'customer\\_s\\_%'), "no customer result tables"
         assert table_names(plugin, 'line\\_s\\_%'), "no line result tables"
+
+    @pytest.mark.ida
+    def test_ai_jobs_build_simulate_load(self, wf, errors, monkeypatch):
+        """ai-modelling-jobs: the chain build → simulation → results as the AI runs it, each job through its dialog"""
+        self._require_simulation(wf)
+        from districts.mcp import jobs
+        from districts.mcp import tools as mcp_tools
+        plugin = wf.plugin
+        ctx = mcp_tools.ToolContext(plugin)
+        monkeypatch.setattr(ctx, 'aiSettings', lambda: {'allowed': True, 'providers': ['anthropic'], 'disabled_tools': [],
+                                                        'read_only': False, 'changed_by': None, 'changed_at': None})
+        monkeypatch.setattr(ctx, 'ask', lambda text, choices: 'run', raising=False)
+        plugin.cur.execute('SELECT min(network) AS n FROM "{}".lines;'.format(plugin.config['versionName']))  # nosec B608
+        network = str(plugin.cur.fetchone()['n'])
+        for name, args, timeout in (('build_model', {'networks': [network]}, 120), ('run_simulation', {}, 600), ('load_results', {}, 180)):
+            out = mcp_tools.callTool(ctx, name, args)
+            job = jobs.JOBS[out['job']]
+            wait_until(lambda: job.state in ('finished', 'failed', 'stopped'), timeout, lambda: str(job.status()))
+            status = mcp_tools.callTool(ctx, 'job_status', {'job': job.id})
+            closeDialog(job.dlg)
+            assert status['state'] == 'finished', status
+            errors.check()
+        assert status['result']['result_tables'] > 0
 
     @pytest.mark.ida
     def test_plant_kpis_heat_into_network(self, wf, errors):
