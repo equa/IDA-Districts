@@ -984,6 +984,16 @@
     Nach dem Import können die Daten direkt auf der Karte mit der Funktion 
     &lt;strong&gt;„Daten auf Karte anzeigen“&lt;/strong&gt; visualisiert werden.
   &lt;/p&gt;
+  &lt;p&gt;
+    Die &lt;strong&gt;erste Zeile&lt;/strong&gt; ist die Kopfzeile mit den Spaltennamen (z.B. &lt;code&gt;# time T_sup T_ret&lt;/code&gt;),
+    die &lt;strong&gt;erste Spalte&lt;/strong&gt; die Zeit in Stunden ab dem 1. Januar des simulierten Jahres. Jede Variable wird
+    aus der Spalte mit ihrem Namen gelesen; eine Spalte &lt;code&gt;order&lt;/code&gt; wird nicht angeboten.
+  &lt;/p&gt;
+  &lt;p&gt;
+    Namen und Aliase werden zu Kleinbuchstaben, Ziffern und &lt;code&gt;_&lt;/code&gt; (aus &lt;code&gt;T-Sup [°C]&lt;/code&gt; wird
+    &lt;code&gt;t_sup_c&lt;/code&gt;); die Tabelle heisst &lt;code&gt;customer_m_&amp;lt;Name&amp;gt;&lt;/code&gt; usw. Alle Dateien werden vor
+    dem Import geprüft: bei einem Problem wird nichts geschrieben.
+  &lt;/p&gt;
 &lt;/div&gt;</translation>
         </message>
         <message>
@@ -3845,8 +3855,8 @@
             <translation type="unfinished">Wärme/Kältenetz</translation>
         </message>
         <message>
-            <source>dynamic_optimization</source>
-            <translation>Dynamische Optimierung</translation>
+            <source>network_extension</source>
+            <translation>Netzerweiterung</translation>
         </message>
         <message>
             <source>network_extension</source>
@@ -5710,6 +5720,30 @@ li.checked::marker { content: "\2612"; }
         <message>
             <source>tooltip_statics_results</source>
             <translation type="unfinished">Statik-Ergebnisse: die Ergebnis-Layer auf der Karte (Umhüllende oder ein Lastschritt), die höchstbeanspruchten Rohre, die Befunde und die Dehnungspolster</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1774" />
+            <source>pipe_potential</source>
+            <translation type="unfinished">Leitungspotenzial</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1782" />
+            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;tooltip_pipe_potential&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">Leitungspotenzial: freie Kapazität der Leitungen und Anschlusskapazität</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1817" />
+            <source>&lt;!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN" "http://www.w3.org/TR/REC-html40/strict.dtd"&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name="qrichtext" content="1" /&gt;&lt;meta charset="utf-8" /&gt;&lt;style type="text/css"&gt;
+p, li { white-space: pre-wrap; }
+hr { height: 1px; border-width: 0; }
+li.unchecked::marker { content: "±0"; }
+li.checked::marker { content: "±2"; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;"&gt;
+&lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;description_pipe_potential&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">&lt;p&gt;Das &lt;strong&gt;Leitungspotenzial&lt;/strong&gt; zeigt die &lt;strong&gt;ungenutzte Kapazität&lt;/strong&gt; der Leitungen aus den simulierten Massenströmen, Temperaturen und Drücken aller Zeitschritte.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Leitungsreserve (a)&lt;/strong&gt;: Massenstrom bis zum spezifischen Druckverlust R_max oder zur Geschwindigkeit v_max der Leitung. &lt;strong&gt;Anschlusskapazität&lt;/strong&gt; am Leitungsende: der kleinste Spielraum auf dem Weg zur Energiezentrale (b1), mit dem Differenzdruck der Kunden bei unveränderter Zentrale (b2) oder mit einer Druckanhebung der Zentrale bis zu ihrer Grenze und dem Nenndruck der Leitungen (b3).&lt;/p&gt;
+&lt;p&gt;Gespeichert wird in &lt;strong&gt;kg/s&lt;/strong&gt;; kW folgen aus dem ΔT je Paar. Jeder Wert gilt für &lt;strong&gt;eine&lt;/strong&gt; neue Last an &lt;strong&gt;einem&lt;/strong&gt; Punkt; Werte mehrerer Punkte lassen sich nicht addieren. In vermaschten Netzen ist das Ergebnis eine konservative &lt;strong&gt;Näherung&lt;/strong&gt;.&lt;/p&gt;</translation>
         </message>
     </context>
     <context>
@@ -7632,6 +7666,82 @@ Mit Mutterversion vergleichen: zeigt statt des Durchmessers die Differenz des Ro
             <translation>Die Übersetzung {} des Districts Modeler ist ein Entwurf. Bitte melde falsche oder unklare Texte an {} oder auf der Wiki-Seite &lt;a href=&quot;{}&quot;&gt;Known bugs&lt;/a&gt;.</translation>
         </message>
         <message>
+            <source>Table {} has the column {} of an older import; check '{}' to re-create it!</source>
+            <translation>Die Tabelle {} hat die Spalte {} eines älteren Imports; aktiviere '{}', um sie neu zu erstellen!</translation>
+        </message>
+        <message>
+            <source>A selected variable has no name!</source>
+            <translation>Eine ausgewählte Variable hat keinen Namen!</translation>
+        </message>
+        <message>
+            <source>The files {} and {} stand for the same ID {}!</source>
+            <translation>Die Dateien {} und {} stehen für dieselbe ID {}!</translation>
+        </message>
+        <message>
+            <source>The import failed and nothing was written: {}</source>
+            <translation>Der Import ist fehlgeschlagen, es wurde nichts geschrieben: {}</translation>
+        </message>
+        <message>
+            <source>The name {name} is too long for a table name!</source>
+            <translation>Der Name {name} ist zu lang für einen Tabellennamen!</translation>
+        </message>
+        <message>
+            <source>The name {name} must not contain _m_!</source>
+            <translation>Der Name {name} darf _m_ nicht enthalten!</translation>
+        </message>
+        <message>
+            <source>There is no .prn file in {}!</source>
+            <translation>In {} gibt es keine .prn-Datei!</translation>
+        </message>
+        <message>
+            <source>Two selected variables have the name {name}!</source>
+            <translation>Zwei ausgewählte Variablen haben den Namen {name}!</translation>
+        </message>
+        <message>
+            <source>checking {}</source>
+            <translation>prüfe {}</translation>
+        </message>
+        <message>
+            <source>writing {}</source>
+            <translation>schreibe {}</translation>
+        </message>
+        <message>
+            <source>{file} has no column {variable}!</source>
+            <translation>{file} hat keine Spalte {variable}!</translation>
+        </message>
+        <message>
+            <source>{file} has no data rows!</source>
+            <translation>{file} hat keine Datenzeilen!</translation>
+        </message>
+        <message>
+            <source>{file} has the column {variable} twice!</source>
+            <translation>{file} hat die Spalte {variable} zweimal!</translation>
+        </message>
+        <message>
+            <source>{file}, line {line}: a value is not a number!</source>
+            <translation>{file}, Zeile {line}: ein Wert ist keine Zahl!</translation>
+        </message>
+        <message>
+            <source>{file}, line {line}: {row} values, but the header has {header} columns!</source>
+            <translation>{file}, Zeile {line}: {row} Werte, aber die Kopfzeile hat {header} Spalten!</translation>
+        </message>
+        <message>
+            <source>{file}: the first line must be the header with the column names!</source>
+            <translation>{file}: die erste Zeile muss die Kopfzeile mit den Spaltennamen sein!</translation>
+        </message>
+        <message>
+            <source>{file}: the times in the first column must increase from row to row!</source>
+            <translation>{file}: die Zeiten in der ersten Spalte müssen von Zeile zu Zeile zunehmen!</translation>
+        </message>
+        <message>
+            <source>{} files with {} values imported into {}</source>
+            <translation>{} Dateien mit {} Werten importiert in {}</translation>
+        </message>
+        <message>
+            <source>… and {} more</source>
+            <translation>… und {} weitere</translation>
+        </message>
+        <message>
             <source>Save project as</source>
             <translation>Projekt speichern unter</translation>
         </message>
@@ -8542,6 +8652,26 @@ Mit Mutterversion vergleichen: zeigt statt des Durchmessers die Differenz des Ro
         <message>
             <source>Please enter a name!</source>
             <translation>Bitte gib einen Namen ein!</translation>
+        </message>
+        <message>
+            <source>Please select an attribute!</source>
+            <translation>Bitte wähle ein Attribut!</translation>
+        </message>
+        <message>
+            <source>The specific load '{}' is not a number!</source>
+            <translation>Die spezifische Last '{}' ist keine Zahl!</translation>
+        </message>
+        <message>
+            <source>The attribute '{}' does already exist! Choose it as existing attribute or enter another name.</source>
+            <translation>Das Attribut '{}' existiert bereits! Wähle es als bestehendes Attribut oder gib einen anderen Namen ein.</translation>
+        </message>
+        <message>
+            <source>The attribute '{}' is not numeric! Choose a numeric attribute or create a new one.</source>
+            <translation>Das Attribut '{}' ist nicht numerisch! Wähle ein numerisches Attribut oder erstelle ein neues.</translation>
+        </message>
+        <message>
+            <source>Writing the attribute '{}' has failed: {}</source>
+            <translation>Das Schreiben des Attributs '{}' ist fehlgeschlagen: {}</translation>
         </message>
         <message>
             <source>Please enter a number as maximal timestep!</source>
@@ -11916,6 +12046,114 @@ ab Zeitschritt {}, auf einer Kopie in {}, höchstens {} Minuten lang. Der Trace 
 Debug-Lauf starten?</translation>
         </message>
         <message>
+            <source>For everyone working on this project: the AI only reads. Unchecked, it may start jobs (pipe laying, topology, sizing, build, simulation, loading results, the solver's debug run); QGIS asks before each one.</source>
+            <translation>Für alle, die an diesem Projekt arbeiten: Die KI liest nur. Ohne Häkchen darf sie Aufträge starten (Leitungsverlegung, Topologie, Dimensionierung, Modellaufbau, Simulation, Ergebnisse laden, Debug-Lauf des Solvers); QGIS fragt vor jedem einzelnen.</translation>
+        </message>
+        <message>
+            <source>(read only is on)</source>
+            <translation>(nur lesen ist eingeschaltet)</translation>
+        </message>
+        <message>
+            <source>AI job: {} in version {} ({})</source>
+            <translation>KI-Auftrag: {} in Version {} ({})</translation>
+        </message>
+        <message>
+            <source>Build network model</source>
+            <translation>Netzmodell aufbauen</translation>
+        </message>
+        <message>
+            <source>It replaces the lines and junctions of networks {} ({} lines now).</source>
+            <translation>Er ersetzt die Leitungen und Knoten der Netze {} (jetzt {} Leitungen).</translation>
+        </message>
+        <message>
+            <source>It replaces the lines, junctions, connections and energy plants of the version ({} lines now).</source>
+            <translation>Er ersetzt die Leitungen, Knoten, Anschlüsse und Energiezentralen der Version (jetzt {} Leitungen).</translation>
+        </message>
+        <message>
+            <source>It replaces the network model files of networks {}, submodels {}.</source>
+            <translation>Er ersetzt die Netzmodell-Dateien der Netze {}, Teilmodelle {}.</translation>
+        </message>
+        <message>
+            <source>It replaces the pipes of {} lines that have one now. Circuits: {}.</source>
+            <translation>Er ersetzt die Rohre der {} Leitungen, die jetzt eines haben. Kreise: {}.</translation>
+        </message>
+        <message>
+            <source>It replaces the result tables of the version ({} now) with those of submodels {}.</source>
+            <translation>Er ersetzt die Ergebnistabellen der Version (jetzt {}) durch die der Teilmodelle {}.</translation>
+        </message>
+        <message>
+            <source>It replaces the simulation results (files) of submodels {}; IDA Districts runs for a while.</source>
+            <translation>Er ersetzt die Simulationsergebnisse (Dateien) der Teilmodelle {}; IDA Districts rechnet eine Weile.</translation>
+        </message>
+        <message>
+            <source>Load results</source>
+            <translation>Ergebnisse laden</translation>
+        </message>
+        <message>
+            <source>Network topology</source>
+            <translation>Netztopologie</translation>
+        </message>
+        <message>
+            <source>Pipe laying</source>
+            <translation>Leitungsverlegung</translation>
+        </message>
+        <message>
+            <source>Pipe sizing</source>
+            <translation>Rohrdimensionierung</translation>
+        </message>
+        <message>
+            <source>Read only</source>
+            <translation>Nur lesen</translation>
+        </message>
+        <message>
+            <source>Run on a copy</source>
+            <translation>Auf einer Kopie ausführen</translation>
+        </message>
+        <message>
+            <source>Run</source>
+            <translation>Ausführen</translation>
+        </message>
+        <message>
+            <source>Simulation</source>
+            <translation>Simulation</translation>
+        </message>
+        <message>
+            <source>Stop job</source>
+            <translation>Auftrag stoppen</translation>
+        </message>
+        <message>
+            <source>The AI asks to run a job in version {}:
+
+{}
+
+{}
+
+Run it here, or on a copy (a new child version {}_ai&lt;k&gt;, loaded in its place)?</source>
+            <translation>Die KI möchte einen Auftrag in Version {} ausführen:
+
+{}
+
+{}
+
+Hier ausführen oder auf einer Kopie (einer neuen Unterversion {}_ai&lt;k&gt;, die an ihrer Stelle geladen wird)?</translation>
+        </message>
+        <message>
+            <source>The AI job {} is running in version {}; stop it in the tab AI assistant before loading another version.</source>
+            <translation>Der KI-Auftrag {} läuft in Version {}; stoppen Sie ihn im Reiter KI-Assistent, bevor Sie eine andere Version laden.</translation>
+        </message>
+        <message>
+            <source>read only</source>
+            <translation>nur lesen</translation>
+        </message>
+        <message>
+            <source>stopped by the user</source>
+            <translation>vom Benutzer gestoppt</translation>
+        </message>
+        <message>
+            <source>{} did not finish; see its dialog</source>
+            <translation>{} wurde nicht abgeschlossen; siehe seinen Dialog</translation>
+        </message>
+        <message>
             <source>Export conversation</source>
             <translation>Gespräch exportieren</translation>
         </message>
@@ -14580,6 +14818,354 @@ Debug-Lauf starten?</translation>
             <translation>Keine Dehnungspolster.</translation>
         </message>
         <message>
+        <source>  {} at {}: estimate {} €, simulated {} €, error {} €</source>
+        <translation>  {} bei {}: Schätzung {} €, simuliert {} €, Fehler {} €</translation>
+    </message>
+        <message>
+        <source>  {} at {}: the run gave no result.</source>
+        <translation>  {} bei {}: Der Lauf gab kein Ergebnis.</translation>
+    </message>
+        <message>
+        <source>  {}: supply temperature low in {:.1f} % of the hours, heat {:+.1f} %{}</source>
+        <translation>  {}: Vorlauftemperatur zu tief in {:.1f} % der Stunden, Wärme {:+.1f} %{}</translation>
+    </message>
+        <message>
+        <source>, needs validation</source>
+        <translation>, Validierung nötig</translation>
+    </message>
+        <message>
+        <source>A concept named {} exists already.</source>
+        <translation>Ein Konzept namens {} existiert bereits.</translation>
+    </message>
+        <message>
+        <source>Boundary of feature {}: {}</source>
+        <translation>Randbedingung des Objekts {}: {}</translation>
+    </message>
+        <message>
+        <source>Boundary source file</source>
+        <translation>Datei der Randbedingung</translation>
+    </message>
+        <message>
+        <source>Boundary sources</source>
+        <translation>Quellen der Randbedingungen</translation>
+    </message>
+        <message>
+        <source>Boundary sources…</source>
+        <translation>Quellen der Randbedingungen…</translation>
+    </message>
+        <message>
+        <source>Boundary</source>
+        <translation>Randbedingung</translation>
+    </message>
+        <message>
+        <source>Choose at least one plant to replace.</source>
+        <translation>Mindestens eine Zentrale zum Ersetzen wählen.</translation>
+    </message>
+        <message>
+        <source>Column of mass flow or pressure</source>
+        <translation>Spalte Massenstrom oder Druck</translation>
+    </message>
+        <message>
+        <source>Column of temperature</source>
+        <translation>Spalte Temperatur</translation>
+    </message>
+        <message>
+        <source>Concept and variant</source>
+        <translation>Konzept und Variante</translation>
+    </message>
+        <message>
+        <source>Concept value</source>
+        <translation>Wert des Konzepts</translation>
+    </message>
+        <message>
+        <source>Concept {} at variant {} into version {}</source>
+        <translation>Konzept {} bei Variante {} in die Version {}</translation>
+    </message>
+        <message>
+        <source>Concept</source>
+        <translation>Konzept</translation>
+    </message>
+        <message>
+        <source>Concepts simulated with the network</source>
+        <translation>Mit dem Netz simulierte Konzepte</translation>
+    </message>
+        <message>
+        <source>Connection</source>
+        <translation>Anschluss</translation>
+    </message>
+        <message>
+        <source>Delete the concept {}?</source>
+        <translation>Das Konzept {} löschen?</translation>
+    </message>
+        <message>
+        <source>Each concept gives plants of the version other templates. Its plants were simulated standalone with the base run as boundary at every connection (per representative period of the base run); their components, maintenance and bought energy replace those of the base plants. Pipes, trench, network pumps, losses and comfort penalties are those of the base run: a concept that does not reach the supply temperature or heat of the base run is marked "needs validation" and should be simulated with the network.</source>
+        <translation>Jedes Konzept gibt Zentralen der Version andere Vorlagen. Seine Zentralen wurden einzeln simuliert, mit dem Basislauf als Randbedingung an jedem Anschluss (je repräsentativer Periode des Basislaufs); ihre Komponenten, Unterhalt und gekaufte Energie ersetzen jene der Basiszentralen. Rohre, Graben, Netzpumpen, Verluste und Komfortstrafen sind jene des Basislaufs: Ein Konzept, das die Vorlauftemperatur oder Wärme des Basislaufs nicht erreicht, ist mit «Validierung nötig» markiert und sollte mit dem Netz simuliert werden.</translation>
+    </message>
+        <message>
+        <source>Edit…</source>
+        <translation>Bearbeiten…</translation>
+    </message>
+        <message>
+        <source>Estimate</source>
+        <translation>Schätzung</translation>
+    </message>
+        <message>
+        <source>File</source>
+        <translation>Datei</translation>
+    </message>
+        <message>
+        <source>Invalid, skipped by the estimate: {}</source>
+        <translation>Ungültig, von der Schätzung übersprungen: {}</translation>
+    </message>
+        <message>
+        <source>Lowest NPV in [% of the variants]</source>
+        <translation>Tiefster Barwert in [% der Varianten]</translation>
+    </message>
+        <message>
+        <source>Lowest NPV of the base variant</source>
+        <translation>Tiefster Barwert der Basisvariante</translation>
+    </message>
+        <message>
+        <source>Lowest NPV</source>
+        <translation>Tiefster Barwert</translation>
+    </message>
+        <message>
+        <source>Mapped parameters of plant {} on template {}</source>
+        <translation>Zugeordnete Parameter der Zentrale {} mit Vorlage {}</translation>
+    </message>
+        <message>
+        <source>Maximum [€]</source>
+        <translation>Maximum [€]</translation>
+    </message>
+        <message>
+        <source>Median [€]</source>
+        <translation>Median [€]</translation>
+    </message>
+        <message>
+        <source>Minimum [€]</source>
+        <translation>Minimum [€]</translation>
+    </message>
+        <message>
+        <source>NPV base variant [€]</source>
+        <translation>Barwert Basisvariante [€]</translation>
+    </message>
+        <message>
+        <source>Needs validation: supply temperature below the base by more than</source>
+        <translation>Validierung nötig: Vorlauftemperatur unter der Basis um mehr als</translation>
+    </message>
+        <message>
+        <source>New…</source>
+        <translation>Neu…</translation>
+    </message>
+        <message>
+        <source>Only plant concepts use this template; no plant of the version buys energy with it.</source>
+        <translation>Nur Zentralen-Konzepte nutzen diese Vorlage; keine Zentrale der Version kauft damit Energie.</translation>
+    </message>
+        <message>
+        <source>Only plant concepts use this template; no plant of the version is costed with it.</source>
+        <translation>Nur Zentralen-Konzepte nutzen diese Vorlage; keine Zentrale der Version wird damit bewertet.</translation>
+    </message>
+        <message>
+        <source>Other plant templates compared by NPV: each checked concept is simulated standalone with the base run as boundary and valued under every variant of the estimate; the network stays that of the base run.</source>
+        <translation>Andere Zentralen-Vorlagen im Barwert verglichen: Jedes markierte Konzept wird einzeln mit dem Basislauf als Randbedingung simuliert und unter jeder Variante der Schätzung bewertet; das Netz bleibt jenes des Basislaufs.</translation>
+    </message>
+        <message>
+        <source>Plant concept {}: its plants on their templates.</source>
+        <translation>Zentralen-Konzept {}: seine Zentralen auf ihren Vorlagen.</translation>
+    </message>
+        <message>
+        <source>Plant concept</source>
+        <translation>Zentralen-Konzept</translation>
+    </message>
+        <message>
+        <source>Plant concepts are not estimated for a run over stages; the variants run without them.</source>
+        <translation>Zentralen-Konzepte werden für einen Lauf über Etappen nicht geschätzt; die Varianten laufen ohne sie.</translation>
+    </message>
+        <message>
+        <source>Plant concepts are not validated for a run over stages.</source>
+        <translation>Zentralen-Konzepte werden für einen Lauf über Etappen nicht validiert.</translation>
+    </message>
+        <message>
+        <source>Plant concepts</source>
+        <translation>Zentralen-Konzepte</translation>
+    </message>
+        <message>
+        <source>Plant concepts: each simulated standalone with the base run as boundary; pipes, network pumps, losses and comfort penalties are those of the base run.</source>
+        <translation>Zentralen-Konzepte: je einzeln simuliert mit dem Basislauf als Randbedingung; Rohre, Netzpumpen, Verluste und Komfortstrafen sind jene des Basislaufs.</translation>
+    </message>
+        <message>
+        <source>Plant concepts: {} concepts, standalone simulations of their plants per period of the base run ...</source>
+        <translation>Zentralen-Konzepte: {} Konzepte, Einzelsimulationen ihrer Zentralen je Periode des Basislaufs ...</translation>
+    </message>
+        <message>
+        <source>Plant concepts: {} standalone simulations done.</source>
+        <translation>Zentralen-Konzepte: {} Einzelsimulationen fertig.</translation>
+    </message>
+        <message>
+        <source>Plants</source>
+        <translation>Zentralen</translation>
+    </message>
+        <message>
+        <source>Replace</source>
+        <translation>Ersetzen</translation>
+    </message>
+        <message>
+        <source>Replaced plants get another template; only templates offering every connection of the plant are offered, because the estimate feeds these connections with the base run.</source>
+        <translation>Ersetzte Zentralen erhalten eine andere Vorlage; angeboten werden nur Vorlagen mit allen Anschlüssen der Zentrale, weil die Schätzung diese Anschlüsse mit dem Basislauf speist.</translation>
+    </message>
+        <message>
+        <source>Simulate a plant concept with the network under one variant and compare it with its estimate</source>
+        <translation>Ein Zentralen-Konzept mit dem Netz unter einer Variante simulieren und mit seiner Schätzung vergleichen</translation>
+    </message>
+        <message>
+        <source>Standalone estimate</source>
+        <translation>Einzelschätzung</translation>
+    </message>
+        <message>
+        <source>Template of the concept</source>
+        <translation>Vorlage des Konzepts</translation>
+    </message>
+        <message>
+        <source>Template of the version</source>
+        <translation>Vorlage der Version</translation>
+    </message>
+        <message>
+        <source>Template value</source>
+        <translation>Wert der Vorlage</translation>
+    </message>
+        <message>
+        <source>Template {} lacks connections of plant {}: {}</source>
+        <translation>Der Vorlage {} fehlen Anschlüsse der Zentrale {}: {}</translation>
+    </message>
+        <message>
+        <source>The best concept changes in: {}</source>
+        <translation>Das beste Konzept wechselt in: {}</translation>
+    </message>
+        <message>
+        <source>The best concept is the same in every variant.</source>
+        <translation>Das beste Konzept ist in jeder Variante dasselbe.</translation>
+    </message>
+        <message>
+        <source>The boundary of a connection in an invoked (standalone) feature: the constant values of the connection, an IDA .prn file (first column: hour of the year; mass flow in kg/s, pressure in Pa, temperature in °C) or the latest network simulation of the version. The network build is not affected.</source>
+        <translation>Die Randbedingung eines Anschlusses in einem aufgerufenen (einzelnen) Objekt: die konstanten Werte des Anschlusses, eine IDA-.prn-Datei (erste Spalte: Stunde des Jahres; Massenstrom in kg/s, Druck in Pa, Temperatur in °C) oder die letzte Netzsimulation der Version. Der Netzaufbau ist nicht betroffen.</translation>
+    </message>
+        <message>
+        <source>The concept could not be started.</source>
+        <translation>Das Konzept konnte nicht gestartet werden.</translation>
+    </message>
+        <message>
+        <source>The concept is simulated with the network in a new child version, about {}. Start?</source>
+        <translation>Das Konzept wird mit dem Netz in einer neuen Kindversion simuliert, etwa {}. Starten?</translation>
+    </message>
+        <message>
+        <source>The concept needs a name.</source>
+        <translation>Das Konzept braucht einen Namen.</translation>
+    </message>
+        <message>
+        <source>The concept with the lowest NPV is the same in every variant.</source>
+        <translation>Das Konzept mit dem tiefsten Barwert ist in jeder Variante dasselbe.</translation>
+    </message>
+        <message>
+        <source>The template has no parameter of the parameter mapping.</source>
+        <translation>Die Vorlage hat keinen Parameter der Parameterzuordnung.</translation>
+    </message>
+        <message>
+        <source>Validate a concept</source>
+        <translation>Ein Konzept validieren</translation>
+    </message>
+        <message>
+        <source>Validate a concept…</source>
+        <translation>Ein Konzept validieren…</translation>
+    </message>
+        <message>
+        <source>a source file needs the file and both columns</source>
+        <translation>eine Quelldatei braucht die Datei und beide Spalten</translation>
+    </message>
+        <message>
+        <source>base run</source>
+        <translation>Basislauf</translation>
+    </message>
+        <message>
+        <source>base design</source>
+        <translation>Basisentwurf</translation>
+    </message>
+        <message>
+        <source>constant (values of the connection)</source>
+        <translation>konstant (Werte des Anschlusses)</translation>
+    </message>
+        <message>
+        <source>in more than</source>
+        <translation>in mehr als</translation>
+    </message>
+        <message>
+        <source>latest simulation run</source>
+        <translation>letzter Simulationslauf</translation>
+    </message>
+        <message>
+        <source>mass flow</source>
+        <translation>Massenstrom</translation>
+    </message>
+        <message>
+        <source>missing connections (type/sequence): {}</source>
+        <translation>fehlende Anschlüsse (Typ/Sequenz): {}</translation>
+    </message>
+        <message>
+        <source>needs validation (supply temperature low in {:.1f} % of the hours, heat {:+.1f} %)</source>
+        <translation>Validierung nötig (Vorlauftemperatur zu tief in {:.1f} % der Stunden, Wärme {:+.1f} %)</translation>
+    </message>
+        <message>
+        <source>needs validation</source>
+        <translation>Validierung nötig</translation>
+    </message>
+        <message>
+        <source>of the hours, or heat below the base by more than</source>
+        <translation>der Stunden, oder Wärme unter der Basis um mehr als</translation>
+    </message>
+        <message>
+        <source>plant {} does not exist</source>
+        <translation>Zentrale {} existiert nicht</translation>
+    </message>
+        <message>
+        <source>plant {} on template {}</source>
+        <translation>Zentrale {} mit Vorlage {}</translation>
+    </message>
+        <message>
+        <source>pressure</source>
+        <translation>Druck</translation>
+    </message>
+        <message>
+        <source>source file</source>
+        <translation>Quelldatei</translation>
+    </message>
+        <message>
+        <source>template of plant {} lacks connections {}</source>
+        <translation>der Vorlage der Zentrale {} fehlen die Anschlüsse {}</translation>
+    </message>
+        <message>
+        <source>template {} of plant {} does not exist</source>
+        <translation>Vorlage {} der Zentrale {} existiert nicht</translation>
+    </message>
+        <message>
+        <source>within the thresholds</source>
+        <translation>innerhalb der Grenzen</translation>
+    </message>
+        <message>
+        <source>{} is not a number</source>
+        <translation>{} ist keine Zahl</translation>
+    </message>
+        <message>
+        <source>{}: {} instead of {}</source>
+        <translation>{}: {} statt {}</translation>
+    </message>
+        <message>
+        <source>Supply temperature low [% of hours] / heat [%]</source>
+        <translation>Vorlauftemperatur zu tief [% der Stunden] / Wärme [%]</translation>
+    </message>
+        <message>
+        <source>Estimated NPV [€]</source>
+        <translation>Geschätzter Barwert [€]</translation>
+    </message>
+        <message>
             <source>A straight run of a flexible metal pipe ends at bends of at least {:.0f} deg ({}).</source>
             <translation>Ein gerader Abschnitt eines flexiblen Metallrohrs endet an Bögen ab {:.0f} Grad ({}).</translation>
         </message>
@@ -14656,16 +15242,204 @@ Debug-Lauf starten?</translation>
             <translation>{}: Übergang zu einem flexiblen Rohr, die Bewegung des starren Endes ist nicht berechnet.</translation>
         </message>
         <message>
-            <source>Run</source>
-            <translation>Ausführen</translation>
+            <source>Max. specific pressure loss R_max [Pa/m]</source>
+            <translation>Max. spezifischer Druckverlust R_max [Pa/m]</translation>
+        </message>
+        <message>
+            <source>Max. velocity v_max [m/s]</source>
+            <translation>Max. Geschwindigkeit v_max [m/s]</translation>
+        </message>
+        <message>
+            <source>Min. differential pressure of a customer Δp_min [bar]</source>
+            <translation>Min. Differenzdruck eines Kunden Δp_min [bar]</translation>
+        </message>
+        <message>
+            <source>No pipe potential yet: set the limits and calculate.</source>
+            <translation>Noch kein Leitungspotenzial: Grenzwerte setzen und berechnen.</translation>
+        </message>
+        <message>
+            <source>default (model checks)</source>
+            <translation>Standard (Modellprüfungen)</translation>
         </message>
         <message>
             <source>project</source>
             <translation>Projekt</translation>
         </message>
         <message>
+            <source>design temperatures</source>
+            <translation>Auslegungstemperaturen</translation>
+        </message>
+        <message>
+            <source>default</source>
+            <translation>Standard</translation>
+        </message>
+        <message>
             <source>not calculated</source>
             <translation>nicht berechnet</translation>
+        </message>
+        <message>
+            <source>results loaded after the calculation</source>
+            <translation>Ergebnisse nach der Berechnung neu geladen</translation>
+        </message>
+        <message>
+            <source>limits changed</source>
+            <translation>Grenzwerte geändert</translation>
+        </message>
+        <message>
+            <source>pairs changed</source>
+            <translation>Paare geändert</translation>
+        </message>
+        <message>
+            <source>invalid pair</source>
+            <translation>ungültiges Paar</translation>
+        </message>
+        <message>
+            <source>outputs missing: p_lines</source>
+            <translation>Ausgaben fehlen: p_lines</translation>
+        </message>
+        <message>
+            <source>no plant limit</source>
+            <translation>kein Grenzwert der Energiezentrale</translation>
+        </message>
+        <message>
+            <source>no path to a plant</source>
+            <translation>kein Weg zu einer Energiezentrale</translation>
+        </message>
+        <message>
+            <source>Unit:</source>
+            <translation>Einheit:</translation>
+        </message>
+        <message>
+            <source>Supply/return pairs: ΔT converts kg/s into kW; a reversed pair (return/supply) is a pair of its own.</source>
+            <translation>Vor-/Rücklaufpaare: ΔT rechnet kg/s in kW um; ein umgekehrtes Paar (Rücklauf/Vorlauf) ist ein eigenes Paar.</translation>
+        </message>
+        <message>
+            <source>ΔT [K]</source>
+            <translation>ΔT [K]</translation>
+        </message>
+        <message>
+            <source>ΔT from</source>
+            <translation>ΔT aus</translation>
+        </message>
+        <message>
+            <source>Add pair</source>
+            <translation>Paar hinzufügen</translation>
+        </message>
+        <message>
+            <source>Remove pair</source>
+            <translation>Paar entfernen</translation>
+        </message>
+        <message>
+            <source>Energy plants: the largest pressure difference the plant can deliver (empty: level b3 is not calculated).</source>
+            <translation>Energiezentralen: grösster Differenzdruck, den die Zentrale liefern kann (leer: Stufe b3 wird nicht berechnet).</translation>
+        </message>
+        <message>
+            <source>Energy plant</source>
+            <translation>Energiezentrale</translation>
+        </message>
+        <message>
+            <source>Δp max [bar]</source>
+            <translation>Δp max [bar]</translation>
+        </message>
+        <message>
+            <source>Pipe margin</source>
+            <translation>Leitungsreserve</translation>
+        </message>
+        <message>
+            <source>Capacity without changing the plant</source>
+            <translation>Anschlusskapazität ohne Änderung der Zentrale</translation>
+        </message>
+        <message>
+            <source>Capacity with plant raise</source>
+            <translation>Anschlusskapazität mit Druckanhebung der Zentrale</translation>
+        </message>
+        <message>
+            <source>Binding limit</source>
+            <translation>Massgebende Grenze</translation>
+        </message>
+        <message>
+            <source>Binding element</source>
+            <translation>Massgebendes Element</translation>
+        </message>
+        <message>
+            <source>Time</source>
+            <translation>Zeitpunkt</translation>
+        </message>
+        <message>
+            <source>Approximate</source>
+            <translation>Näherung</translation>
+        </message>
+        <message>
+            <source>Add at least one supply/return pair.</source>
+            <translation>Mindestens ein Vor-/Rücklaufpaar hinzufügen.</translation>
+        </message>
+        <message>
+            <source>Pipe potential of {}</source>
+            <translation>Leitungspotenzial von {}</translation>
+        </message>
+        <message>
+            <source>The dynamic pipe sizing uses {} m/s by default; it does not save its limits.</source>
+            <translation>Die dynamische Rohrdimensionierung verwendet standardmässig {} m/s; sie speichert ihre Grenzwerte nicht.</translation>
+        </message>
+        <message>
+            <source>Pipe potential of {}, calculated {}.</source>
+            <translation>Leitungspotenzial von {}, berechnet {}.</translation>
+        </message>
+        <message>
+            <source>Pipe potential cancelled; the previous results are kept.</source>
+            <translation>Leitungspotenzial abgebrochen; die bisherigen Ergebnisse bleiben erhalten.</translation>
+        </message>
+        <message>
+            <source>The pipe potential failed; the previous results are kept. See the message log.</source>
+            <translation>Das Leitungspotenzial ist fehlgeschlagen; die bisherigen Ergebnisse bleiben erhalten. Siehe Protokoll.</translation>
+        </message>
+        <message>
+            <source>customer {}</source>
+            <translation>Kunde {}</translation>
+        </message>
+        <message>
+            <source>Out of date ({}): calculate again.</source>
+            <translation>Veraltet ({}): neu berechnen.</translation>
+        </message>
+        <message>
+            <source>Pair row {}: supply and return must differ and ΔT be positive.</source>
+            <translation>Paar-Zeile {}: Vor- und Rücklauf müssen verschieden und ΔT positiv sein.</translation>
+        </message>
+        <message>
+            <source>Energy plant {}: Δp max must be a positive number or empty.</source>
+            <translation>Energiezentrale {}: Δp max muss eine positive Zahl oder leer sein.</translation>
+        </message>
+        <message>
+            <source>Pair {}: outputs missing: {}</source>
+            <translation>Paar {}: Ausgaben fehlen: {}</translation>
+        </message>
+        <message>
+            <source>No line results for the pairs {}.</source>
+            <translation>Keine Leitungsergebnisse für die Paare {}.</translation>
+        </message>
+        <message>
+            <source>Pipe potential</source>
+            <translation>Leitungspotenzial</translation>
+        </message>
+        <message>
+            <source>pressure loss R_max</source>
+            <translation>Druckverlust R_max</translation>
+        </message>
+        <message>
+            <source>velocity v_max</source>
+            <translation>Geschwindigkeit v_max</translation>
+        </message>
+        <message>
+            <source>customer Δp_min</source>
+            <translation>Kunden-Δp_min</translation>
+        </message>
+        <message>
+            <source>plant Δp limit</source>
+            <translation>Δp-Grenze der Zentrale</translation>
+        </message>
+        <message>
+            <source>pipe pressure rating</source>
+            <translation>Nenndruck der Leitung</translation>
         </message>
         <message>
             <source>Cancelling after the current run …</source>

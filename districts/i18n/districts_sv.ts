@@ -650,16 +650,26 @@
             <source>description_importPRNData</source>
             <translation type="unfinished">&lt;div align="justify"&gt;
   &lt;p&gt;
-    &lt;strong&gt;Mätdata&lt;/strong&gt; kan importeras i &lt;strong&gt;.prn-format&lt;/strong&gt;. Välj antingen en 
+    &lt;strong&gt;Mätdata&lt;/strong&gt; kan importeras i &lt;strong&gt;.prn-format&lt;/strong&gt;. Välj antingen en
     &lt;strong&gt;enskild fil&lt;/strong&gt; eller en &lt;strong&gt;hel mapp&lt;/strong&gt; med flera filer.
   &lt;/p&gt;
   &lt;p&gt;
-    Varje &lt;strong&gt;filnamn&lt;/strong&gt; måste innehålla ett &lt;strong&gt;ID&lt;/strong&gt; som motsvarar ett befintligt 
+    Varje &lt;strong&gt;filnamn&lt;/strong&gt; måste innehålla ett &lt;strong&gt;ID&lt;/strong&gt; som motsvarar ett befintligt
     &lt;strong&gt;objekt&lt;/strong&gt; i det tillhörande &lt;strong&gt;lagret&lt;/strong&gt;.
   &lt;/p&gt;
   &lt;p&gt;
-    Efter importen kan data visualiseras direkt på kartan med funktionen 
+    Efter importen kan data visas direkt på kartan med funktionen
     &lt;strong&gt;"Visa data på kartan"&lt;/strong&gt;.
+  &lt;/p&gt;
+  &lt;p&gt;
+    Den &lt;strong&gt;första raden&lt;/strong&gt; är rubriken med kolumnnamnen (t.ex. &lt;code&gt;# time T_sup T_ret&lt;/code&gt;),
+    den &lt;strong&gt;första kolumnen&lt;/strong&gt; är tiden i timmar sedan 1 januari det simulerade året. Varje variabel läses
+    från kolumnen med dess namn; en kolumn &lt;code&gt;order&lt;/code&gt; erbjuds inte.
+  &lt;/p&gt;
+  &lt;p&gt;
+    Namn och alias omvandlas till gemener, siffror och &lt;code&gt;_&lt;/code&gt; (&lt;code&gt;T-Sup [°C]&lt;/code&gt; blir
+    &lt;code&gt;t_sup_c&lt;/code&gt;); tabellen heter &lt;code&gt;customer_m_&amp;lt;name&amp;gt;&lt;/code&gt; och så vidare. Alla filer kontrolleras
+    före importen: om någon har ett problem skrivs ingenting.
   &lt;/p&gt;
 &lt;/div&gt;</translation>
         </message>
@@ -2138,6 +2148,10 @@
             <location filename="../utility_functions/translations.py" line="225" />
             <source>hc_network</source>
             <translation type="unfinished">Värme-/kylnät</translation>
+        </message>
+        <message>
+            <source>network_extension</source>
+            <translation type="unfinished">Nätutbyggnad</translation>
         </message>
         <message>
             <location filename="../utility_functions/translations.py" line="123" />
@@ -3799,6 +3813,30 @@ li.checked::marker { content: "\2612"; }
         <message>
             <source>tooltip_statics_results</source>
             <translation type="unfinished">Hållfasthetsresultat: resultatlagren på kartan (envelopp eller ett laststeg), de sämsta rören, anmärkningarna och expansionsdynorna</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1774" />
+            <source>pipe_potential</source>
+            <translation type="unfinished">Ledningspotential</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1782" />
+            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;tooltip_pipe_potential&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">Ledningspotential: ledningarnas outnyttjade kapacitet och anslutningskapacitet</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1817" />
+            <source>&lt;!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN" "http://www.w3.org/TR/REC-html40/strict.dtd"&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name="qrichtext" content="1" /&gt;&lt;meta charset="utf-8" /&gt;&lt;style type="text/css"&gt;
+p, li { white-space: pre-wrap; }
+hr { height: 1px; border-width: 0; }
+li.unchecked::marker { content: "±0"; }
+li.checked::marker { content: "±2"; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;"&gt;
+&lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;description_pipe_potential&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">&lt;p&gt;&lt;strong&gt;Ledningspotentialen&lt;/strong&gt; visar ledningarnas &lt;strong&gt;outnyttjade kapacitet&lt;/strong&gt; utifrån de simulerade massflödena, temperaturerna och trycken i varje tidssteg.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Rörmarginal (a)&lt;/strong&gt;: massflöde upp till ledningens specifika tryckfall R_max eller hastighet v_max. &lt;strong&gt;Anslutningskapacitet&lt;/strong&gt; i änden av en ledning: den minsta marginalen på vägen till produktionsanläggningen (b1), med kundernas differenstryck och anläggningen oförändrade (b2), eller med anläggningen som höjer sitt tryck upp till sin gräns och rörens tryckklass (b3).&lt;/p&gt;
+&lt;p&gt;Resultatet lagras i &lt;strong&gt;kg/s&lt;/strong&gt;; kW följer av ΔT för varje par. Varje värde gäller för &lt;strong&gt;en&lt;/strong&gt; ny last i &lt;strong&gt;en&lt;/strong&gt; punkt; värden för flera punkter kan inte summeras. I maskade nät är resultatet en konservativ &lt;strong&gt;approximation&lt;/strong&gt;.&lt;/p&gt;</translation>
         </message>
     </context>
     <context>

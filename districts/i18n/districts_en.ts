@@ -1009,6 +1009,16 @@
     Once imported, the data can be visualized directly on the map using the 
     &lt;strong&gt;"Show Data on Map"&lt;/strong&gt; feature.
   &lt;/p&gt;
+  &lt;p&gt;
+    The &lt;strong&gt;first line&lt;/strong&gt; is the header with the column names (e.g. &lt;code&gt;# time T_sup T_ret&lt;/code&gt;),
+    the &lt;strong&gt;first column&lt;/strong&gt; the time in hours since 1 January of the simulated year. Each variable is read
+    from the column with its name; a column &lt;code&gt;order&lt;/code&gt; is not offered.
+  &lt;/p&gt;
+  &lt;p&gt;
+    Names and aliases become lowercase letters, digits and &lt;code&gt;_&lt;/code&gt; (&lt;code&gt;T-Sup [°C]&lt;/code&gt; becomes
+    &lt;code&gt;t_sup_c&lt;/code&gt;); the table is &lt;code&gt;customer_m_&amp;lt;name&amp;gt;&lt;/code&gt; and so on. All files are checked
+    before the import: if any has a problem, nothing is written.
+  &lt;/p&gt;
 &lt;/div&gt;</translation>
         </message>
         <message>
@@ -3868,8 +3878,8 @@
             <translation type="unfinished">Heating/cooling network</translation>
         </message>
         <message>
-            <source>dynamic_optimization</source>
-            <translation>Dynamic optimization</translation>
+            <source>network_extension</source>
+            <translation>Network extension</translation>
         </message>
         <message>
             <source>network_extension</source>
@@ -6016,6 +6026,30 @@ p, li { white-space: pre-wrap; }
         <message>
             <source>tooltip_statics_results</source>
             <translation type="unfinished">Statics results: the result layers on the map (envelope or one load step), the worst pipes, the findings and the expansion pads</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1774" />
+            <source>pipe_potential</source>
+            <translation type="unfinished">Pipe potential</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1782" />
+            <source>&lt;html&gt;&lt;head/&gt;&lt;body&gt;&lt;p&gt;tooltip_pipe_potential&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">Pipe potential: unused capacity of the lines and connection capacity</translation>
+        </message>
+        <message>
+            <location filename="../districts_dialog_base.ui" line="1817" />
+            <source>&lt;!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0//EN" "http://www.w3.org/TR/REC-html40/strict.dtd"&gt;
+&lt;html&gt;&lt;head&gt;&lt;meta name="qrichtext" content="1" /&gt;&lt;meta charset="utf-8" /&gt;&lt;style type="text/css"&gt;
+p, li { white-space: pre-wrap; }
+hr { height: 1px; border-width: 0; }
+li.unchecked::marker { content: "±0"; }
+li.checked::marker { content: "±2"; }
+&lt;/style&gt;&lt;/head&gt;&lt;body style=" font-family:'Segoe UI'; font-size:9pt; font-weight:400; font-style:normal;"&gt;
+&lt;p style=" margin-top:0px; margin-bottom:0px; margin-left:0px; margin-right:0px; -qt-block-indent:0; text-indent:0px;"&gt;description_pipe_potential&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;</source>
+            <translation type="unfinished">&lt;p&gt;The &lt;strong&gt;pipe potential&lt;/strong&gt; shows the &lt;strong&gt;unused capacity&lt;/strong&gt; of the lines from the simulated mass flows, temperatures and pressures of every time step.&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;Pipe margin (a)&lt;/strong&gt;: mass flow up to the specific pressure loss R_max or the velocity v_max of the line. &lt;strong&gt;Connection capacity&lt;/strong&gt; at the end of a line: the smallest margin on the path to the energy plant (b1), with the customers' differential pressure and the plant unchanged (b2), or with the plant raising its pressure up to its limit and the pipes' pressure rating (b3).&lt;/p&gt;
+&lt;p&gt;The result is stored in &lt;strong&gt;kg/s&lt;/strong&gt;; kW follow from the ΔT of each pair. Each value holds for &lt;strong&gt;one&lt;/strong&gt; new load at &lt;strong&gt;one&lt;/strong&gt; point; values of several points do not add up. In meshed networks the result is a conservative &lt;strong&gt;approximation&lt;/strong&gt;.&lt;/p&gt;</translation>
         </message>
     </context>
     <context>
