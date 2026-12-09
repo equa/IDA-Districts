@@ -33,6 +33,7 @@ from .utility_functions.sensitivity_plots import money, parallelCoordinates, par
 from .utility_functions.translations import tr_msg
 
 DEFAULT_RELATIVE = 20.0
+BASE_CONCEPT = 'base design'  # concept 0 in the results (change plant-concepts)
 
 
 class _Canvas(FigureCanvasQTAgg):
@@ -97,6 +98,8 @@ class SensitivityWidget(QWidget):
         for signal in (self.combo_design.currentIndexChanged, self.spin_size.valueChanged, self.combo_mode.currentIndexChanged):
             signal.connect(self.updateCount)
         self.table.itemChanged.connect(lambda _: self.updateCount())
+        self.concepts = ConceptsSection(dlg)
+        layout.addWidget(self.concepts)
         self.run = None
         self.fill()
 
@@ -195,8 +198,177 @@ class SensitivityWidget(QWidget):
                     'table': self.rows(all_rows=True), 'bounds': {k: list(v) for k, v in bounds.items()},
                     'labels': {r['key']: r['label'] for r in varied}, 'variants': variants,
                     'started': datetime.datetime.now().isoformat(timespec='seconds'), 'version': self.dlg.main.config['versionName']}
+        if self.mode() == 'estimate' and self.concepts.checkedConcepts():
+            # plant concepts crossed with the variants (change plant-concepts D7-D9)
+            analysis['concept_input'] = [{'index': k, 'concept': c} for k, c in self.concepts.checkedConcepts()]
+            analysis['concept_thresholds'] = self.concepts.thresholds()
         self.run = SensitivityRun(self.dlg, analysis, self.dlg.parameters())
         self.run.start()
+
+
+class ConceptsSection(QWidget):
+    """'Plant concepts' (change plant-concepts D4, D10): the concepts of the loaded version with a checkbox (part of the
+    estimate), new, edit, copy and delete; a concept naming a missing plant or a misfitting template is marked invalid"""
+
+    def __init__(self, dlg):
+        super().__init__()
+        self.dlg = dlg
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 6, 0, 0)
+        title = QLabel(tr_msg('Plant concepts'))
+        title.setStyleSheet('font-weight: bold')
+        layout.addWidget(title)
+        info = QLabel(tr_msg('Other plant templates compared by NPV: each checked concept is simulated standalone with the base run as '
+                             'boundary and valued under every variant of the estimate; the network stays that of the base run.'))
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels([tr_msg('Estimate'), tr_msg('Concept'), tr_msg('Plants')])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setMinimumHeight(90)
+        layout.addWidget(self.table)
+        row = QHBoxLayout()
+        self.buttons = {}
+        for key, text in (('new', tr_msg('New…')), ('edit', tr_msg('Edit…')), ('copy', tr_msg('Copy')), ('delete', tr_msg('Delete'))):
+            self.buttons[key] = QPushButton(text)
+            row.addWidget(self.buttons[key])
+        row.addStretch()
+        layout.addLayout(row)
+        from qgis.PyQt.QtWidgets import QDoubleSpinBox
+        from .utility_functions.plant_concepts import DEFAULT_THRESHOLDS
+        row = QHBoxLayout()
+        self.spins = {}
+        for key, text, suffix, top in (('temp_k', tr_msg('Needs validation: supply temperature below the base by more than'), ' K', 20.0),
+                                       ('hours_pct', tr_msg('in more than'), ' %', 100.0),
+                                       ('heat_pct', tr_msg('of the hours, or heat below the base by more than'), ' %', 100.0)):
+            spin = QDoubleSpinBox()
+            spin.setRange(0.0, top)
+            spin.setDecimals(1)
+            spin.setSuffix(suffix)
+            spin.setValue(DEFAULT_THRESHOLDS[key])
+            self.spins[key] = spin
+            row.addWidget(QLabel(text))
+            row.addWidget(spin)
+        row.addStretch()
+        layout.addLayout(row)
+        self.buttons['new'].clicked.connect(self.newConcept)
+        self.buttons['edit'].clicked.connect(self.editConcept)
+        self.buttons['copy'].clicked.connect(self.copyConcept)
+        self.buttons['delete'].clicked.connect(self.deleteConcept)
+        self.table.itemChanged.connect(self.onChecked)
+        self.table.itemDoubleClicked.connect(lambda _: self.editConcept())
+        self.items: list = []
+        self.reload()
+
+    def reload(self):
+        from .utility_functions.plant_concepts import loadConcepts, versionProblems
+        config = self.dlg.main.config
+        self.items = loadConcepts(config) if config.get('versionName') else []
+        try:
+            problems = {c['name']: p for c, p in versionProblems(self.dlg.main.cur, config['versionName'], self.items)} if self.items else {}
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
+            problems = {}
+        self.problems = problems
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self.items))
+        for r, concept in enumerate(self.items):
+            check = QTableWidgetItem()
+            check.setFlags(check.flags() & ~_editable())
+            check.setCheckState(_checked(concept.get('checked', True)))
+            self.table.setItem(r, 0, check)
+            name = QTableWidgetItem(concept['name'])
+            name.setFlags(name.flags() & ~_editable())
+            plants = QTableWidgetItem(', '.join('{} → {}'.format(f['id'], f['template']) for f in concept['features']))
+            plants.setFlags(plants.flags() & ~_editable())
+            issues = problems.get(concept['name']) or []
+            if issues:
+                text = '; '.join(conceptProblemText(p) for p in issues)
+                for item in (name, plants):
+                    item.setForeground(QColor('#b00020'))
+                    item.setToolTip(tr_msg('Invalid, skipped by the estimate: {}').format(text))
+            self.table.setItem(r, 1, name)
+            self.table.setItem(r, 2, plants)
+        self.table.blockSignals(False)
+        self.table.resizeColumnsToContents()
+
+    def thresholds(self):
+        return {key: spin.value() for key, spin in self.spins.items()}
+
+    def checkedConcepts(self):
+        """[(index from 1, concept)] of the checked concepts without problems"""
+        return [(k, c) for k, c in enumerate(self.items, 1) if c.get('checked', True) and not self.problems.get(c['name'])]
+
+    def save(self):
+        from .utility_functions.plant_concepts import saveConcepts
+        saveConcepts(self.dlg.main.config, self.items)
+        self.reload()
+
+    def onChecked(self, item):
+        if item.column() == 0 and 0 <= item.row() < len(self.items):
+            self.items[item.row()]['checked'] = item.checkState() == Qt.CheckState.Checked
+            self.save()
+
+    def edit(self, concept, others):
+        from .plant_concepts_dialog import PlantConceptDialog
+        from .utility_functions.plant_concepts import detectConceptTemplates
+        dialog = PlantConceptDialog(self.dlg.main.cur, self.dlg.main.config, concept, names_taken=set(others) | {BASE_CONCEPT}, parent=self)
+        if dialog.exec():
+            result = dialog.concept()
+            result['checked'] = concept.get('checked', True)
+            try:
+                detectConceptTemplates(self.dlg.main.cur, self.dlg.main.config, [result])
+            except Exception:
+                QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
+            return result
+        return None
+
+    def newConcept(self):
+        from .utility_functions.plant_concepts import newConcept
+        result = self.edit(newConcept(''), {c['name'] for c in self.items})
+        if result:
+            self.items.append(result)
+            self.save()
+
+    def selected(self):
+        r = self.table.currentRow()
+        return r if 0 <= r < len(self.items) else None
+
+    def editConcept(self):
+        r = self.selected()
+        if r is None:
+            return
+        result = self.edit(self.items[r], {c['name'] for k, c in enumerate(self.items) if k != r})
+        if result:
+            self.items[r] = result
+            self.save()
+
+    def copyConcept(self):
+        from .utility_functions.plant_concepts import copiedConcept
+        r = self.selected()
+        if r is not None:
+            self.items.append(copiedConcept(self.items[r], {c['name'] for c in self.items}))
+            self.save()
+
+    def deleteConcept(self):
+        r = self.selected()
+        if r is None:
+            return
+        answer = QMessageBox.question(self, tr_msg('Plant concepts'), tr_msg('Delete the concept {}?').format(self.items[r]['name']))
+        if answer == QMessageBox.StandardButton.Yes:
+            del self.items[r]
+            self.save()
+
+
+def conceptProblemText(problem):
+    kind, fid, detail = problem
+    if kind == 'missing_plant':
+        return tr_msg('plant {} does not exist').format(fid)
+    if kind == 'missing_template':
+        return tr_msg('template {} of plant {} does not exist').format(detail, fid)
+    return tr_msg('template of plant {} lacks connections {}').format(fid, ', '.join('{}/{}'.format(t, q) for t, q in detail))
 
 
 class ParallelPlot(QWidget):
@@ -325,6 +497,10 @@ class SensitivityResults(QWidget):
         self.table_flips = _table()
         box, self.label_flips = _titled('', self.table_flips)
         splitter.addWidget(box)
+        self.table_concepts = _table()
+        box, self.label_concepts = _titled('', self.table_concepts)
+        self.box_concepts = box
+        splitter.addWidget(box)
         validation = QWidget()
         row = QHBoxLayout(validation)
         row.setContentsMargins(0, 0, 0, 0)
@@ -356,9 +532,12 @@ class SensitivityResults(QWidget):
         self.btn_validate = QPushButton(tr_msg('Validate…'))
         self.btn_validate.setToolTip(tr_msg('Simulate the step of variants of this estimate and compare the result with the forecast'))
         self.btn_validate.clicked.connect(self.validate)
+        self.btn_validate_concept = QPushButton(tr_msg('Validate a concept…'))
+        self.btn_validate_concept.setToolTip(tr_msg('Simulate a plant concept with the network under one variant and compare it with its estimate'))
+        self.btn_validate_concept.clicked.connect(self.validateConcept)
         row.addWidget(self.label, 1)
         row.addWidget(self.label_filter)
-        for button in (self.btn_reset, self.btn_validate, self.btn_map):
+        for button in (self.btn_reset, self.btn_validate, self.btn_validate_concept, self.btn_map):
             row.addWidget(button)
         layout.addLayout(row)
         self.show(loadSaved(dlg.main.config))
@@ -376,6 +555,8 @@ class SensitivityResults(QWidget):
         for button in (self.btn_map, self.btn_reset):
             button.setEnabled(bool(done))
         self.btn_validate.setEnabled(canValidate(analysis) is None and not self.dlg.process_running)
+        from .utility_functions.plant_concepts import analysisConcepts
+        self.btn_validate_concept.setEnabled(analysisConcepts(analysis) is not None and not self.dlg.process_running)
         self.parallel.setAnalysis(analysis if done else None)
         if not done:
             self.label.setText(tr_msg('No sensitivity analysis in this version yet.'))
@@ -394,6 +575,7 @@ class SensitivityResults(QWidget):
         fillVariantTable(self.table_variants, analysis)
         fillFlipTable(self.table_flips, analysis, self.dlg.main.cur)
         fillValidationTable(self.table_validation, analysis)
+        self.box_concepts.setVisible(fillConceptTable(self.table_concepts, self.label_concepts, analysis))
         validationPlot(self.validation_figure.add_subplot(111), analysis)
         self.validation_figure.subplots_adjust(left=0.22, right=0.97, top=0.95, bottom=0.2)
         self.validation_canvas.draw()
@@ -474,6 +656,27 @@ class SensitivityResults(QWidget):
         self.dlg.sensitivity.run = run
         run.startValidation(dict(choices)[text])
 
+    def validateConcept(self):
+        """one (concept, variant) pair simulated with the network in a child version (change plant-concepts D10)"""
+        from .utility_functions.plant_concepts import analysisConcepts
+        analysis = self.analysis
+        if analysis is None or analysisConcepts(analysis) is None or self.dlg.process_running:
+            return
+        names = [c['name'] for c in analysis.get('concepts', [])]
+        variants = [v['name'] for v in analysis['variants'] if (v.get('result') or {}).get('concepts')]
+        pairs = ['{} — {}'.format(c, v) for c in names for v in variants]
+        choice, ok = QInputDialog.getItem(self, tr_msg('Validate a concept'), tr_msg('Concept and variant'), pairs, 0, False)
+        if not ok:
+            return
+        concept_name, variant_name = choice.split(' — ', 1)
+        if QMessageBox.question(self, tr_msg('Validate a concept'), tr_msg(
+                'The concept is simulated with the network in a new child version, about {}. Start?').format(
+                durationText(validationSeconds(self.dlg.main.config)))) != QMessageBox.StandardButton.Yes:
+            return
+        run = SensitivityRun(self.dlg, self.analysis, self.dlg.parameters())
+        self.dlg.sensitivity.run = run
+        run.startConceptValidation(concept_name, variant_name)
+
     def showMap(self):
         from qgis.utils import iface
         from .utility_functions.cost_optimization_layers import showRobustness
@@ -500,6 +703,7 @@ class SensitivityRun(QObject):
         # 'estimate', 'full' or 'validate': the dialog hands a finished run of the last two back (onRunFinished)
         self.phase = analysis.get('mode')
         self.targets: list = []
+        self.concept_target: tuple | None = None
 
     @property
     def config(self):
@@ -555,6 +759,51 @@ class SensitivityRun(QObject):
     @pyqtSlot(object)
     def onPrepared(self, result):
         self.penalty_values, self.roots = result
+        self.concept_evals = {}
+        if self.analysis.get('concept_input'):
+            if self.basis['stages']:
+                self.dlg.log(tr_msg('Plant concepts are not estimated for a run over stages; the variants run without them.'))
+            else:
+                return self.startConcepts()
+        self.nextEstimate()
+
+    # ---------------------------------------------------------------- plant concepts (change plant-concepts D7, D8)
+    def startConcepts(self):
+        from .utility_functions.plant_concepts import basePeriods, collectConcept, prepareRun
+        from .utility_functions.workers import WorkerSimulateFilesAPI
+        config, plugin_dir = dict(self.config), self.main.plugin_dir
+        items, thresholds = self.analysis['concept_input'], self.analysis.get('concept_thresholds')
+        hidden = os.environ.get('DISTRICTS_HIDE_IDA') == '1'
+
+        def run(cur):
+            periods = basePeriods(cur, config)
+            paths = []
+            for item in items:
+                for period_index, period in periods:
+                    paths += [path for _, path in prepareRun(cur, config, plugin_dir, item['index'], item['concept'], period_index, period)]
+            worker = WorkerSimulateFilesAPI(paths, plugin_dir, config, hidden=hidden)
+            errors = []
+            worker.signals.error.connect(errors.append)
+            worker.run()
+            results = [(item, collectConcept(cur, config, item['index'], item['concept'], periods, thresholds)) for item in items]
+            return results, errors, len(paths)
+        self.dlg.log(tr_msg('Plant concepts: {} concepts, standalone simulations of their plants per period of the base run ...').format(len(items)))
+        startTask(self, self.config, run, self.onConcepts, self.onFailed)
+
+    @pyqtSlot(object)
+    def onConcepts(self, result):
+        results, errors, n = result
+        for error in errors:
+            self.dlg.log(error)
+        self.analysis['concepts'] = []
+        for item, (evaluation, check) in results:
+            concept = item['concept']
+            self.concept_evals[concept['name']] = evaluation
+            self.analysis['concepts'].append({'name': concept['name'], 'features': concept['features'], 'check': check})
+            self.dlg.log(tr_msg('  {}: supply temperature low in {:.1f} % of the hours, heat {:+.1f} %{}').format(
+                concept['name'], check['hours_pct'], -check['heat_pct'], tr_msg(', needs validation') if check['flag'] else ''))
+        self.dlg.log(tr_msg('Plant concepts: {} standalone simulations done.').format(n))
+        self.save()
         self.nextEstimate()
 
     def nextEstimate(self):
@@ -564,7 +813,17 @@ class SensitivityRun(QObject):
         parms = variantParameters(self.parms, variant['values'])
         config, settings, prices, basis, values, roots = dict(self.config), self.settings, self.prices, self.basis, self.penalty_values, self.roots
         self.dlg.update_progress(100 * self.k / len(self.analysis['variants']))
-        startTask(self, self.config, lambda cur: estimateVariant(cur, config, parms, settings, prices, basis, values, roots), self.onEstimated, self.onFailed)
+        concepts = dict(self.concept_evals)
+
+        def estimate(cur):
+            result = estimateVariant(cur, config, parms, settings, prices, basis, values, roots)
+            if concepts:
+                from .utility_functions.plant_concepts import conceptNpv
+                # the base design as concept 0 under the same evaluation, so that the concepts compare with it
+                result['concepts'] = {name: conceptNpv(cur, config, parms, settings, prices, basis, values, evaluation)[0]
+                                      for name, evaluation in [(BASE_CONCEPT, None)] + list(concepts.items())}
+            return result
+        startTask(self, self.config, estimate, self.onEstimated, self.onFailed)
 
     @pyqtSlot(object)
     def onEstimated(self, result):
@@ -600,6 +859,9 @@ class SensitivityRun(QObject):
 
     def onRunFinished(self):
         """called by the dialog when a variant's cost optimization has ended: its result, then the base version again"""
+        if self.phase == 'validate' and self.concept_target:
+            self.onConceptValidationRun()
+            return
         if self.phase == 'validate':
             self.onValidationRun()
             return
@@ -671,6 +933,54 @@ class SensitivityRun(QObject):
         if not self.dlg.start(parms, sensitivity=True):
             self.dlg.log(tr_msg('The variant could not be started; the analysis stops.'))
             self.finish()
+
+    def startConceptValidation(self, concept_name, variant_name):
+        self.phase = 'validate'
+        self.concept_target = (concept_name, variant_name)
+        self.targets = []
+        self.dlg.process_running = True
+        self.dlg.updateEnabled()
+        self.active = True
+        try:
+            basis = self.prepareRunSettings()
+            if basis['stages']:
+                raise ValueError(tr_msg('Plant concepts are not validated for a run over stages.'))
+            concept = next(item['concept'] for item in self.analysis.get('concept_input', []) if item['concept']['name'] == concept_name)
+            variant = next(v for v in self.analysis['variants'] if v['name'] == variant_name)
+        except Exception:
+            self.onException()
+            return
+        self.main.cur.execute('SELECT name FROM public.versionhandling;')
+        existing = {row['name'] for row in self.main.cur.fetchall()}
+        parms = variantParameters(self.parms, variant['values'])
+        parms.update(max_iter=0, new_version=validationVersion(self.base_version, existing), start_concept=concept, stages=[])
+        self.run_parms = parms
+        self.dlg.log(tr_msg('Concept {} at variant {} into version {}').format(concept_name, variant_name, parms['new_version']))
+        if not self.dlg.start(parms, sensitivity=True):
+            self.dlg.log(tr_msg('The concept could not be started.'))
+            self.finish()
+
+    def onConceptValidationRun(self):
+        from .utility_functions.plant_concepts import conceptValidation
+        target = self.concept_target
+        if target is None:
+            return
+        concept_name, variant_name = target
+        version = self.run_parms['new_version']
+        try:
+            row = next(r for r in loadCostIterations(dict(self.config, versionName=version)) if r['iteration'] == 0)
+            variant = next(v for v in self.analysis['variants'] if v['name'] == variant_name)
+            check = conceptValidation(concept_name, variant, row, version)
+            self.analysis.setdefault('concept_validations', []).append(check)
+            self.dlg.log(tr_msg('  {} at {}: estimate {} €, simulated {} €, error {} €').format(
+                concept_name, variant_name, money(check['npv_estimate']) if check['npv_estimate'] is not None else '–',
+                money(check['npv_simulated']), money(check['error_eur']) if check['error_eur'] is not None else '–'))
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(), 'Districts', MessageCritical)
+            self.dlg.log(tr_msg('  {} at {}: the run gave no result.').format(concept_name, variant_name))
+        self.concept_target = None
+        self.save()
+        self.loadBase(self.finish)
 
     def onValidationRun(self):
         """iteration 0 of the variant's run, then the lines over a limit in its versions (D4)"""
@@ -810,6 +1120,45 @@ def fillFlipTable(table, analysis, cur):
 
 VALIDATION_HEADERS = ('Variant', 'NPV of the basis design [€]', 'Forecast after the step [€]', 'Simulated NPV [€]', 'Error [€]', 'Error [%]',
                       'Step confirmed', 'Comfort penalties: change [€]', 'Lines over a limit', 'Versions')
+
+
+def fillConceptTable(table, label, analysis):
+    """the plant concepts of an estimate (change plant-concepts D9): per concept the NPV of the base variant, min, median,
+    max over the variants, the share of variants it wins and the deviation flag; the flips named below; False without"""
+    from .utility_functions.plant_concepts import analysisConcepts
+    found = analysisConcepts(analysis)
+    table.setRowCount(0)
+    if not found:
+        return False
+    stats, info = found
+    headers = [tr_msg('Concept'), tr_msg('NPV base variant [€]'), tr_msg('Minimum [€]'), tr_msg('Median [€]'), tr_msg('Maximum [€]'),
+               tr_msg('Lowest NPV in [% of the variants]'), tr_msg('Standalone estimate')]
+    table.setColumnCount(len(headers))
+    table.setHorizontalHeaderLabels(headers)
+    for row in stats['rows']:
+        k = table.rowCount()
+        table.insertRow(k)
+        check = (info.get(row['name']) or {}).get('check') or {}
+        if row['name'] == BASE_CONCEPT:
+            note = tr_msg('base run')
+        elif check.get('flag'):
+            note = tr_msg('needs validation (supply temperature low in {:.1f} % of the hours, heat {:+.1f} %)').format(check.get('hours_pct', 0), -check.get('heat_pct', 0))
+        else:
+            note = tr_msg('within the thresholds')
+        values = [tr_msg(row['name']) if row['name'] == BASE_CONCEPT else row['name'], money(row['base']), money(row['min']), money(row['median']),
+                  money(row['max']), '{:.0f}'.format(row['wins_pct']), note]
+        for col, value in enumerate(values):
+            item = QTableWidgetItem(value)
+            item.setFlags(item.flags() & ~_editable())
+            if check.get('flag'):
+                item.setForeground(QColor('#a05000'))
+            table.setItem(k, col, item)
+    table.resizeColumnsToContents()
+    flips = '; '.join(tr_msg('{}: {} instead of {}').format(name, best, base) for name, best, base in stats['flips'])
+    label.setText(tr_msg('Plant concepts: each simulated standalone with the base run as boundary; pipes, network pumps, losses and '
+                         'comfort penalties are those of the base run.') + ' ' +
+                  (tr_msg('The best concept changes in: {}').format(flips) if flips else tr_msg('The best concept is the same in every variant.')))
+    return True
 
 
 def fillValidationTable(table, analysis):

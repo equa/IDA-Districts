@@ -4,6 +4,7 @@ from .utility_functions.db import getDBColumnInfo, ensureMaterialMechanicalColum
 from .ai.access import ensureAiSettingsTable
 from .utility_functions.debug_log import dprint
 from .utility_functions.economic_data import dropBundleCostColumns, ensureEconomicTables, ensurePipeCostColumns
+from .utility_functions.feature_boundaries import ensureBoundaryColumns
 from .utility_functions.ground_collectors import ensureGroundCollectorTables, ensureLineColumns
 from .utility_functions.statics_db import ensureStaticsParameters, ensureStaticsTables
 
@@ -51,5 +52,7 @@ def upgradeProjectDB(cur):
     ensureAiSettingsTable(cur)
     #ground collector resources and their line types
     ensureGroundCollectorTables(cur)
+    #boundary source of the connections (constant, source file, latest run) for invoked features
+    ensureBoundaryColumns(cur)
     
     

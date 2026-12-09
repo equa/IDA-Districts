@@ -1110,6 +1110,15 @@ class CostOptimizationRun(QObject):
             except Exception:
                 self.onException()
                 return
+        if self.parms.get('start_concept'):
+            # validation of a plant concept: its plants on their templates before the first build (plant-concepts D10)
+            try:
+                from .utility_functions.plant_concepts import applyConcept
+                applyConcept(self.cur, self.config, self.parms['start_concept'])
+                self.dlg.log(tr_msg('Plant concept {}: its plants on their templates.').format(self.parms['start_concept']['name']))
+            except Exception:
+                self.onException()
+                return
         self.periods = self.parms['periods']
         if not self.periods['annual']:
             self.dlg.log(tr_msg('Weeks from {}').format(', '.join(str(d[0].date()) for d in self.periods['periods'])))

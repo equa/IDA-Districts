@@ -117,6 +117,12 @@ class EnergyUseDialog(QDialog):
                 elif entryKey(entry) in conflicts:
                     item.setForeground(QBrush(QColor('#a05000')))
                     item.setToolTip(tr_msg('The component is also in the network pump list: its power would be counted twice.'))
+                elif entry.get('concept_only'):
+                    # a template only plant concepts use (change plant-concepts D11)
+                    font = item.font()
+                    font.setItalic(True)
+                    item.setFont(font)
+                    item.setToolTip(tr_msg('Only plant concepts use this template; no plant of the version buys energy with it.'))
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
         lines = [tr_msg('{} template {}: component {} no longer exists.').format(tr('@default', e['feature']), e['template'], e['component'])

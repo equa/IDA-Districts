@@ -162,6 +162,13 @@ say what each git command does before you run it.
   (change sensitivity-validation): the estimate saves each variant's `steps`; "Validate…" runs a cost optimization with
   `max_iter = 0` and `start_steps` (written by `cost_optimization.applySteps`) into `<version>_v<k>`; `validationResult`,
   `validationLimits` (`CostModel.limitLines`) and `validationPlot` compare it with the forecast.
+- Plant concepts (change plant-concepts): `utility_functions/feature_boundaries.py` (boundary source of a connection:
+  columns `boundary_*` of `public.connections` by `upgrade.py`, dialog `boundary_sources_dialog.py`; an invoked wrapper's
+  `PMT2mux` bound to a SOURCE-FILE of a generated `.prn` instead of its constant, a run's mass flow with the opposite
+  sign), `utility_functions/plant_concepts.py` (`versions/<version>/plant_concepts.json`, layout check, standalone runs in
+  `versions/<version>/plant_concepts/`, deviation check, crossing with the variants, `feature_parameters.json` of a
+  validation version, which `invokeOneFeature` merges), `plant_concepts_dialog.py`, the section and run in
+  `sensitivity_widget.py`; `evaluateVersion(..., concept=)` swaps the plants' components and energy.
 - AI connection (change ai-mcp-connection): `districts/mcp/` holds the bridge in QGIS (`bridge.py`, opt-in
   menu action, `districts_mcp.json` with port and token in the QGIS profile), the tool registry
   (`tools.py`, each read tool on a rolled-back transaction), the guidance (`guidance.py`, `wiki_map.json`: workflow

@@ -7,6 +7,7 @@ import os
 import shutil
 from qgis.PyQt.QtCore import QRunnable, pyqtSlot
 from qgis.PyQt.QtWidgets import QDialog
+from .feature_boundaries import BoundaryError, applyBoundarySources
 from ..boreholes import getTransformedBoreholeInfo
 from .compat import MessageCritical, MessageInfo
 from .db import dbConnect
@@ -236,9 +237,10 @@ def substituteFields(expression,fields):
         expression=expression.replace('"'+field+'"',str(fields[field]))
     return expression
 
-def invokeOneFeature(dlg,idx,cur,config,type,invoked,parmRun=False,saveParmRunResults=False,parallize=False,signals=False):
+def invokeOneFeature(dlg,idx,cur,config,type,invoked,parmRun=False,saveParmRunResults=False,parallize=False,signals=False,template_override=None,extra_replace=None):
     """Invoke the selected feature. Copy the files from the templates to ida_mosim\\invoked_"feature"s
-        If dlg is not given the id is the idx"""    
+        If dlg is not given the id is the idx. template_override (template id) and extra_replace (replaceDict values
+        over the mapped ones) invoke a plant concept without changing the version (change plant-concepts)"""    
     dprint('idx='+str(idx))
     if idx !=-1:
         if dlg and not saveParmRunResults:
@@ -258,6 +260,9 @@ def invokeOneFeature(dlg,idx,cur,config,type,invoked,parmRun=False,saveParmRunRe
         sql="""SELECT f.template, t.template_name, t.conn_bundle_type 
             FROM "{}".{}s f,{}_templates t 
             WHERE f.template=t.template AND f.id={};""".format(config['versionName'],type,type,id) # nosec B608
+        if template_override is not None:
+            sql="""SELECT t.template, t.template_name, t.conn_bundle_type FROM {}_templates t
+                WHERE t.template={} AND EXISTS (SELECT 1 FROM "{}".{}s f WHERE f.id={});""".format(type,int(template_override),config['versionName'],type,id) # nosec B608
         dprint(sql)
         cur.execute(sql)
         type_old=""
@@ -355,7 +360,24 @@ def invokeOneFeature(dlg,idx,cur,config,type,invoked,parmRun=False,saveParmRunRe
             
             dprint(replaceDict)
             
+            # parameter values of a plant concept in a validation version (change plant-concepts D10)
+            from .plant_concepts import loadFeatureParameters
+            for macro,models in loadFeatureParameters(config).get((type,int(id)),{}).items():
+                for model,values in models.items():
+                    replaceDict.setdefault(macro,{}).setdefault(model,{}).update(values)
+            for macro,models in (extra_replace or {}).items():
+                for model,values in models.items():
+                    replaceDict.setdefault(macro,{}).setdefault(model,{}).update(values)
             CopyTemplateFiles(source_dir=dir_template,source_name=template_name,target_dir=dir,target_name=type.capitalize()+'_'+id,update_sensors=True,type=type,template=str(feature['template']),id=id,cur=cur,config=config,replaceDict=replaceDict,parmRun=parmRun,update_sf=True)
+            # a connection with a file or the latest run as boundary reads a generated .prn (change plant-concepts)
+            try:
+                if template_override is None:  # a concept binds its own boundary afterwards
+                    applyBoundarySources(cur,config,type,id)
+            except BoundaryError as e:
+                if signals:
+                    signals.error.emit(tr_msg("Boundary of feature {}: {}").format(id,e))
+                else:
+                    iface.messageBar().pushMessage(tr_msg("Error"),tr_msg("Boundary of feature {}: {}").format(id,e),level=MessageCritical)
             dir+="\\"+type.capitalize()+"_"+id+"\\"
             f_idc=dir+type.capitalize()+"_"+id+".idc"
             f_idm=dir+type.capitalize()+"_"+id+".idm"

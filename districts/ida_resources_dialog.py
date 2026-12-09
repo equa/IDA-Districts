@@ -480,6 +480,10 @@ class ConnectionsDialog(QDialog):
         layout_buttons_table.addWidget(self.btn_add)
         self.btn_delete=QPushButton(tr('@default','delete'))
         layout_buttons_table.addWidget(self.btn_delete)
+        from .utility_functions.translations import tr_msg
+        # the boundary source of invoked features (change plant-concepts): its own dialog, saved apart from this table
+        self.btn_boundaries=QPushButton(tr_msg('Boundary sources…'))
+        layout_buttons_table.addWidget(self.btn_boundaries)
         
         #Table
         layout_table = QHBoxLayout() 

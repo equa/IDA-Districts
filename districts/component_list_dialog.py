@@ -114,6 +114,12 @@ class ComponentListDialog(QDialog):
                 if entry.get('missing'):
                     item.setForeground(QBrush(QColor('gray')))
                     item.setToolTip(tr_msg('The component no longer exists in the template; it is not costed.'))
+                elif entry.get('concept_only'):
+                    # a template only plant concepts use (change plant-concepts D11)
+                    font = item.font()
+                    font.setItalic(True)
+                    item.setFont(font)
+                    item.setToolTip(tr_msg('Only plant concepts use this template; no plant of the version is costed with it.'))
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
         self.log.setPlainText('\n'.join(tr_msg('{} template {}: component {} no longer exists.').format(tr('@default', e['feature']), e['template'], e['component'])

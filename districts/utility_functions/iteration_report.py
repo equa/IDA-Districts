@@ -825,6 +825,7 @@ def sensitivitySection(report, analysis, catalog, rows=()):
         tr_msg('Operating costs [€]'), tr_msg('Comfort penalties [€]'), tr_msg('Lines changed by the step'), tr_msg('Lines different from the base')]
     note = '<p class="note">{}</p>'.format(esc(tr_msg('The NPV after the step is a forecast of the cost model, not the NPV of a design optimized anew.')))         if analysis['mode'] == 'estimate' else ''
     report.section(tr_msg('Variants'), table(headers, variant_rows) + note, 3)
+    conceptSection(report, analysis)
     validationSection(report, analysis)
 
     columns = flipColumns(analysis)
@@ -1145,6 +1146,46 @@ def partStatus(rows):
         for g in zero & {'customer_energy'}:
             status[g] = tr_msg('not counted: system boundary network operator')
     return status
+
+
+def conceptSection(report, analysis):
+    """the plant concepts of an estimate crossed with its variants (change plant-concepts D9)"""
+    from .plant_concepts import analysisConcepts
+    found = analysisConcepts(analysis)
+    if not found:
+        return
+    stats, info = found
+    rows = []
+    for row in stats['rows']:
+        concept = info.get(row['name']) or {}
+        check = concept.get('check') or {}
+        plants = ', '.join(tr_msg('plant {} on template {}').format(f['id'], f['template']) for f in concept.get('features', []))
+        flag = tr_msg('needs validation') if check.get('flag') else ''
+        deviation = '{:.1f} / {:+.1f}'.format(check.get('hours_pct', 0.0), -check.get('heat_pct', 0.0)) if check else ''
+        rows.append([row['name'], plants, round(row['base']), round(row['min']), round(row['median']), round(row['max']),
+                     '{:.0f}'.format(row['wins_pct']), deviation, flag])
+    headers = [tr_msg(h) for h in ('Concept', 'Plants', 'NPV base variant [€]', 'Minimum [€]', 'Median [€]', 'Maximum [€]',
+                                   'Lowest NPV in [% of the variants]', 'Supply temperature low [% of hours] / heat [%]', 'Standalone estimate')]
+    flips = [[name, best, base] for name, best, base in stats['flips']]
+    report.section(tr_msg('Plant concepts'), '<p>{}</p>'.format(esc(tr_msg(
+        'Each concept gives plants of the version other templates. Its plants were simulated standalone with the base run as boundary at '
+        'every connection (per representative period of the base run); their components, maintenance and bought energy replace those of '
+        'the base plants. Pipes, trench, network pumps, losses and comfort penalties are those of the base run: a concept that does not '
+        'reach the supply temperature or heat of the base run is marked "needs validation" and should be simulated with the network.'))) +
+        table(headers, rows, numeric={2, 3, 4, 5}) +
+        (table([tr_msg('Variant'), tr_msg('Lowest NPV'), tr_msg('Lowest NPV of the base variant')], flips) if flips else
+         '<p class="note">{}</p>'.format(esc(tr_msg('The concept with the lowest NPV is the same in every variant.')))) + conceptValidationTable(analysis), 3)
+
+
+def conceptValidationTable(analysis):
+    """the (concept, variant) pairs simulated with the network, against their estimate (plant-concepts D10)"""
+    checks = analysis.get('concept_validations') or []
+    if not checks:
+        return ''
+    rows = [[c['concept'], c['variant'], c['version'], '' if c['npv_estimate'] is None else round(c['npv_estimate']), round(c['npv_simulated']),
+             '' if c['error_eur'] is None else round(c['error_eur']), '' if c['error_pct'] is None else '{:+.2f}'.format(c['error_pct'])] for c in checks]
+    headers = [tr_msg(h) for h in ('Concept', 'Variant', 'Version', 'Estimated NPV [€]', 'Simulated NPV [€]', 'Error [€]', 'Error [%]')]
+    return '<h4>{}</h4>'.format(esc(tr_msg('Concepts simulated with the network'))) + table(headers, rows, numeric={3, 4, 5})
 
 
 def validationSection(report, analysis):

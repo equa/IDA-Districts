@@ -936,9 +936,15 @@ class Districts:
             dlg.btn_cancel.clicked.connect(lambda: closeDialog(dlg))
             dlg.btn_delete.clicked.connect(lambda: deleteTableRowTrace(dlg,True))
             dlg.btn_add.clicked.connect(lambda: addConnectionsTableRow(dlg,dropdowns,0,self.cur))
+            dlg.btn_boundaries.clicked.connect(lambda: self.showBoundarySources(dlg))
             showConnectionsContent(dlg,dropdowns,self.conn,self.cur)         
             dlg.tableWidget.itemChanged.connect(dlg.changedItem)
             dlg.show()
+
+    def showBoundarySources(self, parent):
+        from .boundary_sources_dialog import BoundarySourcesDialog
+        self.dlg_boundarySources = BoundarySourcesDialog(self.conn, self.cur, self.config['pathProjects'] + self.config['projectName'], parent)
+        self.dlg_boundarySources.show()
 
     def showImportMeasurements(self):                  
         if self.conn:

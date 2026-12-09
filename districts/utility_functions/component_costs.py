@@ -101,9 +101,27 @@ def overrideFor(scenario, name, fid):
     return best
 
 
-def componentItems(cur, config, scenario, sources, times, data=None):
+def conceptFeatures(features, mapped, concept):
+    """the features by template and the mapped parameters with a plant concept's plants moved to their concept template
+    and the concept's parameter values over the mapped ones (plant-concepts D7); concept {fid: {'template': folder,
+    'parameters': {component: {parameter: value}}}}"""
+    if not concept:
+        return features, mapped
+    moved = {key: [fid for fid in fids if not (key[0] == 'energy_plant' and fid in concept)] for key, fids in features.items()}
+    mapped = {feature: dict(values) for feature, values in mapped.items()}
+    for fid, change in concept.items():
+        moved.setdefault(('energy_plant', change['template']), []).append(fid)
+        own = {comp: dict(values) for comp, values in (mapped['energy_plant'].get(fid) or {}).items()}
+        for comp, values in (change.get('parameters') or {}).items():
+            own.setdefault(comp, {}).update(values)
+        mapped['energy_plant'][fid] = own
+    return moved, mapped
+
+
+def componentItems(cur, config, scenario, sources, times, data=None, concept=None):
     """({('component', entry name): item}, summary): one investment item per entry, its cost the sum over the features of
-    its template; the summary per entry for the start check and the reports (D3, D8)"""
+    its template; the summary per entry for the start check and the reports (D3, D8); concept: plants of a plant concept
+    on their concept template (plant-concepts D7)"""
     schema = config['versionName']
     data = data if data is not None else ensureComponentList(config, projectTemplateNames(cur))
     entries = [e for e in data.get('entries', []) if not e.get('missing')]
@@ -112,6 +130,7 @@ def componentItems(cur, config, scenario, sources, times, data=None):
     features = featuresByTemplate(cur, schema)
     parameters = templateParameterSets(config, data)
     mapped = {feature: mappedParameters(cur, schema, feature) for feature in FEATURE_TABLES}
+    features, mapped = conceptFeatures(features, mapped, concept)
     peaks = plantPeaks(cur, schema, sources, times) if times and any((e.get('size') or {}).get('source') == 'peak' for e in entries) else {}
     types = scenario.get('components') or {}
     factor = float((scenario.get('cost_factors') or {}).get('components', 1.0))

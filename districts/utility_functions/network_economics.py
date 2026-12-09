@@ -190,14 +190,28 @@ def periodSources(cur, config):
     return ks, {h: w for _, h, w in periods['hours']}, periods
 
 
-def energyBasis(cur, config, sources, times, weights, shape, scenario, masks, seq_values, hours):
+def conceptSeries(series, concept_energy, times):
+    """the energy series with the replaced plants' ones taken from a concept's standalone runs (plant-concepts D7):
+    concept_energy {fid: {carrier: (hours of the year, W)}}, interpolated to the steps"""
+    if not concept_energy:
+        return series
+    year_start = datetime.datetime(times[0].year, 1, 1)
+    at = np.array([(t - year_start).total_seconds() / 3600 for t in times])
+    result = {key: value for key, value in series.items() if not (key[0] == 'energy_plant' and key[1] in concept_energy)}
+    for fid, carriers in concept_energy.items():
+        for carrier, (hours, power) in carriers.items():
+            result[('energy_plant', fid, carrier)] = np.interp(at, np.asarray(hours, dtype=float), np.asarray(power, dtype=float))
+    return result
+
+
+def energyBasis(cur, config, sources, times, weights, shape, scenario, masks, seq_values, hours, concept_energy=None):
     """None without energy results; else {'costs': energyCosts, 'boundary', 'losses': {'heat', 'cold'} € of year 0 of the
     pipe heat flows priced with the marginal plant (the price curves where a pair has none), 'marginal_hours': {fid: h/a},
     'curve_hours': h/a priced with the curves, 'plant_heat': {fid: kWh/a exchanged with the network}} (plant-energy-costs D5, D6)"""
     schema = config['versionName']
     n = len(times)
     index = {t: k for k, t in enumerate(times)}
-    series = energySeries(cur, schema, sources, index, n)
+    series = conceptSeries(energySeries(cur, schema, sources, index, n), concept_energy, times)
     if not series:
         return None
     sc = scenario['scenario']
@@ -232,9 +246,11 @@ def energyBasis(cur, config, sources, times, weights, shape, scenario, masks, se
             'curve_hours': sum(weights[k] for k in curve_steps), 'threshold_pct': threshold, 'plant_heat': plant_heat}
 
 
-def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None):
+def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None, concept=None):
     """Economic evaluation of the loaded version. Returns {'missing': [...]} or {'short': days} without results of a
-    full year or of a period run, otherwise the investment, energy, NPV and checks."""
+    full year or of a period run, otherwise the investment, energy, NPV and checks. concept: a plant concept's estimate
+    {'plants': {fid: {'template', 'parameters'}}, 'energy': {fid: {carrier: (hours, W)}}}: its plants' components and
+    energy replace the base plants', the network stays the base run's (plant-concepts D7)"""
     schema = config['versionName']
     # a scenario given as data: a variant of the sensitivity analysis (cost-sensitivity D2)
     scenario = scenario_id if isinstance(scenario_id, dict) else loadScenario(cur, scenario_id)
@@ -273,7 +289,7 @@ def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None):
     no_trench = surfacesWithoutTrenchCosts(scenario, trench)
     # the equipment of plants and substations (component-costs D3, D4)
     from .component_costs import componentItems
-    component_items, component_summary = componentItems(cur, config, scenario, sources, times)
+    component_items, component_summary = componentItems(cur, config, scenario, sources, times, concept=(concept or {}).get('plants'))
     items.update(component_items)
     _, conn_types = plantModes(cur, schema)
 
@@ -390,7 +406,7 @@ def evaluateVersion(cur, config, scenario_id, settings, profile_dir=None):
     energy = {key: value / years_simulated for key, value in energy.items()}
     shape_steps = [h.get('shape', 1.0) for h in hours] if run else ([profile[h['hour'] % len(profile)] for h in hours] if profile else None)
     basis = energyBasis(cur, config, sources, times, [h['weight'] / years_simulated for h in hours], shape_steps, scenario, masks,
-                        seq_values, hours)
+                        seq_values, hours, concept_energy=(concept or {}).get('energy'))
     # with energy results the NPV contains the energy the plants (and customers) buy instead of the priced pipe losses;
     # a carrier counted there without a price would make that energy, and with it the losses, free: then the pipe
     # losses are priced with the curves again (cost-sensitivity D10)
