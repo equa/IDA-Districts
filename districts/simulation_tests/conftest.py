@@ -20,6 +20,7 @@ Options:
     --update-references     store the footprints of this run as reference values
     --sim-rtol / --sim-atol tolerances of the comparison with the references (default 1e-3 / 1e-3)
     --keep-sim-files        keep the work folders (default: kept only for failed cases)
+    --sim-show-ida          show the IDA Districts windows (default: IDA runs hidden, -W hidden)
     --store-results         store the footprints in the DB table test_results (like the former script);
                             env DISTRICTS_SIM_DB_HOST/_PORT/_USER/_PASSWORD/_NAME (default component_testing)
 """
@@ -37,6 +38,7 @@ import pytest
 DEFAULT_CASES = "C:\\EQUA\\Projekte\\districts\\testing"
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_simulation.py")
 REFERENCE_SUFFIX = ".reference.json"
+ENV_HIDE = "DISTRICTS_HIDE_IDA"  # as in utility_functions/hidden_simulation.py
 
 
 def pytest_addoption(parser):
@@ -48,6 +50,7 @@ def pytest_addoption(parser):
     group.addoption("--sim-atol", type=float, default=1e-3)
     group.addoption("--update-references", action="store_true")
     group.addoption("--keep-sim-files", action="store_true")
+    group.addoption("--sim-show-ida", action="store_true")
     group.addoption("--store-results", action="store_true")
     group.addoption("--sim-districts-path", default=os.environ.get(
         "DISTRICTS_TEST_PATH_DISTRICTS", "C:\\Program Files (x86)\\IDA Districts"))
@@ -97,8 +100,14 @@ class SimulationPool:
         log_file = os.path.join(work_dir, "runner.log")
         cmd = [sys.executable, RUNNER, model, work_dir, result_file, self.config.getoption("--sim-districts-path")]
         timeout = self.config.getoption("--sim-timeout")
+        # IDA Districts without its window unless --sim-show-ida (inherited by the IDA the runner starts)
+        env = dict(os.environ)
+        if self.config.getoption("--sim-show-ida"):
+            env.pop(ENV_HIDE, None)
+        else:
+            env[ENV_HIDE] = "1"
         with open(log_file, "w") as log:
-            process = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)  # nosec B603
+            process = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env)  # nosec B603
             self.processes[case] = process
             try:
                 process.wait(timeout=timeout)

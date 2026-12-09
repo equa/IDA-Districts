@@ -211,7 +211,8 @@ say what each git command does before you run it.
   (`simulation_tests/pack_case.py`: the footprint of the replaced or donor
   case is carried over and its references checked; the cases simulate a
   full year, `pack_case.py --period` changes it in a packed case); new
-  references then with `--update-references`.
+  references then with `--update-references`. IDA runs hidden there unless
+  `--sim-show-ida`.
 - `test_static_mypy.py` runs mypy (`districts/mypy.ini`) against the known
   findings in `test/mypy_baseline.txt`; `test_messages.py` checks that every
   `tr_msg` text and every entry of `districts_en.ts` is translated in each
