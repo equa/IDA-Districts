@@ -1,5 +1,5 @@
 # coding=utf-8
-"""Cost optimization (OpenSpec change cost-optimization) on a project from the template dynamic_optimization (skipped
+"""Cost optimization (OpenSpec change cost-optimization) on a project from the template network_extension (skipped
 without it): example pipe costs, the outputs, the dialog with three one-day weeks and max. 2 iterations in a new child
 version; iteration 0 as reference, rows with NPV and model error, the child version with the pipes of the best
 iteration, the parent unchanged.

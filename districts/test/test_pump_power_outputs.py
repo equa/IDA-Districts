@@ -1,6 +1,6 @@
 # coding=utf-8
 """Pump power and room setpoint outputs (OpenSpec change pump-power-outputs) on a project from the template
-dynamic_optimization (skipped without it): request the outputs, the pump list of the project, the outputs in the
+network_extension (skipped without it): request the outputs, the pump list of the project, the outputs in the
 templates, build, simulate 1 January, load the results.
 
     python -m pytest test/test_pump_power_outputs.py -v -s

@@ -1,7 +1,7 @@
 # coding=utf-8
 """Long tests of the cost optimization (OpenSpec change cost-optimization, D11), only with DISTRICTS_TEST_ANNUAL=1:
 the NPV of three representative weeks against the NPV of an annual simulation (reported, no bound yet), and an
-annual optimization of base1 of the template dynamic_optimization. The low-temperature version of the sample is
+annual optimization of base1 of the template network_extension. The low-temperature version of the sample is
 skipped until the IDA Districts sample contains it.
 
     set DISTRICTS_TEST_ANNUAL=1
@@ -78,4 +78,4 @@ class TestCostOptimizationAnnual:
         plugin = co.plugin
         plugin.cur.execute("SELECT 1 FROM information_schema.schemata WHERE schema_name = %s;", (LT_VERSION,))
         if not plugin.cur.fetchone():
-            pytest.skip('the IDA Districts sample dynamic_optimization has no low-temperature version {} yet'.format(LT_VERSION))
+            pytest.skip('the IDA Districts sample network_extension has no low-temperature version {} yet'.format(LT_VERSION))

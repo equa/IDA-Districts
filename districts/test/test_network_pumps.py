@@ -80,8 +80,8 @@ def test_low_temperature_sample():
     assert network_pumps(root, 'energy_plant', '2_borehole field') == []
 
 
-def test_pressure_holding_pump_of_the_dynamic_optimization_sample():
-    assert network_pumps(sample('dynamic_optimization'), 'energy_plant', '2_topup') == ['PUMP']
+def test_pressure_holding_pump_of_the_network_extension_sample():
+    assert network_pumps(sample('network_extension'), 'energy_plant', '2_topup') == ['PUMP']
 
 
 # ---------------------------------------------------------------- pump list

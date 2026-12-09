@@ -1,6 +1,6 @@
 # coding=utf-8
 """Dynamic pipe sizing and hydraulic balancing (dynamic_pipe_sizing.py) started directly, without a reference run, on
-a project created from the template dynamic_optimization (skipped without it; see test_dynamic_optimization.py): the
+a project created from the template network_extension (skipped without it; see test_dynamic_optimization.py): the
 pair 1/2 suggested, the periods of the version as defaults (then 1 January), the sizing in a new child version, the
 iteration layers and table, the table again after reopening the dialog, the layers removed by loading a version.
 

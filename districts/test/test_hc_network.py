@@ -1,7 +1,7 @@
 # coding=utf-8
 """The IDA Districts sample hc_network (heating 1/3 on all lines, cooling 2/4 on the lines with four pipes): create the
 project from the template, build the network model, simulate and load the results. The dynamic pipe sizing is tested
-on the template dynamic_optimization (test_dynamic_optimization.py): this sample has only a flow-controlled plant and
+on the template network_extension (test_dynamic_optimization.py): this sample has only a flow-controlled plant and
 no pressure-holding one, so its network pressure loss is negative at every time step.
 
 The template is taken from the IDA Districts installation (<pathDistricts>\\Samples\\districts\\hc_network).

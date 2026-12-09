@@ -1,6 +1,6 @@
 # coding=utf-8
 """Representative periods (OpenSpec change representative-periods) on a project from the template
-dynamic_optimization (skipped without it): the periods widget with three one-day weeks, the period run (simulate, load and
+network_extension (skipped without it): the periods widget with three one-day weeks, the period run (simulate, load and
 keep three times), periods.json, the dates of the version restored, a second run, the economic evaluation from the
 kept weeks.
 

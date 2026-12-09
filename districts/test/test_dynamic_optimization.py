@@ -1,5 +1,5 @@
 # coding=utf-8
-"""Dynamic pipe sizing on the template dynamic_optimization (an IDA Districts sample, <pathDistricts>\\Samples\\districts;
+"""Dynamic pipe sizing on the template network_extension (an IDA Districts sample, <pathDistricts>\\Samples\\districts;
 skipped without it): one water circuit (pair 1/2), two energy plants
 (a flow-controlled heat source and a pressure-holding top-up plant). Create the project from the template, then a
 reference run (iteration 0) of 1 January in a new child version, then the sizing as a second start
@@ -30,7 +30,7 @@ from .test_workflow import delete_project, project_name_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ida]
 
-TEMPLATE = 'dynamic_optimization'
+TEMPLATE = 'network_extension'
 PAIRS = [(1, 2, 70.0, 30.0)]
 MAX_ITER = int(os.environ.get('DISTRICTS_TEST_DYNOPT_MAX_ITER', '2'))
 TIMEOUT = int(os.environ.get('DISTRICTS_TEST_DYNOPT_TIMEOUT', '7200'))

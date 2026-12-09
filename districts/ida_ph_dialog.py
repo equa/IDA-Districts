@@ -11,6 +11,8 @@ from .utility_functions.translations import tr, tr_msg
 from .utility_functions.utility import get_districts_plugin_dir, standardizePath
 from .utility_functions.debug_log import dprint
 
+REMOVED_TEMPLATES = {'dynamic_optimization'}
+
 
 class IDA_Districts_NameDialog(QDialog):
     def __init__(self,title,label_text,old_input,old_description):
@@ -244,7 +246,9 @@ class NewProjectDlg(QDialog):
         
         templates_ida_dir = os.path.join(self.config['pathDistricts'], 'Samples','districts')
         try:
-            templates_ida =[folder for folder in os.listdir(templates_ida_dir) if os.path.isdir(os.path.join(templates_ida_dir, folder))]
+            # an IDA update does not delete the folders of removed samples
+            templates_ida =[folder for folder in os.listdir(templates_ida_dir) if os.path.isdir(os.path.join(templates_ida_dir, folder))
+                            and folder not in REMOVED_TEMPLATES]
         except Exception:
             templates_ida=[]
 
