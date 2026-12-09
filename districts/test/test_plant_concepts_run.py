@@ -15,6 +15,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from districts.utility_functions.sensor_signals import copyTemplateSensors
+
 from .conftest import wait, wait_until
 from .test_dynamic_optimization import TIMEOUT, create_dynopt_project, skip_without_template
 from .test_workflow import delete_project, project_name_for
@@ -66,6 +68,8 @@ def copy_template(plugin, source, target, replace):
     cur.execute("""INSERT INTO public.energy_plant_templates (id, template, template_name, conn_bundle_type, description)
         VALUES ((SELECT coalesce(max(id), 0) + 1 FROM public.energy_plant_templates), %s, %s, %s, %s);""",
                 (target[0], target[1], row['conn_bundle_type'], row['description']))
+    # as the template dialog's 'save as': the copy's controller reads the same network sensor as the original
+    copyTemplateSensors(cur, 2, source[0], target[0])
 
 
 def concept_pair(variant):

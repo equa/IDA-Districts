@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from districts.utility_functions.feature_boundaries import (
-    applyBoundarySources, connectionIdent, featureConnections, hourOfYear, invokedWrapperPath, readModel,
+    applyBoundarySources, connectionIdent, featureConnections, hourOfYear, invokedWrapperPath, loadPrnData, readModel,
 )
 from districts.utility_functions.invoke import invokeOneFeature
 from districts.utility_functions.network_pumps import prnColumns
@@ -66,7 +66,7 @@ def standalone_check(plugin, errors):
     path = output_file(os.path.join(folder, name))
     with open(path) as handle:
         columns = prnColumns(handle.readline())
-    data = np.loadtxt(path, skiprows=1, ndmin=2)
+    data = loadPrnData(path)
     hours = data[:, 0]
     peak = max(np.max(np.abs(data[:, columns['mdot_{}'.format(c['conn_seq'])]])) for c in conns)
     checked = 0

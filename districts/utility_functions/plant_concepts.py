@@ -231,7 +231,7 @@ def prepareRun(cur, config, plugin_dir, k, concept, period_index=None, period=No
 def readOutput(folder, pattern):
     """(columns {lower name: index}, data) of the newest output file matching pattern under folder, None without"""
     import glob
-    import numpy as np
+    from .feature_boundaries import loadPrnData
     from .network_pumps import prnColumns
     found = glob.glob(os.path.join(folder, '**', pattern), recursive=True)
     if not found:
@@ -239,7 +239,7 @@ def readOutput(folder, pattern):
     path = max(found, key=os.path.getmtime)
     with open(path, encoding='utf-8', errors='replace') as handle:
         columns = prnColumns(handle.readline())
-    return columns, np.loadtxt(path, skiprows=1, ndmin=2)
+    return columns, loadPrnData(path)
 
 
 def plantEnergy(output, entries):

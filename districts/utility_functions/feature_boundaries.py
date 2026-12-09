@@ -4,6 +4,7 @@ a source file (IDA .prn, columns picked by name) or the latest simulation run of
 time-series source reads a generated .prn (hour of the year, flow, temperature) through a SOURCE-FILE in its wrapper
 model; the templates in the project stay unchanged. No Qt here."""
 import datetime
+import io
 import locale
 import os
 import re
@@ -84,6 +85,18 @@ def prnHeader(path):
     return []
 
 
+# IDA writes a three-digit exponent without its E (Fortran style: -4.47202+103)
+_EXPONENT_WITHOUT_E = re.compile(r'(?<=[0-9.])([+-]\d{3})(?=\s|$)', re.MULTILINE)
+
+
+def loadPrnData(path):
+    """the numbers of an IDA .prn below its header line, one row per line"""
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        handle.readline()
+        text = _EXPONENT_WITHOUT_E.sub(r'E\1', handle.read())
+    return np.loadtxt(io.StringIO(text), ndmin=2)
+
+
 def readPrnColumns(path, col_flow, col_temp):
     """(hours, flow, temp) of a .prn: the first column is the hour of the year, the others picked by header name"""
     names = prnHeader(path)
@@ -91,7 +104,7 @@ def readPrnColumns(path, col_flow, col_temp):
     missing = [c for c in (col_flow, col_temp) if not c or c.lower() not in lower]
     if missing:
         raise BoundaryError('column {} not in {}'.format(', '.join(str(m) for m in missing), path))
-    data = np.loadtxt(path, skiprows=1, ndmin=2)
+    data = loadPrnData(path)
     return data[:, 0], data[:, lower.index(col_flow.lower())], data[:, lower.index(col_temp.lower())]
 
 

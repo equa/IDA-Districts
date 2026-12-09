@@ -16,7 +16,26 @@ from qgis.PyQt.QtWidgets import QTableWidgetItem
 from qgis.PyQt.QtCore import QSettings, QTranslator, QCoreApplication,QThreadPool, pyqtSlot, QRunnable
 from .workers import WorkerOpenAPI
 from .debug_log import dprint, debug_enabled
-    
+
+
+def copyTemplateSensors(cur, type_id, template, new_template):
+    """a copied template gets the sensor sources and targets of its original; without them the network build leaves
+    the copy's sensor inputs unconnected and the solver stops with 'Error in system description file'"""
+    params = {'new': new_template, 'old': template, 'type': type_id}
+    cur.execute("""INSERT INTO target_template(target_id,template,active)
+    SELECT templ.target_id,%(new)s,templ.active FROM target_template templ, sensor_target t
+        WHERE templ.template = %(old)s AND templ.target_id=t.sensor_id AND t.type = %(type)s;
+INSERT INTO source_template(source_id,template,active)
+    SELECT templ.source_id,%(new)s,templ.active FROM source_template templ, sensor_source s
+        WHERE templ.template = %(old)s AND templ.source_id=s.sensor_id AND s.type = %(type)s;
+UPDATE invoked_sensor_source_signals
+    SET templates = templates || %(new)s
+    WHERE %(old)s = ANY(templates) AND type = %(type)s;
+UPDATE invoked_sensor_target_signals
+    SET templates = templates || %(new)s
+    WHERE %(old)s = ANY(templates) AND type = %(type)s;""", params)
+
+
 def getSubmodelFromSensorSource(cur,config,sensor,source):
     try:
         return str((getSupervisorySubmodel(cur,config) if sensor['source_type']==3 else getSubmodelPerFeatureIdTypename(source.split('_')[1],sensor['source_type_name'],cur,config))['submodel'])

@@ -26,7 +26,7 @@ from .utility_functions.climate_macro import climateColumns, writeClimateMacro
 from .utility_functions.ground_collectors import exportCollectors, importCollectors
 from .ida_ph import loadVersionLayers
 from .utility_functions.layer_visualization import setupFeatureLayerDialog
-from .utility_functions.sensor_signals import templatesensorSignals
+from .utility_functions.sensor_signals import copyTemplateSensors, templatesensorSignals
 from .utility_functions.topology import getConnsValues, getTemplatesByConnBundleType, getTemplatesByConnType
 from .utility_functions.translations import tr, tr_msg
 from .utility_functions.utility import (
@@ -767,25 +767,7 @@ def saveAsTemplate(cur,config,dlg,table_name,dropdowns,trace):
         dlg.traceTableValues[0]=[file_name_new,'',conn_bundle_type_old.split(':')[0],'']
         dprint(dlg.traceTableValues)
         
-        #add sensor data to source and target templates and invoked signals
-        sql="""INSERT INTO target_template(target_id,template,active) 
-    SELECT templ.target_id,{},templ.active FROM target_template templ, sensor_target t 
-        WHERE templ.template = {} AND templ.target_id=t.sensor_id AND t.type = {};
-INSERT INTO source_template(source_id,template,active) 
-    SELECT templ.source_id,{},templ.active FROM source_template templ, sensor_source s 
-        WHERE templ.template = {} AND templ.source_id=s.sensor_id AND s.type = {};
-UPDATE invoked_sensor_source_signals
-    SET templates = templates || {}
-    WHERE {} = ANY(templates)  AND type = {};
-UPDATE invoked_sensor_target_signals
-    SET templates = templates || {}
-    WHERE {} = ANY(templates) AND type = {};""".format(# nosec B608
-    str(maxId+1),template_id,dlg.type,# nosec B608
-    str(maxId+1),template_id,dlg.type,# nosec B608
-    str(maxId+1),template_id,dlg.type,# nosec B608
-    str(maxId+1),template_id,dlg.type) # nosec B608
-        dprint(sql)
-        cur.execute(sql)
+        copyTemplateSensors(cur,dlg.type,template_id,maxId+1)
 
     else:
         iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_item_selected'), level=MessageInfo) 

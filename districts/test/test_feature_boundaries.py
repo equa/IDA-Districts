@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from districts.utility_functions.feature_boundaries import (
-    BoundaryError, coveredSeries, readPrnColumns, seriesFromFile, sfMacroWithSources, storedPath, wrapperWithSources,
+    BoundaryError, coveredSeries, loadPrnData, readPrnColumns, seriesFromFile, sfMacroWithSources, storedPath, wrapperWithSources,
     writeBoundaryPrn,
 )
 
@@ -125,3 +125,14 @@ def test_form_without_the_replaced_constants():
             '(EQUATION-FRAME :AT ((500 240)) :SLOT ("11_1_10_1") :NAME "11_1_10_1" :DATA :EO) \n')
     kept = formWithoutConstants(form, {'11_1_10_1': None})
     assert '"11_1_10_1_M"' not in kept and '"11_1_10_2_M"' in kept and ':NAME "11_1_10_1" ' in kept
+
+
+def test_prn_numbers_with_a_three_digit_exponent(tmp_path):
+    """IDA writes -4.47202E+103 as -4.47202+103 (the pressure of a standalone plant without a fixed level)"""
+    path = tmp_path / 'Connection type sequence_1.prn'
+    path.write_text('#      time         mdot_1       p_1          temp_1\n'
+                    '  0.000000000      1.51096E-05 -4.47202+103   70.000\n'
+                    ' 0.4000000000       53.159     -4.47232+103   1.98521E-11\n', encoding='utf-8')
+    data = loadPrnData(path)
+    assert data.shape == (2, 4)
+    assert data[0, 2] == pytest.approx(-4.47202e103) and data[1, 3] == pytest.approx(1.98521e-11) and data[1, 1] == 53.159
