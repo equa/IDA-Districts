@@ -7,6 +7,7 @@ from qgis.PyQt.QtGui import QColor, QStandardItem
 
 import os
 import psycopg2
+import psycopg2.sql
 from qgis.PyQt import uic
 from qgis.PyQt.QtWidgets import QDialog
 from .utility_functions.compat import (
@@ -16,7 +17,7 @@ from .utility_functions.height_check import HEIGHT_CHECK_LAYERS, heightConsisten
 from .utility_functions.zeta import ZETA_LAYER_NAMES, ZETA_LAYERS, showZetaValues
 from .utility_functions.db import (
     checkDBName, checkDBVersionConnected, copy_schema, dbConnect, getParentVersion, getProjectVersionNames, getTableAttr,
-    setDistrictsModelerVersion2DB,
+    getTableNumericAttr, setDistrictsModelerVersion2DB,
 )
 from .utility_functions.dialog import closeDialog, closeOtherDistrictsDialogs, infoTextEdit
 from .utility_functions.files import createDir, districtsModelerTempDir, loadProjectConfig, writeProjectConfig
@@ -127,13 +128,65 @@ def runHeightCheck(dlg):
     closeDialog(dlg)
 
 def setLoadAttribute(dlg,fid):
-    sql=""
-    if dlg.radioButton_existingAttribute.isChecked():
-        attribute_name=dlg.comboBox_attribute.currentData()
+    title=tr('@default','set_load_attribute')
+    try:
+        specific_load=float(dlg.lineEdit_specificLoad.text().strip().replace(',','.'))
+    except ValueError:
+        iface.messageBar().pushMessage(title, tr_msg("The specific load '{}' is not a number!").format(
+            dlg.lineEdit_specificLoad.text()), level=MessageCritical, duration=10)
+        return
+    writeCustomerAreaAttribute(dlg,fid,specific_load,title)
+
+def setGFAAttribute(dlg,fid):
+    writeCustomerAreaAttribute(dlg,fid,1.0,tr('@default','set_gfa_attribute'))
+
+def writeCustomerAreaAttribute(dlg,fid,factor,title):
+    """write the buildings' footprint area of each customer times factor into a numeric customer attribute"""
+    version=dlg.config['versionName']
+    new_attribute=dlg.radioButton_newAttribute.isChecked()
+    if new_attribute:
+        attribute_name=dlg.lineEdit_newAttribute.text().strip()
+        if not checkString(attribute_name):
+            return
+        if attribute_name in getTableAttr(dlg.cur,dlg.config,'customer'):
+            iface.messageBar().pushMessage(title, tr_msg("The attribute '{}' does already exist! Choose it as existing attribute or enter another name.").format(
+                attribute_name), level=MessageCritical, duration=10)
+            return
     else:
-        attribute_name=dlg.lineEdit_newAttribute.text()
-        sql+="""ALTER TABLE "{}".customers ADD COLUMN "{}" NUMERIC;\n""".format(dlg.config['versionName'],attribute_name)# nosec B608
-        
+        attribute_name=dlg.comboBox_attribute.currentData()
+        if not attribute_name:
+            iface.messageBar().pushMessage(title, tr_msg("Please select an attribute!"), level=MessageCritical, duration=10)
+            return
+        if attribute_name not in getTableNumericAttr(dlg.cur,dlg.config,'customer'):
+            iface.messageBar().pushMessage(title, tr_msg("The attribute '{}' is not numeric! Choose a numeric attribute or create a new one.").format(
+                tr('@default',attribute_name)), level=MessageCritical, duration=10)
+            return
+
+    query=psycopg2.sql.SQL("")
+    if new_attribute:
+        query+=psycopg2.sql.SQL("ALTER TABLE {}.customers ADD COLUMN {} NUMERIC;\n").format(
+            psycopg2.sql.Identifier(version),psycopg2.sql.Identifier(attribute_name))
+    query+=psycopg2.sql.SQL("""WITH sub AS(
+    SELECT substation_id,sum(ST_Area(geom))*%(factor)s AS area FROM {}.buildings GROUP BY substation_id
+)
+UPDATE {}.customers c SET {} = sub.area
+    FROM sub
+    WHERE c.id=sub.substation_id""").format(
+        psycopg2.sql.Identifier(version),psycopg2.sql.Identifier(version),psycopg2.sql.Identifier(attribute_name))
+    params={'factor':factor}
+    if not dlg.checkBox_allCustomers.isChecked():
+        query+=psycopg2.sql.SQL(" AND c.id = %(fid)s")
+        params['fid']=fid
+    try:
+        # one statement string: on autocommit the ALTER and the UPDATE fail together
+        dlg.cur.execute(query,params)
+    except psycopg2.Error as e:
+        QgsMessageLog.logMessage(traceback.format_exc(), "Districts", MessageCritical)
+        iface.messageBar().pushMessage(title, tr_msg("Writing the attribute '{}' has failed: {}").format(
+            attribute_name,str(e).strip()), level=MessageCritical, duration=10)
+        return
+
+    if new_attribute:
         layersConfig=loadLayersConfig(dlg.config,get_districts_plugin_dir(),dlg.config['projectName'])
         layer =QgsProject.instance().mapLayersByName(tr('@default','customers'))
         if layer:
@@ -142,50 +195,8 @@ def setLoadAttribute(dlg,fid):
             data.setdefault('physical_data',[]).append(attribute_name)
             layersConfig[layer_name]=data
             writeLayersConfig(dlg.config,dlg.config['projectName'],layersConfig)
-        
-    sql+="""WITH sub AS(
-    SELECT b_id,substation_id,sum(ST_Area(geom))*{} AS load FROM "{}".buildings GROUP BY b_id,substation_id
-)
-UPDATE "{}".customers c SET {} = sub.load 
-    FROM sub
-    WHERE c.id=sub.substation_id{};""".format(dlg.lineEdit_specificLoad.text(),dlg.config['versionName'],dlg.config['versionName'],attribute_name,"" if dlg.checkBox_allCustomers.isChecked() else " AND c.id = {}".format(fid)) # nosec B608
-    dprint(sql)
-    dlg.cur.execute(sql)
-    
-    if dlg.radioButton_newAttribute.isChecked():
         setupFeatureLayerDialog('customers',dlg.cur,dlg.config,get_districts_plugin_dir())
-    
-    closeDialog(dlg)
-    
-def setGFAAttribute(dlg,fid):
-    sql=""
-    if dlg.radioButton_existingAttribute.isChecked():
-        attribute_name=dlg.comboBox_attribute.currentData()
-    else:
-        attribute_name=dlg.lineEdit_newAttribute.text()
-        sql+="""ALTER TABLE "{}".customers ADD COLUMN "{}" NUMERIC;\n""".format(dlg.config['versionName'],attribute_name)# nosec B608
-        
-        layersConfig=loadLayersConfig(dlg.config,get_districts_plugin_dir(),dlg.config['projectName'])
-        layer =QgsProject.instance().mapLayersByName(tr('@default','customers'))
-        if layer:
-            data = extract_group_fields(layer[0], layersConfig, layer[0].customProperty("original_layer_name"))
-            data['physical_data'].append(attribute_name)
-            dprint(data)
-            layersConfig[layer[0].name()]=data
-            writeLayersConfig(dlg.config,dlg.config['projectName'],layersConfig)
-        
-    sql+="""WITH sub AS(
-    SELECT b_id,substation_id,sum(ST_Area(geom)) AS gfa FROM "{}".buildings GROUP BY b_id,substation_id
-)
-UPDATE "{}".customers c SET {} = sub.gfa 
-    FROM sub
-    WHERE c.id=sub.substation_id{};""".format(dlg.config['versionName'],dlg.config['versionName'],attribute_name,"" if dlg.checkBox_allCustomers.isChecked() else " AND c.id = {}".format(fid)) # nosec B608
-    dprint(sql)
-    dlg.cur.execute(sql)
-    
-    if dlg.radioButton_newAttribute.isChecked():
-        setupFeatureLayerDialog('customers',dlg.cur,dlg.config,get_districts_plugin_dir())
-    
+
     closeDialog(dlg)
     
 class LoadAttributeDialog(QDialog):
@@ -211,7 +222,7 @@ class LoadAttributeDialog(QDialog):
         self.group_attribute.buttonClicked.connect(self.attributeChanged)
         
 
-        existing_attributes=getTableAttr(self.cur,self.config,'customer',withoutID=True)
+        existing_attributes=getTableNumericAttr(self.cur,self.config,'customer',withoutID=True)
         items={attribute : tr("@default",attribute) for attribute in existing_attributes}
         
         # Add items to the combobox, storing the original key as user data
@@ -413,8 +424,8 @@ class ZetaDialog(QDialog):
         self.spinBox_viscosity.setRange(0.1,10.0)
         self.spinBox_viscosity.setSingleStep(0.05)
         self.spinBox_viscosity.setDecimals(3)
-        self.spinBox_viscosity.setValue(0.41)  # water at 70 °C (40 °C: 0.66)
-        self.spinBox_viscosity.setSuffix(' mm²/s')
+        self.spinBox_viscosity.setValue(0.41)  # water at 70 Â°C (40 Â°C: 0.66)
+        self.spinBox_viscosity.setSuffix(' mmÂ²/s')
         layout_friction.addRow(tr('@default','zeta_kinematic_viscosity'),self.spinBox_viscosity)
         self.checkBox_colorByShare=QCheckBox(tr('@default','zeta_color_by_share'))
         layout_friction.addRow(self.checkBox_colorByShare)
@@ -467,7 +478,7 @@ class GFAAttributeDialog(QDialog):
         self.group_attribute.buttonClicked.connect(self.attributeChanged)
         
 
-        existing_attributes=getTableAttr(self.cur,self.config,'customer',withoutID=True)
+        existing_attributes=getTableNumericAttr(self.cur,self.config,'customer',withoutID=True)
         items={attribute : tr("@default",attribute) for attribute in existing_attributes}
         
         # Add items to the combobox, storing the original key as user data
