@@ -677,7 +677,10 @@ ORDER BY m.id;
                     CONTRACT_VERSION,version if version is not None else '-'))
                 return None
             macro=os.path.join(self.config['pathProjects']+self.config['projectName'],'climate','climate','climate-macro.idm')
-            text=open(macro,encoding='utf-8',errors='replace').read() if os.path.exists(macro) else ''
+            text=''
+            if os.path.exists(macro):
+                with open(macro,encoding='utf-8',errors='replace') as f:
+                    text=f.read()
             if '"IGlob"' not in text:
                 self.signals.error.emit(tr_msg("The climate macro has no global radiation IGlob needed by the ground collectors."))
                 return None
