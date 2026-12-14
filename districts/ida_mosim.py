@@ -22,6 +22,7 @@ from .utility_functions.ida_components import (
     getCompClass, getCompName, getIDAListComponents, getSimData, propertyListCompsIDM,
 )
 from .utility_functions.invoke import invokeOneFeature
+from .utility_functions.model_checks import networkLiquidFindings
 from .utility_functions.sensor_signals import getSensorData, getSensorDecData
 from .utility_functions.templateFiles import CopyDecoupledTemplateMacro, readDecoupledFeatureSensorSignals
 from .utility_functions.topology import (
@@ -353,6 +354,8 @@ def buildModel(dlg,main):
         exclude_features=checkTopologyBeforeBuild(main,networks)
         if exclude_features is None:
             return
+        if not checkLiquidsBeforeBuild(main,networks):
+            return
         warnBoreholes(main)
         main.worker_invokeNetwork = WorkerBuildNetworkModel(main=main,config=main.config,plugin_dir=main.plugin_dir,dlg=dlg,networks=networks,submodels=submodels,
             exclude_features=exclude_features)
@@ -363,6 +366,37 @@ def buildModel(dlg,main):
         startWorkers([main.worker_invokeNetwork],dlg.btn_buildNetworkModel)
     else:
         iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please select one or more submodels and one or more networks!"), level=MessageInfo)
+
+def checkLiquidsBeforeBuild(main,networks):
+    """Check the liquid type, its freezing point and the reference temperature of the networks (model_checks
+    rule network_liquid). An error is shown and cancels the build (False); a warning is shown and the build goes on."""
+    if not main.cur:
+        return True
+    try:
+        findings=networkLiquidFindings(main.cur,main.config['versionName'],networks)
+    except Exception:
+        #the check must not prevent the build (e.g. older version schema)
+        QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageWarning)
+        return True
+    errors=[f['text'] for f in findings if f['severity']=='error']
+    warnings=[f['text'] for f in findings if f['severity']!='error']
+    for text in errors+warnings:
+        QgsMessageLog.logMessage(text,"Districts",MessageWarning)
+    if errors:
+        dlg_error=QMessageBox()
+        dlg_error.setIcon(QMessageBox.Icon.Warning)
+        dlg_error.setWindowTitle(tr_msg('Liquid of the networks not valid'))
+        dlg_error.setText(tr_msg("""The network model is not built:
+
+{}
+
+Set the liquid type, its freezing point and the reference temperature in '{}'.""").format('\n'.join(errors+warnings),tr('@default','manage_networks')))
+        dlg_error.setStandardButtons(QMessageBox.StandardButton.Ok)
+        dlg_error.exec()
+        return False
+    if warnings:
+        iface.messageBar().pushMessage(tr_msg("Warning"),'\n'.join(warnings),level=MessageWarning)
+    return True
 
 def warnBoreholes(main):
     """Warn about boreholes the borehole fields leave out; the build goes on."""

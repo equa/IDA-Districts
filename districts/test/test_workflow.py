@@ -25,7 +25,7 @@ from qgis.PyQt import sip
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import QApplication, QCheckBox, QComboBox, QDialog, QMessageBox, QTableWidgetItem
 
-from districts.ida_mosim import buildModel, checkTopologyBeforeBuild, runModel, setRequestedOutputs
+from districts.ida_mosim import buildModel, checkLiquidsBeforeBuild, checkTopologyBeforeBuild, runModel, setRequestedOutputs
 from districts.ida_ph import (
     HeightCheckDialog, PipeDiameterStyleDialog, ShowLoadAttributeDialog, ZetaDialog, addBaseVersion, createNewProject,
     deleteProject, loadVersion, runHeightCheck, runZetaVisualization, setLoadAttribute, setPipeDiameterStyle,
@@ -1151,6 +1151,32 @@ FROM "{v}".junction_connections jc JOIN "{v}".junctions j ON j.id = jc.jid GROUP
         finally:
             plugin.cur.execute('DELETE FROM "{}".customers WHERE id={};'.format(version, new_cid))  # nosec B608
         assert getUnconnectedFeatures(plugin.cur, version, ['1']) == []
+        errors.check()
+
+    def test_liquid_check_before_build(self, wf, errors, monkeypatch):
+        """The build checks liquid type, freezing point and reference temperature of its networks: an error is
+        shown and cancels the build, a warning lets it go on."""
+        only_for(wf, *NETWORK_TEMPLATES)
+        plugin = wf.plugin
+        version = plugin.config['versionName']
+        shown = []
+        monkeypatch.setattr(QMessageBox, "exec", lambda box, *args: shown.append(box.text()) or 0)
+        assert checkLiquidsBeforeBuild(plugin, ['1']) and not shown
+        plugin.cur.execute('SELECT liq_type, t_freeze, t_ref FROM "{}".network WHERE id=1;'.format(version))  # nosec B608
+        before = plugin.cur.fetchone()
+        update = 'UPDATE "{}".network SET liq_type=%s, t_freeze=%s, t_ref=%s WHERE id=1;'.format(version)  # nosec B608
+        try:
+            plugin.cur.execute(update, (before['liq_type'], before['t_freeze'], None))
+            assert checkLiquidsBeforeBuild(plugin, ['1']) is False
+            assert len(shown) == 1 and 'reference temperature is empty' in shown[0]
+            plugin.cur.execute(update, (999, before['t_freeze'], before['t_ref']))
+            assert checkLiquidsBeforeBuild(plugin, ['1']) is False
+            assert len(shown) == 2 and 'not in the list of liquids' in shown[1]
+            # water with a freezing point other than 0: only a warning
+            plugin.cur.execute(update, (1, 1, 60))
+            assert checkLiquidsBeforeBuild(plugin, ['1']) is True and len(shown) == 2
+        finally:
+            plugin.cur.execute(update, (before['liq_type'], before['t_freeze'], before['t_ref']))
         errors.check()
 
     def test_twin_pipe_lines(self, wf, errors):

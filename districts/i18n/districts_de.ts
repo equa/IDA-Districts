@@ -11826,6 +11826,50 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <translation>Erdsonden, deren plant_id keine Energiezentrale ist (Layer Erdsonden), nicht Teil eines Erdsondenfelds: ID {}</translation>
         </message>
         <message>
+            <source>Network {}: the liquid type is empty or not in the list of liquids; its lines would be missing in the model.</source>
+            <translation>Netz {}: Die Art der Flüssigkeit ist leer oder nicht in der Liste der Flüssigkeiten; seine Leitungen würden im Modell fehlen.</translation>
+        </message>
+        <message>
+            <source>Network {}: the freezing point of the liquid is empty.</source>
+            <translation>Netz {}: Der Gefrierpunkt der Flüssigkeit ist leer.</translation>
+        </message>
+        <message>
+            <source>Network {}: the liquid is water, but its freezing point is {:g} °C; set 0 °C or choose the antifreeze liquid.</source>
+            <translation>Netz {}: Die Flüssigkeit ist Wasser, ihr Gefrierpunkt ist aber {:g} °C; 0 °C setzen oder die Frostschutzflüssigkeit wählen.</translation>
+        </message>
+        <message>
+            <source>Network {}: the freezing point {:g} °C of the liquid {} is not below 0 °C; set the freezing point of the mixture (below 0 °C) or choose water.</source>
+            <translation>Netz {}: Der Gefrierpunkt {:g} °C der Flüssigkeit {} liegt nicht unter 0 °C; den Gefrierpunkt des Gemischs (unter 0 °C) setzen oder Wasser wählen.</translation>
+        </message>
+        <message>
+            <source>Network {}: the reference temperature is empty.</source>
+            <translation>Netz {}: Die Referenztemperatur ist leer.</translation>
+        </message>
+        <message>
+            <source>Network {}: the reference temperature {:g} °C is not above the freezing point {:g} °C of the liquid {}.</source>
+            <translation>Netz {}: Die Referenztemperatur {:g} °C liegt nicht über dem Gefrierpunkt {:g} °C der Flüssigkeit {}.</translation>
+        </message>
+        <message>
+            <source>Network {}: not in the table of the networks; its lines would be missing in the model.</source>
+            <translation>Netz {}: nicht in der Tabelle der Netze; seine Leitungen würden im Modell fehlen.</translation>
+        </message>
+        <message>
+            <source>Liquid of the networks not valid</source>
+            <translation>Flüssigkeit der Netze nicht gültig</translation>
+        </message>
+        <message>
+            <source>The network model is not built:
+
+{}
+
+Set the liquid type, its freezing point and the reference temperature in '{}'.</source>
+            <translation>Das Netzmodell wird nicht erstellt:
+
+{}
+
+Die Art der Flüssigkeit, ihren Gefrierpunkt und die Referenztemperatur in '{}' setzen.</translation>
+        </message>
+        <message>
             <source>(more in the log)</source>
             <translation>(mehr im Protokoll)</translation>
         </message>

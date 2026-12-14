@@ -32,6 +32,17 @@ A result rule whose result tables or columns are missing SHALL NOT pass silently
 - **WHEN** a version has results but no `line_s_p` table
 - **THEN** `run_checks` returns `outputs_missing` naming the line pressure output and no `pipe_pressure_limit` finding
 
+### Requirement: Liquid of the networks
+The rule `network_liquid` SHALL report, for every network with lines: a network without row in the table `network`, a liquid type that is empty or not in `public.liquids`, an empty freezing point, an empty reference temperature and a reference temperature that is not above the freezing point (0 °C for water), each as error; water with a freezing point other than 0 °C and another liquid with a freezing point of 0 °C or above, each as warning. The network build SHALL run the rule for its networks before it starts: with an error it SHALL show the findings and not build, with only warnings it SHALL show them and build.
+
+#### Scenario: Reference temperature below the freezing point
+- **WHEN** network 3 has the liquid Ethylene_Glycol, the freezing point -10 °C and the reference temperature -12 °C
+- **THEN** `network_liquid` reports network 3 as error and the network build shows the finding and does not start
+
+#### Scenario: Water with the freezing point 1 °C
+- **WHEN** network 4 has the liquid Water and the freezing point 1 °C
+- **THEN** `network_liquid` reports network 4 as warning and the network build shows it and goes on
+
 ### Requirement: Pipe and line rules
 The rules SHALL report: a line without pipe or a pipe without diameter, roughness or u-value (`pipe_data_missing`, error); a line whose maximum pressure exceeds `pipes.p_max_bar` (`pipe_pressure_limit`, error; skipped when empty); a line whose velocity at peak exceeds v_max (`line_velocity_high`, warning) or whose pressure loss per metre at peak exceeds the limit (`line_dp_spec_high`, warning). v_max and the limit SHALL be the values given to `run_checks` as thresholds, else 3 m/s and 300 Pa/m.
 

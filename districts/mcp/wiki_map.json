@@ -20,7 +20,7 @@
      "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.Pipe_Database.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Connection_management.WebHome"], "rules": ["pipe_data_missing"]},
     {"step": "pipe_series", "title": "Pipe series", "done_when": "pipe_series", "optional": true, "wiki": "missing", "rules": []},
     {"step": "pipe_laying", "title": "Pipe laying", "done_when": "lines",
-     "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.Pipe_Laying_algorithm.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Own_Network_Topology.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Manage_networks.WebHome"], "rules": []},
+     "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.Pipe_Laying_algorithm.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Own_Network_Topology.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Manage_networks.WebHome"], "rules": ["network_liquid"]},
     {"step": "topology", "title": "Network topology", "done_when": "topology",
      "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.Generate_network_topology.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Remap_connections.WebHome"], "rules": ["topology", "unconnected_features"]},
     {"step": "sizing", "title": "Pipe sizing", "done_when": "sizing",

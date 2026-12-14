@@ -9601,6 +9601,50 @@ De ingår inte i nätmodellen, och simuleringen kommer troligen att misslyckas. 
             <translation>Borrhål vars plant_id inte är en produktionsanläggning (lagret boreholes), ingår inte i ett borrhålsfält: ID {}</translation>
         </message>
         <message>
+            <source>Network {}: the liquid type is empty or not in the list of liquids; its lines would be missing in the model.</source>
+            <translation>Nät {}: vätsketypen är tom eller finns inte i listan över vätskor; dess ledningar skulle saknas i modellen.</translation>
+        </message>
+        <message>
+            <source>Network {}: the freezing point of the liquid is empty.</source>
+            <translation>Nät {}: vätskans fryspunkt är tom.</translation>
+        </message>
+        <message>
+            <source>Network {}: the liquid is water, but its freezing point is {:g} °C; set 0 °C or choose the antifreeze liquid.</source>
+            <translation>Nät {}: vätskan är vatten, men dess fryspunkt är {:g} °C; ange 0 °C eller välj frostskyddsvätskan.</translation>
+        </message>
+        <message>
+            <source>Network {}: the freezing point {:g} °C of the liquid {} is not below 0 °C; set the freezing point of the mixture (below 0 °C) or choose water.</source>
+            <translation>Nät {}: fryspunkten {:g} °C för vätskan {} ligger inte under 0 °C; ange blandningens fryspunkt (under 0 °C) eller välj vatten.</translation>
+        </message>
+        <message>
+            <source>Network {}: the reference temperature is empty.</source>
+            <translation>Nät {}: referenstemperaturen är tom.</translation>
+        </message>
+        <message>
+            <source>Network {}: the reference temperature {:g} °C is not above the freezing point {:g} °C of the liquid {}.</source>
+            <translation>Nät {}: referenstemperaturen {:g} °C ligger inte över fryspunkten {:g} °C för vätskan {}.</translation>
+        </message>
+        <message>
+            <source>Network {}: not in the table of the networks; its lines would be missing in the model.</source>
+            <translation>Nät {}: finns inte i tabellen över nät; dess ledningar skulle saknas i modellen.</translation>
+        </message>
+        <message>
+            <source>Liquid of the networks not valid</source>
+            <translation>Nätens vätska är inte giltig</translation>
+        </message>
+        <message>
+            <source>The network model is not built:
+
+{}
+
+Set the liquid type, its freezing point and the reference temperature in '{}'.</source>
+            <translation>Nätmodellen byggs inte:
+
+{}
+
+Ange vätsketypen, dess fryspunkt och referenstemperaturen i '{}'.</translation>
+        </message>
+        <message>
             <source>(more in the log)</source>
             <translation>(mer i loggen)</translation>
         </message>

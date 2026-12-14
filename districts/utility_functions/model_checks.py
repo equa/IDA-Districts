@@ -135,6 +135,70 @@ def rulePipeData(ctx):
     return out
 
 
+WATER = 'Water'  # public.liquids: the liquid without antifreeze
+
+
+def liquidProblems(liquid, t_freeze, t_ref):
+    """[(problem, severity)] of a network's liquid, freezing point and reference temperature.
+    liquid: its name in public.liquids, None for an empty liq_type or one that is not in the list."""
+    out = []
+    if liquid is None:
+        out.append(('liquid', 'error'))
+    if t_freeze is None:
+        out.append(('t_freeze_missing', 'error'))
+    elif liquid == WATER and float(t_freeze) != 0:
+        out.append(('t_freeze_water', 'warning'))
+    elif liquid is not None and liquid != WATER and float(t_freeze) >= 0:
+        out.append(('t_freeze_antifreeze', 'warning'))
+    if t_ref is None:
+        out.append(('t_ref_missing', 'error'))
+    else:
+        # water freezes at 0 degC whatever the column holds (old versions: default 1)
+        freezing = 0.0 if liquid == WATER else t_freeze
+        if liquid is not None and freezing is not None and float(t_ref) <= float(freezing):
+            out.append(('t_ref_frozen', 'error'))
+    return out
+
+
+def networkLiquidFindings(cur, schema, networks):
+    """Findings for the liquid, freezing point and reference temperature of the networks (table network): the
+    network build writes them into every pipe and leaves out the lines of a network without row or liquid."""
+    networks = [int(n) for n in networks]
+    if not networks:
+        return []
+    cur.execute("""SELECT n.id, n.liq_type, liq.liquid, n.t_freeze, n.t_ref FROM "{}".network n
+        LEFT JOIN public.liquids liq ON liq.id = n.liq_type WHERE n.id = ANY(%s) ORDER BY n.id;""".format(schema), (networks,))  # nosec B608
+    rows = {r['id']: r for r in cur.fetchall()}
+    texts = {
+        'liquid': tr_msg("Network {}: the liquid type is empty or not in the list of liquids; its lines would be missing in the model."),
+        't_freeze_missing': tr_msg("Network {}: the freezing point of the liquid is empty."),
+        't_freeze_water': tr_msg("Network {}: the liquid is water, but its freezing point is {:g} °C; set 0 °C or choose the antifreeze liquid."),
+        't_freeze_antifreeze': tr_msg("Network {}: the freezing point {:g} °C of the liquid {} is not below 0 °C; set the freezing point of the mixture (below 0 °C) or choose water."),
+        't_ref_missing': tr_msg("Network {}: the reference temperature is empty."),
+        't_ref_frozen': tr_msg("Network {}: the reference temperature {:g} °C is not above the freezing point {:g} °C of the liquid {}."),
+    }
+    out = []
+    for network in networks:
+        row = rows.get(network)
+        if row is None:
+            out.append(finding('network_liquid', 'error', tr_msg("Network {}: not in the table of the networks; its lines would be missing in the model.").format(network),
+                               values={'network': network, 'problem': 'network_missing'}))
+            continue
+        t_freeze = None if row['t_freeze'] is None else float(row['t_freeze'])
+        t_ref = None if row['t_ref'] is None else float(row['t_ref'])
+        for problem, severity in liquidProblems(row['liquid'], t_freeze, t_ref):
+            args = {'t_freeze_water': (t_freeze,), 't_freeze_antifreeze': (t_freeze, row['liquid']),
+                    't_ref_frozen': (t_ref, 0.0 if row['liquid'] == WATER else t_freeze, row['liquid'])}.get(problem, ())
+            out.append(finding('network_liquid', severity, texts[problem].format(network, *args),
+                               values={'network': network, 'problem': problem, 'liq_type': row['liq_type'], 'liquid': row['liquid'],
+                                       't_freeze': t_freeze, 't_ref': t_ref}))
+    return out
+
+
+def ruleNetworkLiquid(ctx):
+    return networkLiquidFindings(ctx.cur, ctx.schema, ctx.networks())
+
+
 def ruleGroundCollectors(ctx):
     """The checks the model build makes for collector lines (change ground-collector-routes, R5), before a build."""
     from .ground_collector_contract import CONTRACT_VERSION
@@ -557,6 +621,7 @@ RULES = [
     (('topology', 'unconnected_features'), 'qgis', 'topology', ruleTopology),
     (('heights',), 'qgis', 'elevation', ruleHeights),
     (('pipe_data_missing',), 'qgis', 'pipe_data', rulePipeData),
+    (('network_liquid',), 'qgis', 'pipe_laying', ruleNetworkLiquid),
     (('ground_collector_library', 'ground_collector_line', 'ground_collector_fit'), 'qgis', 'pipe_data', ruleGroundCollectors),
     (('energy_use_detection', 'pump_detection'), 'templates', 'templates', ruleTemplateWarnings),
     (('run_errors',), 'results', 'run', ruleRunErrors),

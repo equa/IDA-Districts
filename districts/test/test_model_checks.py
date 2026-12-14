@@ -117,10 +117,51 @@ def test_pipe_pressure_above_rating(monkeypatch):
     assert found[0]['values']['source'] == 'project'
 
 
+class LiquidCursor:
+    """network rows as the rule's query gives them"""
+
+    def __init__(self, rows):
+        self.rows = rows
+
+    def execute(self, sql, args=None):
+        self.asked = args[0]
+
+    def fetchall(self):
+        return [r for r in self.rows if r['id'] in self.asked]
+
+
+def test_liquid_problems():
+    assert mc.liquidProblems('Water', 0, 60) == []
+    assert mc.liquidProblems('Ethylene_Glycol', -15, 5) == []
+    assert mc.liquidProblems(None, 0, 60) == [('liquid', 'error')]
+    assert mc.liquidProblems('Water', None, None) == [('t_freeze_missing', 'error'), ('t_ref_missing', 'error')]
+    # old versions: the column was added with 1 for water
+    assert mc.liquidProblems('Water', 1, 60) == [('t_freeze_water', 'warning')]
+    assert mc.liquidProblems('Water', -10, 60) == [('t_freeze_water', 'warning')]
+    assert mc.liquidProblems('Ethanol', 0, 10) == [('t_freeze_antifreeze', 'warning')]
+    assert mc.liquidProblems('Water', 0, 0) == [('t_ref_frozen', 'error')]
+    assert mc.liquidProblems('Ethanol', -20, -25) == [('t_ref_frozen', 'error')]
+    assert mc.liquidProblems('Ethanol', -20, -5) == []
+
+
+def test_network_liquid_findings():
+    cur = LiquidCursor([{'id': 1, 'liq_type': 1, 'liquid': 'Water', 't_freeze': 0, 't_ref': 60},
+                        {'id': 2, 'liq_type': 99, 'liquid': None, 't_freeze': -10, 't_ref': 5},
+                        {'id': 3, 'liq_type': 3, 'liquid': 'Ethylene_Glycol', 't_freeze': -10, 't_ref': -12},
+                        {'id': 4, 'liq_type': 1, 'liquid': 'Water', 't_freeze': 1, 't_ref': 60},
+                        {'id': 9, 'liq_type': None, 'liquid': None, 't_freeze': None, 't_ref': None}])
+    found = mc.networkLiquidFindings(cur, 'v', ['1', '2', '3', '4', '5'])  # the build dialog gives the networks as text
+    assert {f['rule'] for f in found} == {'network_liquid'}
+    assert [(f['values']['network'], f['values']['problem'], f['severity']) for f in found] == [
+        (2, 'liquid', 'error'), (3, 't_ref_frozen', 'error'), (4, 't_freeze_water', 'warning'), (5, 'network_missing', 'error')]
+    assert '-12' in found[1]['text'] and '-10' in found[1]['text'] and 'Ethylene_Glycol' in found[1]['text']
+    assert mc.networkLiquidFindings(cur, 'v', []) == []
+
+
 def test_rule_ids_and_scopes():
     assert {'topology', 'unconnected_features', 'heights', 'pipe_data_missing', 'delta_t_low', 'substation_dp_low', 'supply_temp_low',
             'pipe_pressure_limit', 'line_velocity_high', 'line_dp_spec_high', 'plant_never_runs', 'plant_power_high', 'outputs_missing',
-            'run_errors', 'comfort_deficit', 'energy_use_detection', 'pump_detection'} <= set(mc.RULE_IDS)
+            'run_errors', 'comfort_deficit', 'energy_use_detection', 'pump_detection', 'network_liquid'} <= set(mc.RULE_IDS)
     assert {scope for _, scope, _, _ in mc.RULES} == set(mc.SCOPES)
     with pytest.raises(ValueError):
         mc.runChecks(None, {'versionName': 'v'}, scope='everything')
