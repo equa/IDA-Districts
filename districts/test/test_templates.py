@@ -1,7 +1,9 @@
 # coding=utf-8
-"""The project versions of the IDA Districts samples (<pathDistricts>\\Samples\\districts): create the project from
-the template (once per template), load the version, build its network model, simulate one day and load the results.
+"""The project versions of the IDA Districts samples (<pathDistricts>\\Samples\\districts) and of the plugin's own
+template heating_network (templates\\heating_network): create the project from the template (once per template), load
+the version, build its network model, simulate one day and load the results.
 
+    heating_network           base1                 heating network with an ideal heat source (plugin template)
     hc_network                base1                 heating 1/3 and cooling 2/4 (test_hc_network.py checks its bundles)
     low_temperature_network   ideal_heat_source     ideal heat source
                               borehole_field        borehole field
@@ -47,6 +49,7 @@ CASE_PERIOD = ('2026-01-01', '2027-01-01')  # calculation period of the simulati
 # (template, version, name of the simulation case, pipe sequences with results,
 #  case whose footprint a new case starts from: the hand-wired macro 'footprint', see simulation_tests/pack_case.py)
 CASES = [
+    ('heating_network', 'base1', 'heating_network', (1, 2), 'low_temperature_network_ideal_heat_source'),
     ('hc_network', 'base1', 'hc_network', (1, 2, 3, 4), 'heating_network'),
     ('low_temperature_network', 'ideal_heat_source', 'low_temperature_network_ideal_heat_source', (1, 2), None),
     ('low_temperature_network', 'borehole_field', 'low_temperature_network_boreholefield', (1, 2), None),
@@ -62,7 +65,9 @@ def ida_installed(plugin):
 
 
 def sample_dir(plugin, template):
-    return os.path.join(plugin.config['pathDistricts'], 'Samples', 'districts', template)
+    """folder of the template: one of the plugin's own templates, otherwise an IDA Districts sample"""
+    own = os.path.join(plugin.plugin_dir, 'templates', template)
+    return own if os.path.isdir(own) else os.path.join(plugin.config['pathDistricts'], 'Samples', 'districts', template)
 
 
 def one(plugin, sql, args=None):
@@ -138,7 +143,7 @@ def tv(request, districts_plugin, template_projects):
     if not ida_installed(plugin):
         pytest.skip('IDA Districts not installed in {}'.format(plugin.config['pathDistricts']))
     if not os.path.isdir(sample_dir(plugin, template)):
-        pytest.skip('IDA Districts sample {} not found'.format(template))
+        pytest.skip('template {} not found'.format(template))
     return SimpleNamespace(plugin=plugin, template=template, version=version, case=case, sequences=sequences,
                            footprint_from=footprint_from, projects=template_projects)
 
