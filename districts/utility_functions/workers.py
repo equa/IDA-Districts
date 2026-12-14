@@ -12,8 +12,8 @@ from .translations import tr, tr_msg
 from .util import IdaOpenError, Util_api
 from .hidden_simulation import windowOptions
 from .utility import (
-    copy_tree_filter_extensions_and_folders, getTemplateNameById, getTypeIdByName, getTypeNameById,
-    rmtree_long_path, sanitize_pg_identifier, strToDict, write_plugin_settings,
+    copy_tree_filter_extensions_and_folders, extract_zip_long_path, getTemplateNameById, getTypeIdByName,
+    getTypeNameById, long_path, rmtree_long_path, sanitize_pg_identifier, strToDict, write_plugin_settings,
 )
 import os
 import re
@@ -337,8 +337,7 @@ class WorkerImportProject(QRunnable):
             createDir(temp_folder,name)
             temp_folder+=name+'\\'
             
-            with zipfile.ZipFile(self.filename, 'r') as zip_ref:
-                zip_ref.extractall(temp_folder)
+            extract_zip_long_path(self.filename, temp_folder)
         else:
             dprint("Not a ZIP file")
             name=self.filename.split('\\')[-1]
@@ -730,7 +729,7 @@ class WorkerExportProject(QRunnable):
         shutil.make_archive(
             dir,            # target folder without .zip
             "zip",          # format
-            temp_folder     # source folder
+            long_path(temp_folder)     # source folder; make_archive leaves out a folder whose path is too long
         )
         
         # remove temp folder

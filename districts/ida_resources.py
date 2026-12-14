@@ -30,8 +30,8 @@ from .utility_functions.sensor_signals import copyTemplateSensors, templatesenso
 from .utility_functions.topology import getConnsValues, getTemplatesByConnBundleType, getTemplatesByConnType
 from .utility_functions.translations import tr, tr_msg
 from .utility_functions.utility import (
-    checkSpecialCharacters, copy_tree_filter_extensions_and_folders, getTypeIdByName, isFloat, isNumber,
-    rmtree_long_path, strToDict,
+    checkSpecialCharacters, copy_tree_filter_extensions_and_folders, extract_zip_long_path, getTypeIdByName, isFloat,
+    isNumber, long_path, rmtree_long_path, strToDict,
 )
 from .utility_functions.workers import WorkerOpenModelCmd, show_error_message
 from .utility_functions.templateFiles import ExchangeConntypeFiles,WriteTemplateFiles, RenameTemplateFiles
@@ -160,8 +160,7 @@ def importResources(dlg,main,import_all=False):
             createDir(temp_folder,name)
             temp_folder+=name+'\\'
             
-            with zipfile.ZipFile(file, 'r') as zip_ref:
-                zip_ref.extractall(temp_folder)
+            extract_zip_long_path(file, temp_folder)
     else:
         temp_folder=exportResources(dlg,dlg.cur,dlg.config,dlg.comboBox_db.currentText(),export_all=import_all,import_fromDB=True)
         
@@ -520,7 +519,7 @@ WHERE type = {}
         shutil.make_archive(
             export_file_name,            # target folder without .zip
             "zip",          # format
-            temp_dir     # source folder
+            long_path(temp_dir)     # source folder; make_archive leaves out a folder whose path is too long
         )
     
     if close_dialog:

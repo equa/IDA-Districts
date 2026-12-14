@@ -9,7 +9,7 @@ from .ida_components import (
     getParName, modelLanguage, pListToCompString,
 )
 from .utility import (
-    getIDADistrictsVersion, getIDAVersion, listToBracketsString, rmtree_long_path, safe_eval, strToDict,
+    getIDADistrictsVersion, getIDAVersion, listToBracketsString, long_path, rmtree_long_path, safe_eval, strToDict,
 )
 from qgis.core import Qgis, QgsMessageLog
 
@@ -91,7 +91,7 @@ def replace_in_file(file_path, old_string, new_string):
         )
 
 def replace_in_folder(root_folder, old_string, new_string, file_extensions=None, exclude_filenames=None):
-    for dirpath, _, filenames in os.walk(root_folder):
+    for dirpath, _, filenames in os.walk(long_path(root_folder)):
         for filename in filenames:
             if exclude_filenames and filename in exclude_filenames:
                 continue

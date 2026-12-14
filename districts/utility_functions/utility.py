@@ -10,6 +10,7 @@ from datetime import datetime
 from scipy.interpolate import interp1d
 import numpy as np
 import shutil
+import zipfile
 import time
 import os
 import ast
@@ -238,11 +239,25 @@ def load_plugin_settings():
     dprint(config)
     return config
     
+def long_path(path):
+    """path in the form Windows accepts beyond 260 characters (QGIS is not long-path aware); unchanged elsewhere."""
+    if os.name != 'nt' or path.startswith('\\\\?\\'):
+        return path
+    # the prefix switches off Windows' own normalisation: '/', '.' and a trailing '\' would be taken literally
+    path = os.path.abspath(path)
+    if path.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + path[2:]
+    return '\\\\?\\' + path
+
 def rmtree_long_path(dir):
+    dir=long_path(dir)
     if os.path.exists(dir) and os.path.isdir(dir):
-        if os.name == 'nt':
-            dir='\\\\?\\'+dir
         shutil.rmtree(dir)
+
+def extract_zip_long_path(filename, target_dir):
+    """Extract a zip archive; nested template folders of an exported project exceed 260 characters in the temp folder."""
+    with zipfile.ZipFile(filename, 'r') as zip_ref:
+        zip_ref.extractall(long_path(target_dir))
 
 def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_extensions=None, exclude_folders=None):
     # Set defaults
@@ -256,6 +271,10 @@ def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_exte
     # Normalize to lowercase
     exclude_extensions = [ext.lower() for ext in exclude_extensions]
     exclude_folders = [folder.lower() for folder in exclude_folders]
+
+    # os.walk skips a folder it cannot list without an error: a too long path would drop its files silently
+    src = long_path(src)
+    dst = long_path(dst)
 
     for root, dirs, files in os.walk(src):
         # Remove excluded directories from traversal
@@ -284,13 +303,6 @@ def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_exte
             destination_file_path = os.path.join(destination_dir, file)
 
             try:
-                # Windows long path handling
-                if os.name == 'nt':
-                    if not destination_file_path.startswith('\\\\?\\'):
-                        destination_file_path = '\\\\?\\' + os.path.abspath(destination_file_path)
-                    if not full_file_path.startswith('\\\\?\\'):
-                        full_file_path = '\\\\?\\' + os.path.abspath(full_file_path)
-
                 shutil.copy2(full_file_path, destination_file_path)
 
             except Exception as e:
