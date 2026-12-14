@@ -282,7 +282,8 @@ def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_exte
 
         # Compute destination directory path
         relative_dir = os.path.relpath(root, src)
-        destination_dir = os.path.join(dst, relative_dir)
+        # a long path takes the '.' of the top folder literally
+        destination_dir = dst if relative_dir == os.curdir else os.path.join(dst, relative_dir)
 
         try:
             # Ensure directory exists (this is what enables empty folder copying)
