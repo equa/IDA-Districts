@@ -7,7 +7,6 @@ from qgis.PyQt.QtWidgets import (
 )
 from qgis.utils import iface
 
-from .utility_functions import statics_db as sdb
 from .utility_functions import statics_result_layers as srl
 from .utility_functions import statics_solve_db as ssd
 from .utility_functions.iteration_report import openReport
@@ -102,8 +101,8 @@ class StaticsResultsDialog(QDialog):
     def refresh(self, load_layers=False):
         """Fills the state and the lists; loads the result group when asked. False without a calculation run."""
         cur = self.main.cur
-        run = ssd.lastRun(cur, self.schema)
-        if run is None:
+        text = ssd.resultsText(cur, self.schema)
+        if text is None:
             self.label_state.setText(tr_msg('No statics results: calculate the version first.'))
             for table in (self.table_pipes, self.table_findings, self.table_pads):
                 table.setRowCount(0)
@@ -116,10 +115,6 @@ class StaticsResultsDialog(QDialog):
             view = srl.currentView() if group is not None else ssd.VIEW_ENVELOPE
             self._selectView(view)
             srl.loadStaticsResultLayers(self.main.config, cur, view)
-        state = ssd.resultState(cur, self.schema)
-        text = tr_msg('Results of {}, calculated {}.').format(self.schema, run['run_at'].strftime('%Y-%m-%d %H:%M'))
-        if state == sdb.STATE_OUT_OF_DATE:
-            text += ' ' + tr_msg('The results are out of date: the model or the inputs changed since; calculate again.')
         self.label_state.setText(text)
         self.fillPipes()
         self.fillFindings()

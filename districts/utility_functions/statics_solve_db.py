@@ -1161,6 +1161,18 @@ def resultState(cur, schema):
     return sdb.STATE_CURRENT
 
 
+def resultsText(cur, schema):
+    """What the stored results are: version, time and whether they are out of date; None without a calculation."""
+    from .translations import tr_msg
+    run = lastRun(cur, schema)
+    if run is None:
+        return None
+    text = tr_msg('Results of {}, calculated {}.').format(schema, run['run_at'].strftime('%Y-%m-%d %H:%M'))
+    if resultState(cur, schema) == sdb.STATE_OUT_OF_DATE:
+        text += ' ' + tr_msg('The results are out of date: the model or the inputs changed since; calculate again.')
+    return text
+
+
 # ---------------------------------------------------------------- result views (change statics-result-layers)
 VIEW_ENVELOPE = 'envelope'
 FRICTION_CASES = (CASE_MIN, CASE_DESIGN, CASE_MAX)

@@ -1046,7 +1046,8 @@ class Districts:
         self.dlg_staticsReport.show()
 
     def calculateStatics(self):
-        """Calculates the rigid steel pipes of the loaded version in the background and shows the report."""
+        """Opens the calculation window of the loaded version: its Start button calculates the statics in the
+        background, its report shows the stored results."""
         if not self.conn:
             self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
             return
@@ -1055,15 +1056,16 @@ class Districts:
             return
         if getattr(self, 'statics_task', None) is not None:
             self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('The statics calculation is already running.'), level=MessageInfo)
+            #a window sent to the background comes back
+            running_window=getattr(self,'dlg_staticsProgress',None)
+            if running_window is not None:
+                running_window.show()
+                running_window.raise_()
             return
         state=statics_solve_db.sdb.modelState(self.cur,self.config['versionName'])
         if state!=statics_solve_db.sdb.STATE_CURRENT:
             self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('The statics model is {}; build it first.').format(
                 tr_msg(state)), level=MessageInfo)
-            return
-        #the task gets a connection of its own, opened here: the authentication manager belongs to the main thread
-        conn=dbConnect(self.config,True)
-        if not conn:
             return
         version=self.config['versionName']
 
@@ -1092,17 +1094,39 @@ class Districts:
             else:
                 QgsMessageLog.logMessage(payload[1],"Districts",MessageCritical)
                 self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg('The statics calculation failed; the previous results are kept. See the message log.'), level=MessageCritical)
-        self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done,periods=loadPeriods(self.config))
         from .statics_progress_dialog import StaticsProgressDialog
         from .utility_functions.iteration_report import openReport
         previous=getattr(self,'dlg_staticsProgress',None)
         if previous is not None:
             previous.close()
-        progress_window=StaticsProgressDialog(self.statics_task,version,self.dlg)
-        progress_window.btn_report.clicked.connect(lambda: openReport(progress_window,self.cur,self.config,'statics'))
+        progress_window=StaticsProgressDialog(version,self.dlg,results=statics_solve_db.resultsText(self.cur,version))
+
+        def stale():
+            #another version was loaded since the window opened: it gets a window of its own
+            if self.config['versionName']==version:
+                return False
+            progress_window.close()
+            self.calculateStatics()
+            return True
+
+        def start():
+            if getattr(self, 'statics_task', None) is not None:
+                self.iface.messageBar().pushMessage(tr_msg("Info"), tr_msg('The statics calculation is already running.'), level=MessageInfo)
+                return None
+            if stale():
+                return None
+            #the task gets a connection of its own, opened here: the authentication manager belongs to the main thread
+            conn=dbConnect(self.config,True)
+            if not conn:
+                return None
+            self.statics_task=StaticsTask(tr_msg('Statics calculation of {}').format(version),conn,version,done,periods=loadPeriods(self.config))
+            return self.statics_task
+        progress_window.on_start=start
+        #started only when the window listens: the first step would be lost otherwise
+        progress_window.on_launch=lambda task: QgsApplication.taskManager().addTask(task)
+        progress_window.btn_report.clicked.connect(lambda: stale() or openReport(progress_window,self.cur,self.config,'statics'))
         self.dlg_staticsProgress=progress_window
         progress_window.show()
-        QgsApplication.taskManager().addTask(self.statics_task)
 
     def showStaticsResults(self):
         """Opens the results dialog of the loaded version; it loads the result group."""

@@ -254,10 +254,13 @@ class TestStaticsSolve:
         #the result tables restart their ids at every run: compare the time
         before = ssd.lastRun(plugin.cur, v)['run_at']
         plugin.calculateStatics()
+        progress = plugin.dlg_staticsProgress
+        #the window only offers the calculation and the report of the stored results; Start runs the task
+        assert progress.isVisible() and getattr(plugin, 'statics_task', None) is None
+        assert progress.btn_report.isVisible() and v in progress.label_step.text()
+        progress.btn_start.click()
         task = plugin.statics_task
         assert task is not None
-        progress = plugin.dlg_staticsProgress
-        assert progress.isVisible()
         #the task runs in the task manager's thread; finished() needs the event loop of the main thread
         #monotonic: the runner's clock jumps by minutes when the VM's time sync catches up
         deadline = time.monotonic() + 600
