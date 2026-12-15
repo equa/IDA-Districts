@@ -11854,6 +11854,34 @@ Sie sind nicht Teil des Netzmodells, die Simulation wird vermutlich fehlschlagen
             <translation>Netz {}: nicht in der Tabelle der Netze; seine Leitungen würden im Modell fehlen.</translation>
         </message>
         <message>
+            <source>Mapping {} (source file of {}): the file does not exist for {} features, e.g. id {}: {}</source>
+            <translation>Zuordnung {} (Quelldatei von {}): die Datei existiert für {} Objekte nicht, z. B. ID {}: {}</translation>
+        </message>
+        <message>
+            <source>Mapping {} (source file of {}): the path is not absolute for {} features and is not checked, e.g. id {}: {}</source>
+            <translation>Zuordnung {} (Quelldatei von {}): der Pfad ist für {} Objekte nicht absolut und wird nicht geprüft, z. B. ID {}: {}</translation>
+        </message>
+        <message>
+            <source>Source files not found</source>
+            <translation>Quelldateien nicht gefunden</translation>
+        </message>
+        <message>
+            <source>Source files of the model are missing:
+
+{}
+
+Correct the path in the field of the customers or energy plants. The mapping expression and IDA each read a backslash as an escape character: write every backslash of the path four times.
+
+Build the network model anyway?</source>
+            <translation>Quelldateien des Modells fehlen:
+
+{}
+
+Den Pfad im Feld der Kunden oder Energiezentralen korrigieren. Der Zuordnungsausdruck und IDA lesen einen Backslash jeweils als Escape-Zeichen: jeden Backslash des Pfads viermal schreiben.
+
+Das Netzmodell trotzdem erstellen?</translation>
+        </message>
+        <message>
             <source>Liquid of the networks not valid</source>
             <translation>Flüssigkeit der Netze nicht gültig</translation>
         </message>

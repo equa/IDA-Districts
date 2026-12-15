@@ -9629,6 +9629,34 @@ De ingår inte i nätmodellen, och simuleringen kommer troligen att misslyckas. 
             <translation>Nät {}: finns inte i tabellen över nät; dess ledningar skulle saknas i modellen.</translation>
         </message>
         <message>
+            <source>Mapping {} (source file of {}): the file does not exist for {} features, e.g. id {}: {}</source>
+            <translation>Mappning {} (källfil för {}): filen finns inte för {} objekt, t.ex. id {}: {}</translation>
+        </message>
+        <message>
+            <source>Mapping {} (source file of {}): the path is not absolute for {} features and is not checked, e.g. id {}: {}</source>
+            <translation>Mappning {} (källfil för {}): sökvägen är inte absolut för {} objekt och kontrolleras inte, t.ex. id {}: {}</translation>
+        </message>
+        <message>
+            <source>Source files not found</source>
+            <translation>Källfiler hittades inte</translation>
+        </message>
+        <message>
+            <source>Source files of the model are missing:
+
+{}
+
+Correct the path in the field of the customers or energy plants. The mapping expression and IDA each read a backslash as an escape character: write every backslash of the path four times.
+
+Build the network model anyway?</source>
+            <translation>Modellens källfiler saknas:
+
+{}
+
+Rätta sökvägen i fältet för kunderna eller produktionsanläggningarna. Mappningsuttrycket och IDA läser var för sig ett omvänt snedstreck som escape-tecken: skriv varje omvänt snedstreck i sökvägen fyra gånger.
+
+Bygga nätmodellen ändå?</translation>
+        </message>
+        <message>
             <source>Liquid of the networks not valid</source>
             <translation>Nätens vätska är inte giltig</translation>
         </message>

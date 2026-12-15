@@ -385,7 +385,6 @@ def writeMacroResultsIdm(config,cur,dir,requestedOutputs,sensor_dec_data,added_s
 
     #----------system-----------
     #heat balance
-    if debug_enabled(): dprint(added_sensor_info['heatbalance_system'])
     used_templates=[i['template_name'] for i in getUsedFeatureTemplates(cur,config,network=network)]
     if requestedOutputs['heatbalance_system']:
         filedata.append("""(OUTPUT-FILE :N "heatbalance_outputfile" :T OUTPUT-FILE :COL T :STM 1)\n""")

@@ -43,6 +43,17 @@ The rule `network_liquid` SHALL report, for every network with lines: a network 
 - **WHEN** network 4 has the liquid Water and the freezing point 1 °C
 - **THEN** `network_liquid` reports network 4 as warning and the network build shows it and goes on
 
+### Requirement: Source files of the mappings
+The rule `source_file_missing` SHALL evaluate every mapping of `public.model_parms` to the parameter `:SOURCE-FILE` for every customer or energy plant as the model build does, take the path as IDA reads it (a backslash escapes the next character) and report per mapping, with the count and examples: a path with a drive or root whose file does not exist (error) and a path without drive and root, which is not checked (warning). A feature with an empty field or value SHALL be skipped (its template may have no such source file) and a failing expression left to `mapping_expressions`. The network build SHALL show the findings before it starts and, on an error, SHALL start only if the user confirms it.
+
+#### Scenario: A backslash too many in the load profile path
+- **WHEN** the customers' field of a source file mapping holds the existing file's path with five backslashes before `40.prn` instead of four
+- **THEN** `source_file_missing` reports the mapping as error with the path ending in a backslash, a space and `.prn`, and the network build shows the finding and asks whether to build anyway
+
+#### Scenario: Relative path
+- **WHEN** the field holds `profiles/40.prn`
+- **THEN** `source_file_missing` reports the mapping as warning and the network build shows it and goes on
+
 ### Requirement: Pipe and line rules
 The rules SHALL report: a line without pipe or a pipe without diameter, roughness or u-value (`pipe_data_missing`, error); a line whose maximum pressure exceeds `pipes.p_max_bar` (`pipe_pressure_limit`, error; skipped when empty); a line whose velocity at peak exceeds v_max (`line_velocity_high`, warning) or whose pressure loss per metre at peak exceeds the limit (`line_dp_spec_high`, warning). v_max and the limit SHALL be the values given to `run_checks` as thresholds, else 3 m/s and 300 Pa/m.
 

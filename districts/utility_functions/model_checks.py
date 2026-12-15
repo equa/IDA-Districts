@@ -516,6 +516,76 @@ def ruleMappingExpressions(ctx):
     return out
 
 
+SOURCE_FILE_PARM = ':SOURCE-FILE'  # files.replaceKeywordsInFiledata writes this mapped value as the path of a source file
+
+
+def idaPath(value):
+    """the path IDA reads from a mapped value: written between quotes, IDA's reader takes a backslash as the
+    escape of the next character"""
+    import re
+    return re.sub(r'\\(.)', r'\1', str(value), flags=re.S)
+
+
+def sourceFileProblem(path):
+    """None, 'missing' or 'relative' (no drive and no root: it cannot be checked from here)"""
+    if os.path.isfile(path):
+        return None
+    drive, rest = os.path.splitdrive(path)
+    return 'missing' if drive or rest[:1] in ('\\', '/') else 'relative'
+
+
+def sourceFileFindings(cur, schema):
+    """Findings for the mappings to the path of a source file (e.g. a load profile per customer), evaluated for
+    every customer / energy plant with a value as the model build does: a backslash too few or too many in the field gives
+    another path (the expression and IDA each halve them, '\\40' is read as an octal escape), which only the
+    simulation start reports."""
+    import re
+    from .invoke import substituteFields
+    from .utility import safe_eval
+    if not tableExists(cur, 'public', 'model_parms'):
+        return []
+    cur.execute("SELECT * FROM public.model_parms WHERE parm_name = %s ORDER BY id;", (SOURCE_FILE_PARM,))
+    parms = [p for p in cur.fetchall() if p['type'] in MAPPING_TYPES and p['mapping_direction'] in ('<-->', '-->')
+             and p['macro_name'] and p['model_name']]
+    texts = {
+        'missing': ('error', tr_msg("Mapping {} (source file of {}): the file does not exist for {} features, e.g. id {}: {}")),
+        'relative': ('warning', tr_msg("Mapping {} (source file of {}): the path is not absolute for {} features and is not checked, e.g. id {}: {}")),
+    }
+    out, features = [], {}
+    for parm in parms:
+        table = MAPPING_TYPES[parm['type']]
+        if table not in features:
+            cur.execute('SELECT * FROM "{}"."{}" ORDER BY id;'.format(schema, table))  # nosec B608
+            features[table] = [dict(r) for r in cur.fetchall()]
+        problems = {}
+        used = re.findall(r'"([^"]+)"', parm['mapping_expression'] or '')
+        for fields in features[table]:
+            # an empty field: e.g. a customer whose template has no such source file
+            if any(fields.get(f) in (None, '') for f in used):
+                continue
+            try:
+                value = safe_eval(substituteFields(parm['mapping_expression'] or '', fields))
+            except Exception:  # nosec B112 - rule mapping_expressions reports an expression that fails
+                continue
+            if value in (None, ''):
+                continue
+            path = idaPath(value)
+            problem = sourceFileProblem(path)
+            if problem:
+                problems.setdefault(problem, []).append((fields['id'], ''.join(c if c.isprintable() else '?' for c in path)))
+        for problem, found in problems.items():
+            severity, text = texts[problem]
+            out.append(finding('source_file_missing', severity, text.format(parm['id'], parm['model_name'], len(found), *found[0]), table,
+                               component=parm['model_name'],
+                               values={'mapping_id': parm['id'], 'expression': parm['mapping_expression'], 'problem': problem, 'count': len(found),
+                                       'examples': [{'id': i, 'path': path} for i, path in found[:MAX_EXAMPLES]]}))
+    return out
+
+
+def ruleSourceFiles(ctx):
+    return sourceFileFindings(ctx.cur, ctx.schema)
+
+
 def ruleCostOutputs(ctx):
     if not ctx.plugin_dir:
         return []
@@ -622,6 +692,7 @@ RULES = [
     (('heights',), 'qgis', 'elevation', ruleHeights),
     (('pipe_data_missing',), 'qgis', 'pipe_data', rulePipeData),
     (('network_liquid',), 'qgis', 'pipe_laying', ruleNetworkLiquid),
+    (('source_file_missing',), 'qgis', 'settings_outputs', ruleSourceFiles),
     (('ground_collector_library', 'ground_collector_line', 'ground_collector_fit'), 'qgis', 'pipe_data', ruleGroundCollectors),
     (('energy_use_detection', 'pump_detection'), 'templates', 'templates', ruleTemplateWarnings),
     (('run_errors',), 'results', 'run', ruleRunErrors),

@@ -299,6 +299,8 @@ def copyTableRow(cur,dlg,row_idx,dropdowns,openFn,openFnArg):
                 dlg.tableWidget.setItem(0,col,QTableWidgetItem(dlg.tableWidget.item(row_idx+1,col).text()))
             else:
                 dlg.tableWidget.cellWidget(0, col).setCurrentText(dlg.tableWidget.cellWidget(row_idx+1,col).currentText())
+        # the inserted row moved the selection with the original: 'Open' would edit the original's sub table
+        dlg.tableWidget.selectRow(0)
         if openFn:
             dprint(openFnArg)
             id=dlg.tableWidget.item(row_idx+1,0).text()

@@ -158,10 +158,76 @@ def test_network_liquid_findings():
     assert mc.networkLiquidFindings(cur, 'v', []) == []
 
 
+class SourceFileCursor:
+    """the mappings and the customers as the rule's queries give them"""
+
+    def __init__(self, parms, customers):
+        self.parms, self.customers = parms, customers
+
+    def execute(self, sql, args=None):
+        self.rows = ([{'ok': True}] if 'to_regclass' in sql else
+                     [p for p in self.parms if p['parm_name'] == args[0]] if 'model_parms' in sql else self.customers)
+
+    def fetchone(self):
+        return self.rows[0]
+
+    def fetchall(self):
+        return self.rows
+
+
+def test_ida_path():
+    # the field holds four backslashes, the expression leaves two, IDA reads one
+    assert mc.idaPath(r'C:\\profiles\\40.prn') == r'C:\profiles\40.prn'
+    assert mc.idaPath('C:/profiles/40.prn') == 'C:/profiles/40.prn'
+
+
+def test_source_file_findings(tmp_path):
+    (tmp_path / '40.prn').write_text('0 1', encoding='utf-8')
+    folder = str(tmp_path).replace('\\', '\\' * 4)
+    parm = {'id': 7, 'type': 1, 'parm_name': ':SOURCE-FILE', 'model_name': 'LOAD', 'macro_name': ':FEATURE',
+            'mapping_direction': '-->', 'mapping_expression': "'\"profile\"'"}
+    other = dict(parm, id=8, parm_name='AREA', mapping_expression='"id" / 0')
+    customers = [{'id': 1, 'profile': folder + '\\' * 4 + '40.prn'},       # four backslashes: the file
+                 {'id': 2, 'profile': folder + '\\' * 5 + '40.prn'},       # five: a backslash and the octal escape of a space
+                 {'id': 3, 'profile': folder + '\\' * 2 + '40.prn'},       # two: the folder and the name joined
+                 {'id': 4, 'profile': 'profiles/40.prn'},
+                 {'id': 5, 'profile': None}, {'id': 6, 'profile': ''}]  # e.g. a template without the source file
+    found = mc.sourceFileFindings(SourceFileCursor([parm, other], customers), 'v')
+    assert [(f['rule'], f['severity'], f['values']['problem'], f['values']['count']) for f in found] == [
+        ('source_file_missing', 'error', 'missing', 2), ('source_file_missing', 'warning', 'relative', 1)]
+    assert [e['id'] for e in found[0]['values']['examples']] == [2, 3] and found[0]['values']['mapping_id'] == 7
+    assert found[0]['values']['examples'][0]['path'].endswith('\\ .prn') and 'id 2' in found[0]['text']
+    assert found[0]['values']['examples'][1]['path'].endswith(tmp_path.name + '40.prn')
+    assert mc.sourceFileFindings(SourceFileCursor([other], customers), 'v') == []
+
+
+def test_source_files_checked_before_build(monkeypatch, tmp_path):
+    """a missing source file is shown and the build goes on only on 'Yes'; without finding nothing is asked"""
+    from types import SimpleNamespace
+
+    from qgis.PyQt.QtWidgets import QMessageBox
+
+    from districts import ida_mosim
+    main = SimpleNamespace(cur=object(), config={'versionName': 'v'})
+    shown = []
+
+    def answer(box, *args):
+        shown.append(box.text())
+        return QMessageBox.StandardButton.Yes if len(shown) > 1 else QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, 'exec', answer)
+    monkeypatch.setattr(ida_mosim, 'sourceFileFindings', lambda cur, schema: [])
+    assert ida_mosim.checkSourceFilesBeforeBuild(main) is True and not shown
+    missing = mc.finding('source_file_missing', 'error', 'Mapping 7: the file does not exist')
+    monkeypatch.setattr(ida_mosim, 'sourceFileFindings', lambda cur, schema: [missing])
+    assert ida_mosim.checkSourceFilesBeforeBuild(main) is False
+    assert ida_mosim.checkSourceFilesBeforeBuild(main) is True
+    assert len(shown) == 2 and 'Mapping 7' in shown[0]
+
+
 def test_rule_ids_and_scopes():
     assert {'topology', 'unconnected_features', 'heights', 'pipe_data_missing', 'delta_t_low', 'substation_dp_low', 'supply_temp_low',
             'pipe_pressure_limit', 'line_velocity_high', 'line_dp_spec_high', 'plant_never_runs', 'plant_power_high', 'outputs_missing',
-            'run_errors', 'comfort_deficit', 'energy_use_detection', 'pump_detection', 'network_liquid'} <= set(mc.RULE_IDS)
+            'run_errors', 'comfort_deficit', 'energy_use_detection', 'pump_detection', 'network_liquid', 'source_file_missing'} <= set(mc.RULE_IDS)
     assert {scope for _, scope, _, _ in mc.RULES} == set(mc.SCOPES)
     with pytest.raises(ValueError):
         mc.runChecks(None, {'versionName': 'v'}, scope='everything')

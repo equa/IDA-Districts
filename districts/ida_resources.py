@@ -10,7 +10,7 @@ from pathlib import Path
 from .update_boundaries import updateTemplateBoundaryValues
 from .utility_functions.compat import MessageCritical, MessageInfo
 from .utility_functions.db import (
-    MATERIAL_MECHANICAL_COLUMNS, PIPE_SERIES_COLUMNS, PIPE_TWIN_COLUMNS, delIfNotInDBIds, ensureMaterialMechanicalColumns, ensurePipeSeriesTables, ensurePipeTwinColumns, getClimateData,
+    MATERIAL_MECHANICAL_COLUMNS, PIPE_SERIES_COLUMNS, PIPE_TWIN_COLUMNS, delIfNotInDBIds, deleteOrphanSubRows, ensureMaterialMechanicalColumns, ensurePipeSeriesTables, ensurePipeTwinColumns, getClimateData,
     getDropDownItems, getMaxId, getMaxTableValue, materialInsertSql, materialMechanicalSelect, pipeSeriesNames, pipeTwinSelect, rowCountDB, setSeqIdToMax,
 )
 from .utility_functions.economic_data import BUNDLE_COST_COLUMNS, SURFACES
@@ -924,7 +924,6 @@ def saveContent(plugin_dir,cur,config,dlg,id,table,columns,filter,dropdowns,trac
     maxId=getMaxId(cur,table)
     counter=1
     for row in range(dlg.tableWidget.rowCount()):
-        if debug_enabled(): dprint(dlg.tableWidget.item(1,0).text())
         values=getValuesFromTableRow(dlg,dropdowns,row,columns,[])
         dprint(values)
         if not values:
@@ -1182,9 +1181,11 @@ def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdown
     if importFn:
         dlg.btn_import.clicked.connect(lambda: importFn(dlg,table,openFnArg,dropdowns))
     dlg.btn_ok.clicked.connect(lambda: saveTable(main.config,dlg,table,columns,dropdowns,openFnArg,[],ok_fn,ok_fn_arg,trace=trace,main=main))
-    dlg.btn_cancel.clicked.connect(lambda: closeDialog(dlg))
+    dlg.btn_cancel.clicked.connect(lambda: (deleteOrphanSubRows(table,openFnArg,main.cur),closeDialog(dlg)))
     dlg.btn_delete.clicked.connect(lambda: deleteTableRowTrace(dlg,trace))
     dlg.btn_add.clicked.connect(lambda: addTableRowTrace(dlg,dropdowns,trace,[0],main.cur))
+    # also here: a dialog closed with its window button leaves the sub rows of a copy behind
+    deleteOrphanSubRows(table,openFnArg,main.cur)
     dlg.traceTableValues=showTableContent(main.cur,main.conn,dlg,table,dropdowns,columns=columns,deactivated=deactivated)
     dprint(dlg.traceTableValues)
     if trace:

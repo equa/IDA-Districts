@@ -26,7 +26,7 @@
     {"step": "sizing", "title": "Pipe sizing", "done_when": "sizing",
      "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.Sizing_network.WebHome"], "rules": ["pipe_data_missing"]},
     {"step": "settings_outputs", "title": "Modelling settings and requested outputs", "done_when": "outputs",
-     "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.General_modeling_settings.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Requested_outputs.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Parameter_mapping.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Sensor_signals.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Supervisory_control.WebHome"], "rules": ["outputs_missing", "mapping_expressions"]},
+     "wiki": ["IDA_Districts.Districts_GS.Districts_Modeler_GS.General_modeling_settings.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Requested_outputs.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Parameter_mapping.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Sensor_signals.WebHome", "IDA_Districts.Districts_GS.Districts_Modeler_GS.Supervisory_control.WebHome"], "rules": ["source_file_missing", "outputs_missing", "mapping_expressions"]},
     {"step": "energy_use", "title": "Energy use of plants and customers", "done_when": "energy_use", "optional": true, "wiki": "missing", "rules": ["energy_use_detection"]},
     {"step": "network_pumps", "title": "Network pumps", "done_when": "network_pumps", "optional": true, "wiki": "missing", "rules": ["pump_detection"]},
     {"step": "build_model", "title": "Build the network model", "done_when": "build",

@@ -128,6 +128,13 @@ def delIfNotInDBIds(table,openFnArg,cur):
             cur.execute(sql)
   
   
+def deleteOrphanSubRows(table,openFnArg,cur):
+    """Delete the sub table rows (openFnArg: sub table, ..., filter) whose row in table does not exist: 'Save as'
+    writes the sub rows of a copy at once, its row only with OK; left behind, the next row with that id inherits them."""
+    if openFnArg and openFnArg[0] and openFnArg[3]:
+        column=openFnArg[3].split('WHERE ')[1].split('=')[0].strip()
+        cur.execute("DELETE FROM public.{} WHERE {} NOT IN (SELECT id FROM public.{});".format(openFnArg[0],column,table)) # nosec B608
+
 def rowCountDB(table,filter,cur):
     """ Count the rows of table with filter"""
     sql="SELECT count(*) AS count FROM {} {};".format(table,filter) # nosec B608

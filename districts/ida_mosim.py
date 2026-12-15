@@ -22,7 +22,7 @@ from .utility_functions.ida_components import (
     getCompClass, getCompName, getIDAListComponents, getSimData, propertyListCompsIDM,
 )
 from .utility_functions.invoke import invokeOneFeature
-from .utility_functions.model_checks import networkLiquidFindings
+from .utility_functions.model_checks import networkLiquidFindings, sourceFileFindings
 from .utility_functions.sensor_signals import getSensorData, getSensorDecData
 from .utility_functions.templateFiles import CopyDecoupledTemplateMacro, readDecoupledFeatureSensorSignals
 from .utility_functions.topology import (
@@ -356,6 +356,8 @@ def buildModel(dlg,main):
             return
         if not checkLiquidsBeforeBuild(main,networks):
             return
+        if not checkSourceFilesBeforeBuild(main):
+            return
         warnBoreholes(main)
         main.worker_invokeNetwork = WorkerBuildNetworkModel(main=main,config=main.config,plugin_dir=main.plugin_dir,dlg=dlg,networks=networks,submodels=submodels,
             exclude_features=exclude_features)
@@ -394,6 +396,41 @@ Set the liquid type, its freezing point and the reference temperature in '{}'.""
         dlg_error.setStandardButtons(QMessageBox.StandardButton.Ok)
         dlg_error.exec()
         return False
+    if warnings:
+        iface.messageBar().pushMessage(tr_msg("Warning"),'\n'.join(warnings),level=MessageWarning)
+    return True
+
+def checkSourceFilesBeforeBuild(main):
+    """Check the files of the mappings to a source file, e.g. the load profile per customer (model_checks rule
+    source_file_missing). A missing file is shown and the build goes on only if the user says so; a path that cannot
+    be checked is shown and the build goes on."""
+    if not main.cur:
+        return True
+    try:
+        findings=sourceFileFindings(main.cur,main.config['versionName'])
+    except Exception:
+        #the check must not prevent the build (e.g. older project tables)
+        QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageWarning)
+        return True
+    errors=[f['text'] for f in findings if f['severity']=='error']
+    warnings=[f['text'] for f in findings if f['severity']!='error']
+    for text in errors+warnings:
+        QgsMessageLog.logMessage(text,"Districts",MessageWarning)
+    if errors:
+        dlg_error=QMessageBox()
+        dlg_error.setIcon(QMessageBox.Icon.Warning)
+        dlg_error.setWindowTitle(tr_msg('Source files not found'))
+        dlg_error.setText(tr_msg("""Source files of the model are missing:
+
+{}
+
+Correct the path in the field of the customers or energy plants. The mapping expression and IDA each read a backslash as an escape character: write every backslash of the path four times.
+
+Build the network model anyway?""").format('\n'.join(errors+warnings)))
+        # a feature whose template has no such source file does not read its path: the user may go on
+        dlg_error.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        dlg_error.setDefaultButton(QMessageBox.StandardButton.No)
+        return dlg_error.exec()==QMessageBox.StandardButton.Yes
     if warnings:
         iface.messageBar().pushMessage(tr_msg("Warning"),'\n'.join(warnings),level=MessageWarning)
     return True
