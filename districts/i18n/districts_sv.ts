@@ -9901,6 +9901,26 @@ Vill du starta felsökningskörningen?</translation>
             <translation>(skrivskydd är på)</translation>
         </message>
         <message>
+            <source>(free database queries are off)</source>
+            <translation>(fria databasfrågor är avstängda)</translation>
+        </message>
+        <message>
+            <source>Free database queries</source>
+            <translation>Fria databasfrågor</translation>
+        </message>
+        <message>
+            <source>For everyone working on this project: the AI may run its own read-only queries on the project database (tools sql_query, db_schema). Any table of the project, also names or addresses it holds, can then be sent to the allowed AI provider. The queries cannot change data; each one is written to the message log &quot;Districts&quot;.</source>
+            <translation>För alla som arbetar med det här projektet: AI:n får köra egna, enbart läsande frågor mot projektdatabasen (verktygen sql_query, db_schema). Alla tabeller i projektet, även namn eller adresser som finns i dem, kan då skickas till den tillåtna AI-leverantören. Frågorna kan inte ändra data; var och en skrivs till meddelandeloggen &quot;Districts&quot;.</translation>
+        </message>
+        <message>
+            <source>free database queries</source>
+            <translation>fria databasfrågor</translation>
+        </message>
+        <message>
+            <source>Your database login is a superuser. A query of such a login cannot change the project either, but it can read files of the database server, read password hashes and end other sessions. A login without superuser rights cannot; use one where possible. Switch on free database queries with this login?</source>
+            <translation>Din databasinloggning är en superanvändare. Inte heller en fråga med en sådan inloggning kan ändra projektet, men den kan läsa filer på databasservern, läsa lösenordshashar och avsluta andra sessioner. En inloggning utan superanvändarrättigheter kan inte det; använd en sådan om möjligt. Slå på fria databasfrågor med den här inloggningen?</translation>
+        </message>
+        <message>
             <source>AI job: {} in version {} ({})</source>
             <translation>AI-jobb: {} i versionen {} ({})</translation>
         </message>

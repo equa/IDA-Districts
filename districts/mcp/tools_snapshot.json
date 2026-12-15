@@ -1,7 +1,7 @@
 [
  {
   "name": "project_state",
-  "description": "State of the Districts Modeler: project, versions, loaded version, templates, networks, feature counts and whether a job (simulation, sizing, optimization) is running.",
+  "description": "State of the Districts Modeler: project, versions, loaded version, templates, networks, feature counts, whether a job (simulation, sizing, optimization) is running and whether free database queries (sql_query, db_schema) are switched on in the project.",
   "inputSchema": {
    "type": "object",
    "properties": {
@@ -493,6 +493,60 @@
     "job": {
      "type": "string",
      "description": "job id (default: the latest)"
+    }
+   },
+   "required": []
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "sql_query",
+  "description": "One read-only SQL query (SELECT, VALUES or WITH ... SELECT) on the project database, for questions no other tool answers. Tables of the version and of public need no schema prefix. Call db_schema first for table and column names. Select only the columns needed, aggregate result tables (columns \"$<variable>\", time) in SQL, and never select a geometry as stored (use ST_AsText(ST_Centroid(geom)), ST_Length(geom)). No semicolon inside the query; statements that write are refused. Limits: 15 s, 100 rows by default (at most 1000), cells cut at 2000 characters.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "description": "version name (default: the loaded version)"
+    },
+    "sql": {
+     "type": "string",
+     "description": "one query, without a semicolon inside"
+    },
+    "limit": {
+     "type": "integer",
+     "description": "rows returned, at most 1000 (default 100)"
+    }
+   },
+   "required": [
+    "sql"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "db_schema",
+  "description": "Structure of the project database, without rows: no arguments: the schemas (public and one per version) with their table counts and the tables of public and of the loaded version; schema: the tables of that schema; table: its columns with types, primary key, foreign keys and geometry type. Call it before the first sql_query.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "description": "version name (default: the loaded version)"
+    },
+    "schema": {
+     "type": "string",
+     "description": "schema name (public or a version name)"
+    },
+    "table": {
+     "type": "string",
+     "description": "table name; looked up in schema, else in the version, then in public"
     }
    },
    "required": []

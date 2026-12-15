@@ -188,6 +188,11 @@ say what each git command does before you run it.
   own function, saved by its own save); a `Job` polled by a QTimer, `job_status`; "Run on a copy" creates
   `<version>_ai<k>` (`createChildVersion`) and loads it first. Loading a version is refused while a job runs. The pipe
   sizing dialog remembers its circuits in `versions/<version>/pipe_sizing.json` (`sizingState`/`applySizingState`).
+- Free AI queries (change ai-sql-query): tools `sql_query` (one statement: `singleStatement` refuses any `;`, then
+  `DECLARE … CURSOR FOR` on `ToolContext.cursor(readOnly=True, plain=True)`; limits `SQL_*` in `tools.py`; `logQuery` to
+  the message log "Districts") and `db_schema`; both in `access.SQL_TOOLS`, refused until `public.ai_settings.sql_query`
+  (default false, checkbox "Free database queries", `access.saveSqlQuery`; a superuser login is asked first,
+  `isSuperuser`). `test_ai_sql.py`.
 - AI assistant tab (change ai-chat-panel): `districts/ai/` (`access.py`: SDK, API key in the QGIS authentication
   database `ai_auth_id`, per-project permission in `public.ai_settings` created by `upgrade.py`; `conversation.py`:
   manual tool loop over `client.beta.messages.stream`, tools run in the main thread; `costs.py`: price table with its

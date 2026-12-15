@@ -8,9 +8,11 @@ import contextlib
 import copy
 import datetime
 import decimal
+import json
 import os
 import re
 
+import psycopg2
 import psycopg2.extras
 from qgis.core import (
     QgsFeatureRequest, QgsMapRendererParallelJob, QgsMapSettings, QgsProject, QgsRasterLayer, QgsRectangle, QgsVectorLayer, QgsWkbTypes,
@@ -21,6 +23,12 @@ from ..utility_functions.db import dbConnect
 
 MAX_FEATURES = 1000
 MAX_SERIES_ROWS = 5000
+# sql_query (ai-sql-query S3): the call blocks the QGIS main thread
+SQL_TIMEOUT_MS = 15000
+SQL_LOCK_TIMEOUT_MS = 2000
+SQL_DEFAULT_ROWS = 100
+SQL_MAX_CELL = 2000
+SQL_LOG_CHARS = 2000
 TOOLS = []
 ASKING: list = []
 
@@ -81,13 +89,17 @@ class ToolContext:
         return config
 
     @contextlib.contextmanager
-    def cursor(self, config):
+    def cursor(self, config, readOnly=False, plain=False):
+        """readOnly: PostgreSQL refuses every write (the tools that run the AI's own SQL); plain: rows as tuples"""
         conn = dbConnect(config, False)
         if not conn:
             raise ToolError('no connection to the project database {}'.format(config.get('projectName')))
         try:
-            conn.autocommit = False
-            cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            if readOnly:
+                conn.set_session(readonly=True, autocommit=False)
+            else:
+                conn.autocommit = False
+            cur = conn.cursor() if plain else conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
             if config.get('versionName'):
                 cur.execute('SELECT 1 FROM public.versionhandling WHERE name = %s;', (config['versionName'],))
                 if not cur.fetchone():
@@ -151,7 +163,7 @@ def callTool(ctx, name, args):
 def checkPermission(ctx, name):
     """the project's permission (public.ai_settings, OpenSpec ai-chat-panel D3) for the chat and the MCP bridge alike;
     without a selected project the tool reports that itself"""
-    from ..ai.access import PROVIDERS, providerAllowed, toolAllowed
+    from ..ai.access import PROVIDERS, SQL_TOOLS, providerAllowed, toolAllowed
     if not ctx.plugin.config.get('projectName'):
         return
     settings = ctx.aiSettings()
@@ -167,6 +179,9 @@ def checkPermission(ctx, name):
                                 '(Districts Modeler, tab AI assistant, Permission ...)'.format(ctx.client or '(no name)', project))
             raise ToolError('the AI assistant is not allowed for {} in project {} (Districts Modeler, tab AI assistant, Permission ...)'.format(
                 PROVIDERS[ctx.provider], project))
+        if name in SQL_TOOLS and not settings.get('sql_query'):
+            raise ToolError('free database queries are switched off in project {}: the user can switch on "Free database queries" in '
+                            'the Districts Modeler, tab AI assistant; until then use the other tools'.format(project))
         raise ToolError('the tool {} is switched off in project {}'.format(name, project))
 
 
@@ -178,15 +193,17 @@ def allowedTools(ctx):
 
 
 # ---------------- state ----------------
-@tool('project_state', 'State of the Districts Modeler: project, versions, loaded version, templates, networks, feature counts '
-      'and whether a job (simulation, sizing, optimization) is running.', VERSION)
+@tool('project_state', 'State of the Districts Modeler: project, versions, loaded version, templates, networks, feature counts, '
+      'whether a job (simulation, sizing, optimization) is running and whether free database queries (sql_query, db_schema) '
+      'are switched on in the project.', VERSION)
 def projectState(ctx, args):
     from ..network_pumps_dialog import projectTemplates
     base = ctx.plugin.config
     if not base.get('projectName'):
         raise ToolError('no project selected in the Districts Modeler')
     config = ctx.config(args.get('version')) if (args.get('version') or base.get('versionName')) else None
-    out = {'project': base['projectName'], 'loaded_version': base.get('versionName') or None, 'job_running': ctx.jobRunning()}
+    out = {'project': base['projectName'], 'loaded_version': base.get('versionName') or None, 'job_running': ctx.jobRunning(),
+           'free_queries': bool(ctx.aiSettings().get('sql_query'))}
     with ctx.cursor(dict(copy.deepcopy(base), versionName='')) as cur:
         cur.execute('SELECT id, id_base, name, description FROM public.versionhandling ORDER BY id;')
         out['versions'] = [{'id': r['id'], 'parent_id': r['id_base'], 'name': r['name'], 'description': r['description']} for r in cur.fetchall()]
@@ -643,6 +660,165 @@ def jobStatusTool(ctx, args):
         if job is None:
             raise ToolError('no job was started in this QGIS session')
     return job.status()
+
+
+# ---------------- free queries (OpenSpec ai-sql-query) ----------------
+def singleStatement(sql):
+    """the query without its closing semicolon. psycopg2 sends the simple protocol, where 'COMMIT; DELETE ...' in one
+    text would leave the rolled-back transaction: no semicolon at all, also not in a literal or a comment"""
+    text = (sql or '').strip()
+    if text.endswith(';'):
+        text = text[:-1].rstrip()
+    if not text:
+        raise ToolError('sql is empty')
+    if ';' in text:
+        raise ToolError('a query must not contain a semicolon (one statement per call; also not inside a text literal or a '
+                        'comment: write chr(59) where a text needs one)')
+    return text
+
+
+def sqlCell(value):
+    """(JSON value, cut?)"""
+    if isinstance(value, (bytes, memoryview)):
+        value = '\\x' + bytes(value).hex()
+    elif isinstance(value, (list, dict)):
+        value = json.dumps(value, default=str)
+    value = jsonValue(value)
+    if isinstance(value, str) and len(value) > SQL_MAX_CELL:
+        return value[:SQL_MAX_CELL] + '…', True
+    return value, False
+
+
+def logQuery(ctx, config, sql, outcome):
+    """what the AI ran is traceable in QGIS (S6); never a value of the result"""
+    from qgis.core import QgsMessageLog
+    from ..utility_functions.compat import MessageInfo
+    text = sql if len(sql) <= SQL_LOG_CHARS else sql[:SQL_LOG_CHARS] + '…'
+    QgsMessageLog.logMessage('AI query ({}, project {}, version {}): {} → {}'.format(
+        ctx.client or 'AI assistant tab', config.get('projectName'), config.get('versionName') or '-', text, outcome), 'Districts', MessageInfo)
+
+
+def sqlConfig(ctx, version):
+    """the loaded version by default; without one the query sees only public"""
+    base = ctx.plugin.config
+    if not base.get('projectName'):
+        raise ToolError('no project selected in the Districts Modeler')
+    return dict(copy.deepcopy(base), versionName=version or base.get('versionName') or '')
+
+
+def quoteIdent(name):
+    return '"{}"'.format(str(name).replace('"', '""'))
+
+
+@tool('sql_query', 'One read-only SQL query (SELECT, VALUES or WITH ... SELECT) on the project database, for questions no other tool '
+      'answers. Tables of the version and of public need no schema prefix. Call db_schema first for table and column names. Select '
+      'only the columns needed, aggregate result tables (columns "$<variable>", time) in SQL, and never select a geometry as stored '
+      '(use ST_AsText(ST_Centroid(geom)), ST_Length(geom)). No semicolon inside the query; statements that write are refused. '
+      'Limits: {} s, {} rows by default (at most {}), cells cut at {} characters.'.format(
+          SQL_TIMEOUT_MS // 1000, SQL_DEFAULT_ROWS, MAX_FEATURES, SQL_MAX_CELL),
+      dict(VERSION, sql={'type': 'string', 'description': 'one query, without a semicolon inside'},
+           limit={'type': 'integer', 'description': 'rows returned, at most {} (default {})'.format(MAX_FEATURES, SQL_DEFAULT_ROWS)}), ['sql'])
+def sqlQueryTool(ctx, args):
+    config = sqlConfig(ctx, args.get('version'))
+    raw = str(args.get('sql') or '')
+    limit = max(1, min(int(args.get('limit') or SQL_DEFAULT_ROWS), MAX_FEATURES))
+    try:
+        text = singleStatement(raw)
+        with ctx.cursor(config, readOnly=True, plain=True) as cur:
+            path = ', '.join(([quoteIdent(config['versionName'])] if config['versionName'] else []) + ['public'])
+            cur.execute("SELECT set_config('statement_timeout', %s, true), set_config('lock_timeout', %s, true), set_config('search_path', %s, true);",
+                        (str(int(SQL_TIMEOUT_MS)), str(int(SQL_LOCK_TIMEOUT_MS)), path))
+            try:
+                # DECLARE takes only a query (no COMMIT, SET, COPY, DDL, DML, no data-modifying WITH): the server's parser is the filter
+                cur.execute('DECLARE districts_ai NO SCROLL CURSOR FOR ' + text)  # nosec B608
+                cur.execute('FETCH {} FROM districts_ai;'.format(limit + 1))
+                columns = [d[0] for d in cur.description]
+                fetched = cur.fetchall()
+            except psycopg2.Error as e:
+                message = str(e).strip()
+                if isinstance(e, psycopg2.extensions.QueryCanceledError):
+                    message += ' (limit {} s: aggregate, filter or select fewer rows)'.format(SQL_TIMEOUT_MS // 1000)
+                raise ToolError(message) from e
+    except ToolError as e:
+        logQuery(ctx, config, raw.strip(), 'error: {}'.format(e))
+        raise
+    rows, cut_columns = [], set()
+    for record in fetched[:limit]:
+        row = []
+        for name, value in zip(columns, record):
+            value, cut = sqlCell(value)
+            if cut:
+                cut_columns.add(name)
+            row.append(value)
+        rows.append(row)
+    more = len(fetched) > limit
+    logQuery(ctx, config, text, '{} rows{}'.format(len(rows), ' (more exist)' if more else ''))
+    out = {'columns': columns, 'rows': rows, 'row_count': len(rows), 'cut': more, 'cut_columns': sorted(cut_columns),
+           'version': config['versionName'] or None, 'job_running': ctx.jobRunning()}
+    if cut_columns:
+        out['note'] = 'cells longer than {} characters were cut: select ST_AsText(ST_Centroid(geom)), ST_Length(geom) or left(text, n)'.format(SQL_MAX_CELL)
+    return out
+
+
+RELATION_KINDS = {'r': 'table', 'p': 'table', 'v': 'view', 'm': 'view', 'f': 'table'}
+
+
+def schemaTables(cur, schema):
+    cur.execute("""SELECT c.relname AS name, c.relkind AS kind, c.reltuples::bigint AS rows FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = %s AND c.relkind = ANY(%s) ORDER BY c.relname;""",
+                (schema, list(RELATION_KINDS)))
+    return [{'table': r['name'], 'kind': RELATION_KINDS[r['kind']], 'rows_estimate': max(0, r['rows'])} for r in cur.fetchall()]
+
+
+def tableDescription(cur, schema, table):
+    cur.execute("""SELECT column_name, CASE WHEN data_type IN ('USER-DEFINED', 'ARRAY') THEN udt_name ELSE data_type END AS type, is_nullable
+        FROM information_schema.columns WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position;""", (schema, table))
+    columns = [{'name': r['column_name'], 'type': r['type'], 'nullable': r['is_nullable'] == 'YES'} for r in cur.fetchall()]
+    if not columns:
+        return None
+    out = {'schema': schema, 'table': table, 'columns': columns}
+    cur.execute("""SELECT con.contype AS kind, pg_get_constraintdef(con.oid) AS definition FROM pg_constraint con
+        JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = %s AND c.relname = %s AND con.contype IN ('p', 'f') ORDER BY con.contype DESC, con.conname;""", (schema, table))
+    constraints = cur.fetchall()
+    out['primary_key'] = next((r['definition'] for r in constraints if r['kind'] == 'p'), None)
+    out['foreign_keys'] = [r['definition'] for r in constraints if r['kind'] == 'f']
+    cur.execute("SELECT to_regclass('public.geometry_columns') IS NOT NULL AS ok;")
+    if cur.fetchone()['ok']:
+        cur.execute('SELECT f_geometry_column AS col, type, srid FROM public.geometry_columns WHERE f_table_schema = %s AND f_table_name = %s;',
+                    (schema, table))
+        out['geometry'] = [{'column': r['col'], 'type': r['type'], 'srid': r['srid']} for r in cur.fetchall()]
+    return out
+
+
+@tool('db_schema', 'Structure of the project database, without rows: no arguments: the schemas (public and one per version) with '
+      'their table counts and the tables of public and of the loaded version; schema: the tables of that schema; table: its columns '
+      'with types, primary key, foreign keys and geometry type. Call it before the first sql_query.',
+      dict(VERSION, schema={'type': 'string', 'description': 'schema name (public or a version name)'},
+           table={'type': 'string', 'description': 'table name; looked up in schema, else in the version, then in public'}))
+def dbSchemaTool(ctx, args):
+    config = sqlConfig(ctx, args.get('version'))
+    version = config['versionName']
+    with ctx.cursor(config, readOnly=True) as cur:
+        if args.get('table'):
+            for schema in ([args['schema']] if args.get('schema') else [s for s in (version, 'public') if s]):
+                out = tableDescription(cur, schema, args['table'])
+                if out:
+                    return out
+            raise ToolError('no table {} in {}: call db_schema without table for the list'.format(
+                args['table'], args.get('schema') or ' or '.join(s for s in (version, 'public') if s)))
+        if args.get('schema'):
+            tables = schemaTables(cur, args['schema'])
+            if not tables:
+                raise ToolError('no schema {} with tables: call db_schema without arguments for the list'.format(args['schema']))
+            return {'schema': args['schema'], 'tables': tables}
+        cur.execute("""SELECT n.nspname AS schema, count(c.oid) AS tables FROM pg_namespace n
+            LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind = ANY(%s)
+            WHERE n.nspname = 'public' OR n.nspname IN (SELECT name FROM public.versionhandling) GROUP BY n.nspname ORDER BY n.nspname;""",
+                    (list(RELATION_KINDS),))
+        out = {'schemas': [{'schema': r['schema'], 'tables': r['tables']} for r in cur.fetchall()], 'loaded_version': version or None,
+               'tables': {schema: schemaTables(cur, schema) for schema in ('public', version) if schema}}
+    return out
 
 
 @tool('template_components', 'Components of a customer or energy plant template (IDA .idm): component, type and variables.',

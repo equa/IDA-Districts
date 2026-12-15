@@ -130,6 +130,11 @@ class Server:
                                 'load_results, solver_debug): refused while the project is "Read only" (a checkbox in the tab AI '
                                 'assistant), and QGIS asks the user before each one (Run, Run on a copy, Cancel). Follow every job '
                                 'with job_status, continue in the version it ran in, and do not repeat a declined job unasked. '
+                                'sql_query (one read-only query on the project database) and db_schema (its tables and columns) '
+                                'work only when the project has "Free database queries" switched on (the same tab; project_state '
+                                'says free_queries): use the other tools where one covers the question, call db_schema before '
+                                'the first query, select few columns, aggregate result tables in SQL and never select a geometry '
+                                'as stored. '
                                 'Numerical problems of a simulation: solver_log (SCREEN.TXT messages, last step, debug command and '
                                 'its procedure) first, then solver_debug (the debug run IDASolver i=ida_lisp l/<step> on a copy of '
                                 'the IDA folder, in the background) and solver_trace on the resulting ida_lispL.TRC. ' + HINT}

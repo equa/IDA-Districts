@@ -35,6 +35,8 @@ TOOL_DATA = {
     'workflow_state': 'which workflow steps are done',
     'version_kpis': 'key figures: heat, losses, pump energy, costs, NPV',
     'compare_versions': 'key figures of two versions',
+    'sql_query': 'the rows of any query on the project database',
+    'db_schema': 'table and column names of the project database',
 }
 
 
@@ -140,6 +142,9 @@ class PermissionDialog(QDialog):
                 # refused anyway while "Read only" is on; its own switch keeps its state for later
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
                 item.setText(item.text() + ' ' + tr_msg('(read only is on)'))
+            if tool['name'] in access.SQL_TOOLS and not settings.get('sql_query'):
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+                item.setText(item.text() + ' ' + tr_msg('(free database queries are off)'))
             self.list_tools.addItem(item)
         layout.addWidget(self.list_tools)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -180,7 +185,16 @@ class AiAssistantTab(QWidget):
                                                'jobs (pipe laying, topology, sizing, build, simulation, loading results, the '
                                                "solver's debug run); QGIS asks before each one."))
         self.check_read_only.setChecked(True)
-        layout.addWidget(self.check_read_only)
+        self.check_sql_query = QCheckBox(tr_msg('Free database queries'))
+        self.check_sql_query.setToolTip(tr_msg('For everyone working on this project: the AI may run its own read-only queries on '
+                                               'the project database (tools sql_query, db_schema). Any table of the project, also '
+                                               'names or addresses it holds, can then be sent to the allowed AI provider. The '
+                                               'queries cannot change data; each one is written to the message log "Districts".'))
+        switches = QHBoxLayout()
+        switches.addWidget(self.check_read_only)
+        switches.addWidget(self.check_sql_query)
+        switches.addStretch()
+        layout.addLayout(switches)
         self.label_status = QLabel()
         self.label_status.setWordWrap(True)
         layout.addWidget(self.label_status)
@@ -248,6 +262,7 @@ class AiAssistantTab(QWidget):
         self.btn_install.clicked.connect(self.install)
         self.btn_permission.clicked.connect(self.editPermission)
         self.check_read_only.toggled.connect(self.readOnlyChanged)
+        self.check_sql_query.toggled.connect(self.sqlQueryChanged)
         self.btn_stop_job.clicked.connect(self.stopJob)
         from ..mcp import jobs
         jobs.LISTENERS.append(self.jobChanged)
@@ -294,6 +309,8 @@ class AiAssistantTab(QWidget):
                                                               if settings['disabled_tools'] else ''))
         if settings is not None and settings.get('read_only', True):
             parts.append(tr_msg('read only'))
+        if settings is not None and settings.get('sql_query'):
+            parts.append(tr_msg('free database queries'))
         self.label_status.setText(' · '.join(parts))
         busy = self.worker is not None
         # the tab sends to Anthropic
@@ -303,6 +320,10 @@ class AiAssistantTab(QWidget):
         self.check_read_only.blockSignals(False)
         # a row of ai_settings exists only once a provider was allowed (saveReadOnly)
         self.check_read_only.setEnabled(bool(settings and settings['allowed']) and not busy and self.plugin.cur is not None)
+        self.check_sql_query.blockSignals(True)
+        self.check_sql_query.setChecked(bool(settings and settings.get('sql_query')))
+        self.check_sql_query.blockSignals(False)
+        self.check_sql_query.setEnabled(self.check_read_only.isEnabled())
         self.btn_send.setEnabled(ready and allowed and not busy)
         self.btn_stop.setEnabled(busy)
         self.btn_new.setEnabled(not busy)
@@ -505,6 +526,24 @@ class AiAssistantTab(QWidget):
             except Exception:
                 QgsMessageLog.logMessage(traceback.format_exc(), 'Districts AI', MessageCritical)
         self.refresh()
+
+    def sqlQueryChanged(self, checked):
+        if self.plugin.cur is not None:
+            try:
+                if not checked or not access.isSuperuser(self.plugin.cur) or self.confirmSuperuser():
+                    access.saveSqlQuery(self.plugin.cur, checked)
+            except Exception:
+                QgsMessageLog.logMessage(traceback.format_exc(), 'Districts AI', MessageCritical)
+        # shows the saved value: a declined question leaves the box unchecked
+        self.refresh()
+
+    def confirmSuperuser(self):
+        buttons = QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        answer = QMessageBox.question(self, tr_msg('Free database queries'), tr_msg(
+            'Your database login is a superuser. A query of such a login cannot change the project either, but it can read files of '
+            'the database server, read password hashes and end other sessions. A login without superuser rights cannot; use one '
+            'where possible. Switch on free database queries with this login?'), buttons, QMessageBox.StandardButton.No)
+        return answer == QMessageBox.StandardButton.Yes
 
     def install(self):
         self.text_install.setVisible(True)

@@ -9,6 +9,8 @@ import sys
 
 # tools that read only the public wiki: allowed in every project
 ALWAYS_ALLOWED = ('search_help', 'read_help_page')
+# tools that return whatever the AI asks of the project database: only with the project's "Free database queries"
+SQL_TOOLS = ('sql_query', 'db_schema')
 # providers a project can allow to receive tool results (the chat tab always uses Anthropic)
 PROVIDERS = {'anthropic': 'Anthropic (Claude)', 'openai': 'OpenAI (ChatGPT / Codex)'}
 AI_SETTINGS_SQL = """CREATE TABLE IF NOT EXISTS public.ai_settings
@@ -18,6 +20,7 @@ AI_SETTINGS_SQL = """CREATE TABLE IF NOT EXISTS public.ai_settings
     providers text[] NOT NULL DEFAULT '{}',
     disabled_tools text[] NOT NULL DEFAULT '{}',
     read_only boolean NOT NULL DEFAULT true,
+    sql_query boolean NOT NULL DEFAULT false,
     changed_by text,
     changed_at timestamp
 );"""
@@ -125,10 +128,13 @@ def ensureAiSettingsTable(cur):
         cur.execute("UPDATE public.ai_settings SET providers = ARRAY['anthropic'] WHERE allowed;")
     # "Read only" came later still (ai-modelling-jobs J2): an old project starts read only
     cur.execute('ALTER TABLE public.ai_settings ADD COLUMN IF NOT EXISTS read_only boolean NOT NULL DEFAULT true;')
+    # free queries (ai-sql-query S7): an old project sends nothing more than before
+    cur.execute('ALTER TABLE public.ai_settings ADD COLUMN IF NOT EXISTS sql_query boolean NOT NULL DEFAULT false;')
 
 
 def emptySettings():
-    return {'allowed': False, 'providers': [], 'disabled_tools': [], 'read_only': True, 'changed_by': None, 'changed_at': None}
+    return {'allowed': False, 'providers': [], 'disabled_tools': [], 'read_only': True, 'sql_query': False, 'changed_by': None,
+            'changed_at': None}
 
 
 def loadAiSettings(cur):
@@ -144,7 +150,7 @@ def loadAiSettings(cur):
     providers = list(row['providers'] or []) if 'providers' in row else (['anthropic'] if row['allowed'] else [])
     providers = [p for p in providers if p in PROVIDERS]
     return {'allowed': bool(providers), 'providers': providers, 'disabled_tools': list(row['disabled_tools'] or []),
-            'read_only': row.get('read_only') is not False, 'changed_by': row['changed_by'], 'changed_at': row['changed_at']}
+            'read_only': row.get('read_only') is not False, 'sql_query': row.get('sql_query') is True, 'changed_by': row['changed_by'], 'changed_at': row['changed_at']}
 
 
 def saveAiSettings(cur, providers, disabled_tools):
@@ -163,6 +169,21 @@ def saveReadOnly(cur, read_only):
     cur.execute('UPDATE public.ai_settings SET read_only = %s, changed_by = %s, changed_at = now() WHERE id = 1;',
                 (bool(read_only), currentUser()))
     return cur.rowcount == 1
+
+
+def saveSqlQuery(cur, on):
+    """the project's "Free database queries" (ai-sql-query S7); a row exists only once the assistant was allowed"""
+    ensureAiSettingsTable(cur)
+    cur.execute('UPDATE public.ai_settings SET sql_query = %s, changed_by = %s, changed_at = now() WHERE id = 1;',
+                (bool(on), currentUser()))
+    return cur.rowcount == 1
+
+
+def isSuperuser(cur):
+    """a superuser's query reaches beyond the project's data (server files, password hashes, other sessions)"""
+    cur.execute('SELECT rolsuper FROM pg_roles WHERE rolname = current_user;')
+    row = cur.fetchone()
+    return bool(row and row['rolsuper'])
 
 
 def providerOfClient(name):
@@ -193,5 +214,7 @@ def toolAllowed(settings, name, provider='anthropic', kind='read'):
     if name in ALWAYS_ALLOWED:
         return True
     if kind == 'writes' and settings.get('read_only', True):
+        return False
+    if name in SQL_TOOLS and not settings.get('sql_query'):
         return False
     return providerAllowed(settings, provider) and name not in settings['disabled_tools']

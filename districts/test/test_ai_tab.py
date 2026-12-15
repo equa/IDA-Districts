@@ -179,3 +179,76 @@ def test_running_job_shown_with_stop(tab, monkeypatch):
     job.state = 'finished'
     tab.jobChanged(job)
     assert not tab.job_box.isVisible()
+
+
+# ---------------- "Free database queries" (OpenSpec ai-sql-query) ----------------
+@pytest.fixture
+def sql_switch(tab, monkeypatch):
+    """the tab on a project whose switch is saved into state; answers: what a superuser's question gets"""
+    state = dict(ALLOWED, read_only=True, sql_query=False)
+    env = SimpleNamespace(tab=tab, state=state, saved=[], asked=[], superuser=False, answer=QMessageBox.StandardButton.No)
+
+    def save(cur, on):
+        env.saved.append(on)
+        state['sql_query'] = on
+        return True
+
+    def question(parent, title, text, *args):
+        env.asked.append(text)
+        return env.answer
+    monkeypatch.setattr(chat_widget.AiAssistantTab, 'projectSettings', lambda self: dict(state))
+    monkeypatch.setattr(access, 'saveSqlQuery', save)
+    monkeypatch.setattr(access, 'isSuperuser', lambda cur: env.superuser)
+    monkeypatch.setattr(QMessageBox, 'question', question)
+    tab.plugin.cur = object()
+    tab.refresh()
+    return env
+
+
+def test_free_queries_checkbox_saves_for_the_project(sql_switch):
+    tab = sql_switch.tab
+    assert not tab.check_sql_query.isChecked() and tab.check_sql_query.isEnabled() and 'free database queries' not in tab.label_status.text()
+    assert 'AI provider' in tab.check_sql_query.toolTip()
+    tab.check_sql_query.setChecked(True)
+    assert sql_switch.saved == [True] and not sql_switch.asked, 'a normal login is not asked'
+    assert tab.check_sql_query.isChecked() and 'free database queries' in tab.label_status.text()
+    # independent of "Read only"
+    assert tab.check_read_only.isChecked()
+    tab.check_sql_query.setChecked(False)
+    assert sql_switch.saved == [True, False] and not tab.check_sql_query.isChecked()
+
+
+def test_free_queries_superuser_is_asked(sql_switch):
+    tab = sql_switch.tab
+    sql_switch.superuser = True
+    tab.check_sql_query.setChecked(True)
+    assert len(sql_switch.asked) == 1 and 'superuser' in sql_switch.asked[0]
+    assert sql_switch.saved == [] and not tab.check_sql_query.isChecked(), 'declined: unchecked again, nothing saved'
+    sql_switch.answer = QMessageBox.StandardButton.Yes
+    tab.check_sql_query.setChecked(True)
+    assert sql_switch.saved == [True] and tab.check_sql_query.isChecked()
+    tab.check_sql_query.setChecked(False)
+    assert len(sql_switch.asked) == 2 and sql_switch.saved == [True, False], 'switching off never asks'
+
+
+def test_free_queries_need_an_allowed_project(tab, monkeypatch):
+    monkeypatch.setattr(chat_widget.AiAssistantTab, 'projectSettings', lambda self: dict(ALLOWED, allowed=False, providers=[]))
+    tab.plugin.cur = object()
+    tab.refresh()
+    assert not tab.check_sql_query.isChecked() and not tab.check_sql_query.isEnabled()
+
+
+def test_query_tools_greyed_out_in_the_permission_dialog():
+    from qgis.PyQt.QtCore import Qt
+
+    dialogs = []
+
+    def items(on):
+        dlg = chat_widget.PermissionDialog(dict(ALLOWED, sql_query=on), 'p')
+        dialogs.append(dlg)
+        return {dlg.list_tools.item(k).data(Qt.ItemDataRole.UserRole): dlg.list_tools.item(k) for k in range(dlg.list_tools.count())}
+    on, off = items(True), items(False)
+    for name in access.SQL_TOOLS:
+        assert on[name].flags() & Qt.ItemFlag.ItemIsEnabled and not off[name].flags() & Qt.ItemFlag.ItemIsEnabled, name
+        assert chat_widget.TOOL_DATA[name] in on[name].text()
+    assert off['run_checks'].flags() & Qt.ItemFlag.ItemIsEnabled

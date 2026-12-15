@@ -81,6 +81,21 @@ there; the AI follows it with `job_status`, and the tab shows it with **Stop job
 cannot be loaded. The pipe sizing dialog remembers its circuits per version (`versions/<version>/pipe_sizing.json`),
 which the AI's sizing uses. MCP clients see which tools write through the tool annotation `readOnlyHint`.
 
+**Free database queries.** The other tools return chosen figures. With the checkbox **Free database queries** beside
+"Read only" (off in every project until someone ticks it, for everyone working on the project; stored in
+`public.ai_settings.sql_query`), the AI also gets `sql_query`, one query of its own on the project database, and
+`db_schema`, the tables and columns. A query runs with your database login in a read-only transaction that is rolled
+back: it cannot change the project. One statement per call (no semicolon inside), at most 15 s, 100 rows by default
+and 1000 at most, cells cut at 2000 characters. The switch is independent of "Read only". While it is off the tab does
+not offer the two tools, and an MCP client that calls them is told where to switch them on.
+- **What leaves the database:** any table of the project, also names or addresses it holds, can then be sent to the
+  allowed AI provider. Check this against your contracts and data protection rules before you tick the box.
+- **Superuser logins:** a query of a superuser (e.g. `postgres`) can still read files of the database server, read
+  password hashes and end other sessions. The plugin warns and asks when such a login ticks the box, but does not
+  prevent it; use a login without superuser rights where possible.
+- **Log:** every query is written to the QGIS message log "Districts" (View → Panels → Log Messages) with the AI
+  client, the statement and the row count or error, never the result.
+
 **Numerical problems of a simulation.** `solver_log` reads the solver output `SCREEN.TXT` of a run (in
 `%TEMP%\idamod*`, or in the version folder for the weeks of a period run): the solver's messages sorted by kind
 (boundary values that do not match the variables, boundary files, connections, singular matrix, start values,

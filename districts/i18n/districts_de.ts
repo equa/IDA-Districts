@@ -12126,6 +12126,26 @@ Debug-Lauf starten?</translation>
             <translation>(nur lesen ist eingeschaltet)</translation>
         </message>
         <message>
+            <source>(free database queries are off)</source>
+            <translation>(freie Datenbankabfragen sind ausgeschaltet)</translation>
+        </message>
+        <message>
+            <source>Free database queries</source>
+            <translation>Freie Datenbankabfragen</translation>
+        </message>
+        <message>
+            <source>For everyone working on this project: the AI may run its own read-only queries on the project database (tools sql_query, db_schema). Any table of the project, also names or addresses it holds, can then be sent to the allowed AI provider. The queries cannot change data; each one is written to the message log &quot;Districts&quot;.</source>
+            <translation>Für alle, die an diesem Projekt arbeiten: Die KI darf eigene, nur lesende Abfragen auf der Projektdatenbank ausführen (Werkzeuge sql_query, db_schema). Jede Tabelle des Projekts, auch darin enthaltene Namen oder Adressen, kann dann an den erlaubten KI-Anbieter gesendet werden. Die Abfragen können keine Daten ändern; jede wird ins Meldungsprotokoll &quot;Districts&quot; geschrieben.</translation>
+        </message>
+        <message>
+            <source>free database queries</source>
+            <translation>freie Datenbankabfragen</translation>
+        </message>
+        <message>
+            <source>Your database login is a superuser. A query of such a login cannot change the project either, but it can read files of the database server, read password hashes and end other sessions. A login without superuser rights cannot; use one where possible. Switch on free database queries with this login?</source>
+            <translation>Ihre Datenbankanmeldung ist ein Superuser. Auch eine Abfrage mit dieser Anmeldung kann das Projekt nicht ändern, sie kann aber Dateien des Datenbankservers lesen, Passwort-Hashes lesen und andere Sitzungen beenden. Eine Anmeldung ohne Superuser-Rechte kann das nicht; verwenden Sie nach Möglichkeit eine solche. Freie Datenbankabfragen mit dieser Anmeldung einschalten?</translation>
+        </message>
+        <message>
             <source>AI job: {} in version {} ({})</source>
             <translation>KI-Auftrag: {} in Version {} ({})</translation>
         </message>
