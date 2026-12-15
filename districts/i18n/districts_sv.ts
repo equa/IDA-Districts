@@ -13832,5 +13832,333 @@ Vill du köra det här eller på en kopia (en ny underversion {}_ai&lt;k&gt;, so
             <source>{} pads, {:.1f} m</source>
             <translation>{} dynor, {:.1f} m</translation>
         </message>
+        <message>
+            <source>Angle ignored as a bend</source>
+            <translation>Vinkel som inte räknas som böj</translation>
+        </message>
+        <message>
+            <source>angle below which a vertex is no bend</source>
+            <translation>vinkel under vilken en brytpunkt inte är en böj</translation>
+        </message>
+        <message>
+            <source>Largest kink angle</source>
+            <translation>Största knäckvinkel</translation>
+        </message>
+        <message>
+            <source>rigid pipes: largest angle of a small-angle kink</source>
+            <translation>stela rör: största vinkel för en knäck med liten vinkel</translation>
+        </message>
+        <message>
+            <source>Radius factor of a prefabricated bend</source>
+            <translation>Radiefaktor för en prefabricerad böj</translation>
+        </message>
+        <message>
+            <source>rigid pipes: radius of a prefabricated bend / steel outer diameter</source>
+            <translation>stela rör: radie för en prefabricerad böj / stålrörets ytterdiameter</translation>
+        </message>
+        <message>
+            <source>Radius factor of an elastic bend</source>
+            <translation>Radiefaktor för en elastisk böj</translation>
+        </message>
+        <message>
+            <source>rigid pipes: smallest radius of an elastic bend / steel outer diameter</source>
+            <translation>stela rör: minsta radie för en elastisk böj / stålrörets ytterdiameter</translation>
+        </message>
+        <message>
+            <source>Merge distance of an elastic bend</source>
+            <translation>Sammanslagningsavstånd för en elastisk böj</translation>
+        </message>
+        <message>
+            <source>largest spacing of the vertices of a run merged into an elastic bend</source>
+            <translation>största avstånd mellan brytpunkterna i en sträcka som slås samman till en elastisk böj</translation>
+        </message>
+        <message>
+            <source>Snap tolerance of the overrides</source>
+            <translation>Snäpptolerans för överstyrningarna</translation>
+        </message>
+        <message>
+            <source>distance within which an override matches a model node or section</source>
+            <translation>avstånd inom vilket en överstyrning träffar en modellnod eller en sektion</translation>
+        </message>
+        <message>
+            <source>Design temperature</source>
+            <translation>Dimensionerande temperatur</translation>
+        </message>
+        <message>
+            <source>design temperature of the pipes</source>
+            <translation>rörens dimensionerande temperatur</translation>
+        </message>
+        <message>
+            <source>Design pressure</source>
+            <translation>Dimensionerande tryck</translation>
+        </message>
+        <message>
+            <source>design pressure of the pipes</source>
+            <translation>rörens dimensionerande tryck</translation>
+        </message>
+        <message>
+            <source>Laying temperature</source>
+            <translation>Förläggningstemperatur</translation>
+        </message>
+        <message>
+            <source>laying temperature, lowest temperature of the cycle</source>
+            <translation>förläggningstemperatur, cykelns lägsta temperatur</translation>
+        </message>
+        <message>
+            <source>Unit weight of the soil</source>
+            <translation>Jordens tunghet</translation>
+        </message>
+        <message>
+            <source>unit weight of the soil</source>
+            <translation>jordens tunghet</translation>
+        </message>
+        <message>
+            <source>Friction angle of the soil</source>
+            <translation>Jordens friktionsvinkel</translation>
+        </message>
+        <message>
+            <source>effective internal friction angle of the soil phi'</source>
+            <translation>jordens effektiva inre friktionsvinkel phi'</translation>
+        </message>
+        <message>
+            <source>Upper friction coefficient</source>
+            <translation>Övre friktionskoefficient</translation>
+        </message>
+        <message>
+            <source>upper friction coefficient casing/soil (stresses, forces)</source>
+            <translation>övre friktionskoefficient mantelrör/jord (spänningar, krafter)</translation>
+        </message>
+        <message>
+            <source>Lower friction coefficient</source>
+            <translation>Undre friktionskoefficient</translation>
+        </message>
+        <message>
+            <source>lower friction coefficient casing/soil (displacements, legs, pads)</source>
+            <translation>undre friktionskoefficient mantelrör/jord (förskjutningar, skänklar, dynor)</translation>
+        </message>
+        <message>
+            <source>Axial slip at full friction</source>
+            <translation>Axiell förskjutning vid full friktion</translation>
+        </message>
+        <message>
+            <source>axial displacement at which the friction is fully mobilised (1 to 3 mm)</source>
+            <translation>axiell förskjutning vid vilken friktionen är fullt mobiliserad (1 till 3 mm)</translation>
+        </message>
+        <message>
+            <source>Dense sand, upper friction case</source>
+            <translation>Fast lagrad sand, övre friktionsfallet</translation>
+        </message>
+        <message>
+            <source>upper friction case: 1 = dense sand, 0 = loose sand for v_u</source>
+            <translation>övre friktionsfallet: 1 = fast lagrad sand, 0 = löst lagrad sand för v_u</translation>
+        </message>
+        <message>
+            <source>Dense sand, lower friction case</source>
+            <translation>Fast lagrad sand, undre friktionsfallet</translation>
+        </message>
+        <message>
+            <source>lower friction case: 1 = dense sand, 0 = loose sand for v_u</source>
+            <translation>undre friktionsfallet: 1 = fast lagrad sand, 0 = löst lagrad sand för v_u</translation>
+        </message>
+        <message>
+            <source>Young modulus of the PUR foam</source>
+            <translation>PUR-skummets elasticitetsmodul</translation>
+        </message>
+        <message>
+            <source>Young modulus of the PUR foam (long term, 140 degC)</source>
+            <translation>PUR-skummets elasticitetsmodul (långtid, 140 degC)</translation>
+        </message>
+        <message>
+            <source>Traffic load</source>
+            <translation>Trafiklast</translation>
+        </message>
+        <message>
+            <source>traffic area load for the minimum cover</source>
+            <translation>utbredd trafiklast för minsta täckning</translation>
+        </message>
+        <message>
+            <source>Partial factor of the steel</source>
+            <translation>Partialkoefficient för stålet</translation>
+        </message>
+        <message>
+            <source>partial factor of the steel (yielding)</source>
+            <translation>partialkoefficient för stålet (flytning)</translation>
+        </message>
+        <message>
+            <source>Safety factor against global buckling</source>
+            <translation>Säkerhetsfaktor mot global knäckning</translation>
+        </message>
+        <message>
+            <source>safety factor against global (upheaval) buckling</source>
+            <translation>säkerhetsfaktor mot global knäckning (uppknäckning)</translation>
+        </message>
+        <message>
+            <source>Load factor of the pressure</source>
+            <translation>Lastfaktor för trycket</translation>
+        </message>
+        <message>
+            <source>load factor of the operating pressure</source>
+            <translation>lastfaktor för driftstrycket</translation>
+        </message>
+        <message>
+            <source>Load factor of the temperature cycles</source>
+            <translation>Lastfaktor för temperaturcyklerna</translation>
+        </message>
+        <message>
+            <source>load factor of start-up/shut-down temperature cycles</source>
+            <translation>lastfaktor för temperaturcyklerna vid start och stopp</translation>
+        </message>
+        <message>
+            <source>Service life of the fatigue check</source>
+            <translation>Livslängd för utmattningskontrollen</translation>
+        </message>
+        <message>
+            <source>service life of the fatigue check (Table 14: 30 or 50 years)</source>
+            <translation>livslängd för utmattningskontrollen (tabell 14: 30 eller 50 år)</translation>
+        </message>
+        <message>
+            <source>Tensile strength of the steel</source>
+            <translation>Stålets brottgräns</translation>
+        </message>
+        <message>
+            <source>tensile strength of steels without elevated values, eq. (1)</source>
+            <translation>brottgräns för stål utan värden vid förhöjd temperatur, ekv. (1)</translation>
+        </message>
+        <message>
+            <source>Allowed PUR shear stress</source>
+            <translation>Tillåten PUR-skjuvspänning</translation>
+        </message>
+        <message>
+            <source>allowed axial shear stress of the PUR foam at the steel pipe</source>
+            <translation>tillåten axiell skjuvspänning i PUR-skummet vid stålröret</translation>
+        </message>
+        <message>
+            <source>Allowed PUR compressive stress</source>
+            <translation>Tillåten PUR-tryckspänning</translation>
+        </message>
+        <message>
+            <source>allowed compressive stress of the PUR foam at the steel pipe</source>
+            <translation>tillåten tryckspänning i PUR-skummet vid stålröret</translation>
+        </message>
+        <message>
+            <source>Allowed stress on an expansion pad</source>
+            <translation>Tillåten spänning på en expansionsdyna</translation>
+        </message>
+        <message>
+            <source>allowed compressive stress of an expansion cushion</source>
+            <translation>tillåten tryckspänning på en expansionsdyna</translation>
+        </message>
+        <message>
+            <source>Nominal pressure of the rigid system</source>
+            <translation>Nominellt tryck för det stela systemet</translation>
+        </message>
+        <message>
+            <source>nominal pressure of the rigid system</source>
+            <translation>nominellt tryck för det stela systemet</translation>
+        </message>
+        <message>
+            <source>Cold laying limit, single pipe</source>
+            <translation>Gräns för kallförläggning, enkelrör</translation>
+        </message>
+        <message>
+            <source>highest temperature of cold laying without length limit, single pipe</source>
+            <translation>högsta temperatur för kallförläggning utan längdbegränsning, enkelrör</translation>
+        </message>
+        <message>
+            <source>Cold laying limit, twin pipe</source>
+            <translation>Gräns för kallförläggning, twinrör</translation>
+        </message>
+        <message>
+            <source>highest temperature of cold laying without length limit, twin pipe</source>
+            <translation>högsta temperatur för kallförläggning utan längdbegränsning, twinrör</translation>
+        </message>
+        <message>
+            <source>Leg movement that needs prestressing</source>
+            <translation>Skänkelrörelse som kräver förspänning</translation>
+        </message>
+        <message>
+            <source>leg movement above which the legs must be prestressed</source>
+            <translation>skänkelrörelse över vilken skänklarna måste förspännas</translation>
+        </message>
+        <message>
+            <source>Thickness of a pad layer</source>
+            <translation>Tjocklek på ett dynskikt</translation>
+        </message>
+        <message>
+            <source>thickness of one pad layer</source>
+            <translation>tjocklek på ett dynskikt</translation>
+        </message>
+        <message>
+            <source>Length of a pad piece</source>
+            <translation>Längd på ett dynstycke</translation>
+        </message>
+        <message>
+            <source>length of one pad piece</source>
+            <translation>längd på ett dynstycke</translation>
+        </message>
+        <message>
+            <source>Largest pad thickness</source>
+            <translation>Största dyntjocklek</translation>
+        </message>
+        <message>
+            <source>largest pad thickness (casing at most 60 degC)</source>
+            <translation>största dyntjocklek (mantelrör högst 60 degC)</translation>
+        </message>
+        <message>
+            <source>Largest pad compression</source>
+            <translation>Största hoptryckning av dynan</translation>
+        </message>
+        <message>
+            <source>largest pad compression</source>
+            <translation>största hoptryckning av dynan</translation>
+        </message>
+        <message>
+            <source>Largest movement at a transition</source>
+            <translation>Största rörelse vid en övergång</translation>
+        </message>
+        <message>
+            <source>largest movement of a rigid end at a transition to a flexible pipe</source>
+            <translation>största rörelse i en stel ände vid en övergång till ett flexibelt rör</translation>
+        </message>
+        <message>
+            <source>Shortest rigid piece before a transition</source>
+            <translation>Kortaste stela stycke före en övergång</translation>
+        </message>
+        <message>
+            <source>shortest rigid piece between a tee and a transition on its branch</source>
+            <translation>kortaste stela stycke mellan ett T-stycke och en övergång på dess avgrening</translation>
+        </message>
+        <message>
+            <source>Bend angle that ends a flexible run</source>
+            <translation>Böjvinkel som avslutar en flexibel sträcka</translation>
+        </message>
+        <message>
+            <source>bend deflection that ends a straight run of a flexible metal pipe</source>
+            <translation>böjvinkel som avslutar en rak sträcka av ett flexibelt metallrör</translation>
+        </message>
+        <message>
+            <source>Largest element length</source>
+            <translation>Största elementlängd</translation>
+        </message>
+        <message>
+            <source>largest FE element length</source>
+            <translation>största längd på ett FE-element</translation>
+        </message>
+        <message>
+            <source>Largest temperature increment</source>
+            <translation>Största temperatursteg</translation>
+        </message>
+        <message>
+            <source>largest temperature increment of a load step</source>
+            <translation>största temperatursteg i ett laststeg</translation>
+        </message>
+        <message>
+            <source>Largest number of iterations</source>
+            <translation>Största antal iterationer</translation>
+        </message>
+        <message>
+            <source>largest number of iterations per increment</source>
+            <translation>största antal iterationer per laststeg</translation>
+        </message>
     </context>
 </TS>

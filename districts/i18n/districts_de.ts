@@ -16057,5 +16057,333 @@ Hier ausführen oder auf einer Kopie (einer neuen Unterversion {}_ai&lt;k&gt;, d
             <source>{} pads, {:.1f} m</source>
             <translation>{} Polster, {:.1f} m</translation>
         </message>
+        <message>
+            <source>Angle ignored as a bend</source>
+            <translation>Als Bogen ignorierter Winkel</translation>
+        </message>
+        <message>
+            <source>angle below which a vertex is no bend</source>
+            <translation>Winkel, unter dem ein Stützpunkt kein Bogen ist</translation>
+        </message>
+        <message>
+            <source>Largest kink angle</source>
+            <translation>Grösster Knickwinkel</translation>
+        </message>
+        <message>
+            <source>rigid pipes: largest angle of a small-angle kink</source>
+            <translation>starre Rohre: grösster Winkel eines Knicks mit kleinem Winkel</translation>
+        </message>
+        <message>
+            <source>Radius factor of a prefabricated bend</source>
+            <translation>Radiusfaktor eines vorgefertigten Bogens</translation>
+        </message>
+        <message>
+            <source>rigid pipes: radius of a prefabricated bend / steel outer diameter</source>
+            <translation>starre Rohre: Radius eines vorgefertigten Bogens / Aussendurchmesser des Stahlrohrs</translation>
+        </message>
+        <message>
+            <source>Radius factor of an elastic bend</source>
+            <translation>Radiusfaktor eines elastischen Bogens</translation>
+        </message>
+        <message>
+            <source>rigid pipes: smallest radius of an elastic bend / steel outer diameter</source>
+            <translation>starre Rohre: kleinster Radius eines elastischen Bogens / Aussendurchmesser des Stahlrohrs</translation>
+        </message>
+        <message>
+            <source>Merge distance of an elastic bend</source>
+            <translation>Zusammenfassungsabstand eines elastischen Bogens</translation>
+        </message>
+        <message>
+            <source>largest spacing of the vertices of a run merged into an elastic bend</source>
+            <translation>grösster Abstand der Stützpunkte einer Strecke, die zu einem elastischen Bogen zusammengefasst wird</translation>
+        </message>
+        <message>
+            <source>Snap tolerance of the overrides</source>
+            <translation>Fangtoleranz der Vorgaben</translation>
+        </message>
+        <message>
+            <source>distance within which an override matches a model node or section</source>
+            <translation>Abstand, innerhalb dessen eine Vorgabe einen Modellknoten oder einen Abschnitt trifft</translation>
+        </message>
+        <message>
+            <source>Design temperature</source>
+            <translation>Auslegungstemperatur</translation>
+        </message>
+        <message>
+            <source>design temperature of the pipes</source>
+            <translation>Auslegungstemperatur der Rohre</translation>
+        </message>
+        <message>
+            <source>Design pressure</source>
+            <translation>Auslegungsdruck</translation>
+        </message>
+        <message>
+            <source>design pressure of the pipes</source>
+            <translation>Auslegungsdruck der Rohre</translation>
+        </message>
+        <message>
+            <source>Laying temperature</source>
+            <translation>Verlegetemperatur</translation>
+        </message>
+        <message>
+            <source>laying temperature, lowest temperature of the cycle</source>
+            <translation>Verlegetemperatur, tiefste Temperatur des Zyklus</translation>
+        </message>
+        <message>
+            <source>Unit weight of the soil</source>
+            <translation>Wichte des Bodens</translation>
+        </message>
+        <message>
+            <source>unit weight of the soil</source>
+            <translation>Wichte des Bodens</translation>
+        </message>
+        <message>
+            <source>Friction angle of the soil</source>
+            <translation>Reibungswinkel des Bodens</translation>
+        </message>
+        <message>
+            <source>effective internal friction angle of the soil phi'</source>
+            <translation>effektiver innerer Reibungswinkel des Bodens phi'</translation>
+        </message>
+        <message>
+            <source>Upper friction coefficient</source>
+            <translation>Oberer Reibungsbeiwert</translation>
+        </message>
+        <message>
+            <source>upper friction coefficient casing/soil (stresses, forces)</source>
+            <translation>oberer Reibungsbeiwert Mantelrohr/Boden (Spannungen, Kräfte)</translation>
+        </message>
+        <message>
+            <source>Lower friction coefficient</source>
+            <translation>Unterer Reibungsbeiwert</translation>
+        </message>
+        <message>
+            <source>lower friction coefficient casing/soil (displacements, legs, pads)</source>
+            <translation>unterer Reibungsbeiwert Mantelrohr/Boden (Verschiebungen, Schenkel, Polster)</translation>
+        </message>
+        <message>
+            <source>Axial slip at full friction</source>
+            <translation>Axiale Verschiebung bei voller Reibung</translation>
+        </message>
+        <message>
+            <source>axial displacement at which the friction is fully mobilised (1 to 3 mm)</source>
+            <translation>axiale Verschiebung, bei der die Reibung voll mobilisiert ist (1 bis 3 mm)</translation>
+        </message>
+        <message>
+            <source>Dense sand, upper friction case</source>
+            <translation>Dichter Sand, oberer Reibungsfall</translation>
+        </message>
+        <message>
+            <source>upper friction case: 1 = dense sand, 0 = loose sand for v_u</source>
+            <translation>oberer Reibungsfall: 1 = dichter Sand, 0 = lockerer Sand für v_u</translation>
+        </message>
+        <message>
+            <source>Dense sand, lower friction case</source>
+            <translation>Dichter Sand, unterer Reibungsfall</translation>
+        </message>
+        <message>
+            <source>lower friction case: 1 = dense sand, 0 = loose sand for v_u</source>
+            <translation>unterer Reibungsfall: 1 = dichter Sand, 0 = lockerer Sand für v_u</translation>
+        </message>
+        <message>
+            <source>Young modulus of the PUR foam</source>
+            <translation>Elastizitätsmodul des PUR-Schaums</translation>
+        </message>
+        <message>
+            <source>Young modulus of the PUR foam (long term, 140 degC)</source>
+            <translation>Elastizitätsmodul des PUR-Schaums (Langzeit, 140 degC)</translation>
+        </message>
+        <message>
+            <source>Traffic load</source>
+            <translation>Verkehrslast</translation>
+        </message>
+        <message>
+            <source>traffic area load for the minimum cover</source>
+            <translation>Verkehrsflächenlast für die Mindestüberdeckung</translation>
+        </message>
+        <message>
+            <source>Partial factor of the steel</source>
+            <translation>Teilsicherheitsbeiwert des Stahls</translation>
+        </message>
+        <message>
+            <source>partial factor of the steel (yielding)</source>
+            <translation>Teilsicherheitsbeiwert des Stahls (Fliessen)</translation>
+        </message>
+        <message>
+            <source>Safety factor against global buckling</source>
+            <translation>Sicherheitsbeiwert gegen globales Knicken</translation>
+        </message>
+        <message>
+            <source>safety factor against global (upheaval) buckling</source>
+            <translation>Sicherheitsbeiwert gegen globales Knicken (Ausknicken nach oben)</translation>
+        </message>
+        <message>
+            <source>Load factor of the pressure</source>
+            <translation>Lastbeiwert des Drucks</translation>
+        </message>
+        <message>
+            <source>load factor of the operating pressure</source>
+            <translation>Lastbeiwert des Betriebsdrucks</translation>
+        </message>
+        <message>
+            <source>Load factor of the temperature cycles</source>
+            <translation>Lastbeiwert der Temperaturzyklen</translation>
+        </message>
+        <message>
+            <source>load factor of start-up/shut-down temperature cycles</source>
+            <translation>Lastbeiwert der Temperaturzyklen aus An- und Abfahren</translation>
+        </message>
+        <message>
+            <source>Service life of the fatigue check</source>
+            <translation>Nutzungsdauer des Ermüdungsnachweises</translation>
+        </message>
+        <message>
+            <source>service life of the fatigue check (Table 14: 30 or 50 years)</source>
+            <translation>Nutzungsdauer des Ermüdungsnachweises (Tabelle 14: 30 oder 50 Jahre)</translation>
+        </message>
+        <message>
+            <source>Tensile strength of the steel</source>
+            <translation>Zugfestigkeit des Stahls</translation>
+        </message>
+        <message>
+            <source>tensile strength of steels without elevated values, eq. (1)</source>
+            <translation>Zugfestigkeit von Stählen ohne Warmfestigkeitswerte, Gl. (1)</translation>
+        </message>
+        <message>
+            <source>Allowed PUR shear stress</source>
+            <translation>Zulässige PUR-Schubspannung</translation>
+        </message>
+        <message>
+            <source>allowed axial shear stress of the PUR foam at the steel pipe</source>
+            <translation>zulässige axiale Schubspannung des PUR-Schaums am Stahlrohr</translation>
+        </message>
+        <message>
+            <source>Allowed PUR compressive stress</source>
+            <translation>Zulässige PUR-Druckspannung</translation>
+        </message>
+        <message>
+            <source>allowed compressive stress of the PUR foam at the steel pipe</source>
+            <translation>zulässige Druckspannung des PUR-Schaums am Stahlrohr</translation>
+        </message>
+        <message>
+            <source>Allowed stress on an expansion pad</source>
+            <translation>Zulässige Spannung auf einem Dehnpolster</translation>
+        </message>
+        <message>
+            <source>allowed compressive stress of an expansion cushion</source>
+            <translation>zulässige Druckspannung eines Dehnpolsters</translation>
+        </message>
+        <message>
+            <source>Nominal pressure of the rigid system</source>
+            <translation>Nenndruck des starren Systems</translation>
+        </message>
+        <message>
+            <source>nominal pressure of the rigid system</source>
+            <translation>Nenndruck des starren Systems</translation>
+        </message>
+        <message>
+            <source>Cold laying limit, single pipe</source>
+            <translation>Grenze der Kaltverlegung, Einzelrohr</translation>
+        </message>
+        <message>
+            <source>highest temperature of cold laying without length limit, single pipe</source>
+            <translation>höchste Temperatur der Kaltverlegung ohne Längenbegrenzung, Einzelrohr</translation>
+        </message>
+        <message>
+            <source>Cold laying limit, twin pipe</source>
+            <translation>Grenze der Kaltverlegung, Doppelrohr</translation>
+        </message>
+        <message>
+            <source>highest temperature of cold laying without length limit, twin pipe</source>
+            <translation>höchste Temperatur der Kaltverlegung ohne Längenbegrenzung, Doppelrohr</translation>
+        </message>
+        <message>
+            <source>Leg movement that needs prestressing</source>
+            <translation>Schenkelbewegung mit nötiger Vorspannung</translation>
+        </message>
+        <message>
+            <source>leg movement above which the legs must be prestressed</source>
+            <translation>Schenkelbewegung, über der die Schenkel vorgespannt werden müssen</translation>
+        </message>
+        <message>
+            <source>Thickness of a pad layer</source>
+            <translation>Dicke einer Polsterlage</translation>
+        </message>
+        <message>
+            <source>thickness of one pad layer</source>
+            <translation>Dicke einer Polsterlage</translation>
+        </message>
+        <message>
+            <source>Length of a pad piece</source>
+            <translation>Länge eines Polsterstücks</translation>
+        </message>
+        <message>
+            <source>length of one pad piece</source>
+            <translation>Länge eines Polsterstücks</translation>
+        </message>
+        <message>
+            <source>Largest pad thickness</source>
+            <translation>Grösste Polsterdicke</translation>
+        </message>
+        <message>
+            <source>largest pad thickness (casing at most 60 degC)</source>
+            <translation>grösste Polsterdicke (Mantelrohr höchstens 60 degC)</translation>
+        </message>
+        <message>
+            <source>Largest pad compression</source>
+            <translation>Grösste Polsterstauchung</translation>
+        </message>
+        <message>
+            <source>largest pad compression</source>
+            <translation>grösste Polsterstauchung</translation>
+        </message>
+        <message>
+            <source>Largest movement at a transition</source>
+            <translation>Grösste Bewegung an einem Übergang</translation>
+        </message>
+        <message>
+            <source>largest movement of a rigid end at a transition to a flexible pipe</source>
+            <translation>grösste Bewegung eines starren Endes an einem Übergang zu einem flexiblen Rohr</translation>
+        </message>
+        <message>
+            <source>Shortest rigid piece before a transition</source>
+            <translation>Kürzestes starres Stück vor einem Übergang</translation>
+        </message>
+        <message>
+            <source>shortest rigid piece between a tee and a transition on its branch</source>
+            <translation>kürzestes starres Stück zwischen einem T-Stück und einem Übergang an seinem Abzweig</translation>
+        </message>
+        <message>
+            <source>Bend angle that ends a flexible run</source>
+            <translation>Bogenwinkel, der eine flexible Strecke beendet</translation>
+        </message>
+        <message>
+            <source>bend deflection that ends a straight run of a flexible metal pipe</source>
+            <translation>Bogenwinkel, der eine gerade Strecke eines flexiblen Metallrohrs beendet</translation>
+        </message>
+        <message>
+            <source>Largest element length</source>
+            <translation>Grösste Elementlänge</translation>
+        </message>
+        <message>
+            <source>largest FE element length</source>
+            <translation>grösste Länge eines FE-Elements</translation>
+        </message>
+        <message>
+            <source>Largest temperature increment</source>
+            <translation>Grösster Temperaturschritt</translation>
+        </message>
+        <message>
+            <source>largest temperature increment of a load step</source>
+            <translation>grösster Temperaturschritt einer Laststufe</translation>
+        </message>
+        <message>
+            <source>Largest number of iterations</source>
+            <translation>Grösste Anzahl Iterationen</translation>
+        </message>
+        <message>
+            <source>largest number of iterations per increment</source>
+            <translation>grösste Anzahl Iterationen je Laststufe</translation>
+        </message>
     </context>
 </TS>

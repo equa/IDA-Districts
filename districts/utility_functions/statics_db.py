@@ -298,6 +298,47 @@ def parameterDefaults():
     return out
 
 
+def parameterLabels():
+    """{key: name} of the parameters in the language of the user; the key stays the identifier in the table."""
+    from .translations import tr_msg
+    return {
+        'bend_ignore_deg': tr_msg('Angle ignored as a bend'), 'kink_max_deg': tr_msg('Largest kink angle'),
+        'bend_radius_factor': tr_msg('Radius factor of a prefabricated bend'),
+        'elastic_radius_factor': tr_msg('Radius factor of an elastic bend'),
+        'merge_distance_m': tr_msg('Merge distance of an elastic bend'), 'snap_tolerance_m': tr_msg('Snap tolerance of the overrides'),
+        'design_temperature_c': tr_msg('Design temperature'), 'design_pressure_bar': tr_msg('Design pressure'),
+        'laying_temperature_c': tr_msg('Laying temperature'), 'soil_unit_weight_kn_m3': tr_msg('Unit weight of the soil'),
+        'friction_angle_deg': tr_msg('Friction angle of the soil'), 'friction_max': tr_msg('Upper friction coefficient'),
+        'friction_min': tr_msg('Lower friction coefficient'), 'axial_slip_m': tr_msg('Axial slip at full friction'),
+        'sand_dense_upper': tr_msg('Dense sand, upper friction case'), 'sand_dense_lower': tr_msg('Dense sand, lower friction case'),
+        'e_pur_mpa': tr_msg('Young modulus of the PUR foam'), 'traffic_load_kn_m2': tr_msg('Traffic load'),
+        'gamma_m': tr_msg('Partial factor of the steel'), 'gamma_s': tr_msg('Safety factor against global buckling'),
+        'gamma_pressure': tr_msg('Load factor of the pressure'), 'gamma_temperature': tr_msg('Load factor of the temperature cycles'),
+        'fatigue_service_life_a': tr_msg('Service life of the fatigue check'), 'steel_rm_n7mm2': tr_msg('Tensile strength of the steel'),
+        'tau_pur_max_n7mm2': tr_msg('Allowed PUR shear stress'), 'pur_compression_max_n7mm2': tr_msg('Allowed PUR compressive stress'),
+        'cushion_stress_max_kpa': tr_msg('Allowed stress on an expansion pad'), 'pressure_max_bar': tr_msg('Nominal pressure of the rigid system'),
+        'cold_laying_max_single_c': tr_msg('Cold laying limit, single pipe'), 'cold_laying_max_twin_c': tr_msg('Cold laying limit, twin pipe'),
+        'movement_prestress_mm': tr_msg('Leg movement that needs prestressing'), 'pad_layer_mm': tr_msg('Thickness of a pad layer'),
+        'pad_piece_m': tr_msg('Length of a pad piece'), 'pad_max_thickness_mm': tr_msg('Largest pad thickness'),
+        'pad_max_compression': tr_msg('Largest pad compression'),
+        'transition_max_movement_mm': tr_msg('Largest movement at a transition'),
+        'transition_min_rigid_m': tr_msg('Shortest rigid piece before a transition'),
+        'flex_free_end_angle_deg': tr_msg('Bend angle that ends a flexible run'), 'element_length_m': tr_msg('Largest element length'),
+        'load_increment_k': tr_msg('Largest temperature increment'), 'max_iterations': tr_msg('Largest number of iterations'),
+    }
+
+
+def parameterLabel(key):
+    """a key without name (an entry added by hand) stays as it is"""
+    return parameterLabels().get(key, key or '')
+
+
+def parameterTexts():
+    """{column: {stored: shown}} of the parameter table: the name for the key, the translated default description."""
+    from .translations import tr_msg
+    return {'key': parameterLabels(), 'description': {v[2]: tr_msg(v[2]) for v in parameterDefaults().values()}}
+
+
 def ensureStaticsParameters(cur):
     """Creates public.statics_parameters and adds missing keys with their default and source; existing values are
     kept. Older tables get the column source and an optional value (empty = limit not set)."""

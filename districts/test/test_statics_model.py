@@ -114,3 +114,30 @@ def test_network_build_not_shadowed():
     from districts.utility_functions import statics_db
     assert plugin.buildModel is ida_mosim.buildModel
     assert plugin.buildStaticsModelTables is statics_db.buildModel
+
+
+def test_every_parameter_has_a_translated_name_and_description():
+    """the parameter dialog shows the name instead of the key and saves the key again: per language every name and
+    description needs a translation, and the names must differ"""
+    from districts.test.test_messages import LANGUAGES, messages
+    from districts.utility_functions import statics_db as sdb
+    defaults, labels = sdb.parameterDefaults(), sdb.parameterLabels()
+    assert set(labels) == set(defaults)
+    assert len(set(labels.values())) == len(labels)
+    for code in LANGUAGES:
+        translated = messages(code)
+        names = [translated.get(text) for text in labels.values()]
+        assert all(names) and len(set(names)) == len(names), code
+        missing = sorted(v[2] for v in defaults.values() if not translated.get(v[2]))
+        assert not missing, 'descriptions without translation in districts_{}.ts: {}'.format(code, missing)
+
+
+def test_parameter_table_shows_the_name_and_saves_the_key(monkeypatch):
+    import districts.ida_resources as resources
+    translated = {'key': {'kink_max_deg': 'Grösster Knickwinkel'}, 'description': {'largest kink': 'grösster Knick'}}
+    assert resources.displayValue('key', 'kink_max_deg', translated) == 'Grösster Knickwinkel'
+    assert resources.displayValue('key', 'my_own_key', translated) == 'my_own_key'
+    assert resources.displayValue('key', 'kink_max_deg') == 'kink_max_deg'
+    assert resources.storedValue('key', 'Grösster Knickwinkel', translated) == 'kink_max_deg'
+    assert resources.storedValue('description', 'grösster Knick', translated) == 'largest kink'
+    assert resources.storedValue('key', 'my_own_key', translated) == 'my_own_key'

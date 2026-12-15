@@ -107,7 +107,7 @@ from .cost_optimization import CostOptimizationDialog
 from .version_npv_dialog import VersionNpvDialog
 from .utility_functions.economic_data import ensurePipeCostColumns
 # aliased: ida_mosim.buildModel (network model) is imported above under the plain name
-from .utility_functions.statics_db import buildModel as buildStaticsModelTables, ensureStaticsParameters, formatReport
+from .utility_functions.statics_db import buildModel as buildStaticsModelTables, ensureStaticsParameters, formatReport, parameterTexts
 from .utility_functions.statics_layers import loadStaticsLayers
 from .utility_functions.statics_result_layers import loadStaticsResultLayers, refreshStaticsResultLayers
 from .utility_functions import statics_solve_db
@@ -1015,7 +1015,7 @@ class Districts:
             ensureStaticsParameters(self.cur)
             show_TableDialog(main=self,title=tr_msg('Statics parameters'),table='public.statics_parameters',
                 headers=[tr('@default','id'),tr_msg('Parameter'),tr_msg('Value'),tr_msg('Unit'),tr('@default','description'),tr_msg('Source')],
-                columns='(id,key,value,unit,description,source)',dropdowns=[],deactivated=[0,1,3,4,5])
+                columns='(id,key,value,unit,description,source)',dropdowns=[],deactivated=[0,1,3,4,5],translated=parameterTexts())
         else:
             self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
 

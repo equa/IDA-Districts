@@ -1040,10 +1040,15 @@ def show_TableCurrentRowDialog(main,table,columns,dropdowns,dlg,id,openFnArg,tra
 # free-text columns whose built-in values are shown translated and saved as the key (a user-defined value stays as typed)
 TRANSLATED_VALUES={'surface':SURFACES}
 
-def displayValue(column,value):
+# translated: {column: {stored: shown}} of one dialog (show_TableDialog), for values that are no tr_msg text themselves
+def displayValue(column,value,translated=None):
+    shown=(translated or {}).get(column,{})
+    if value in shown:
+        return shown[value]
     return tr_msg(value) if value in TRANSLATED_VALUES.get(column,()) else value
 
-def storedValue(column,text):
+def storedValue(column,text,translated=None):
+    keys.update({shown:stored for stored,shown in (translated or {}).get(column,{}).items()})
     keys={tr_msg(key):key for key in TRANSLATED_VALUES.get(column,())}
     return keys.get(text.strip(),text) if isinstance(text,str) else text
 
@@ -1084,9 +1089,12 @@ def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=
                 if row[col] is None:
                     value=''
                 else:
+                stored=value
                     value=str(row[col])
                 if col<len(names):
-                    value=displayValue(names[col],value)
+                    value=displayValue(names[col],value,getattr(dlg,'translatedValues',None))
+                if value!=stored:
+                    item.setToolTip(stored)
                 item=QTableWidgetItem(value)
                 if col in deactivated:
                     item.setFlags(get_item_flag("ItemIsSelectable") | get_item_flag("ItemIsEnabled"))
@@ -1154,7 +1162,7 @@ def showFilteredTableContent(cur_dict,conn,dlg,table,columns,filter,orderby,drop
     dprint(table_trace)
     return table_trace
         
-def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdowns='',importFn=False,ok_fn=False,ok_fn_arg=[],openFn=False,openFnArg=['',[],[],'','',[],False,'',False,False,[0]],trace=False,deactivated=[0]):
+def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdowns='',importFn=False,ok_fn=False,ok_fn_arg=[],openFn=False,openFnArg=['',[],[],'','',[],False,'',False,False,[0]],trace=False,deactivated=[0],translated=None):
     """Show types from table in DB"""
     dprint('Manage connection types')
     dprint(ok_fn)
@@ -1165,6 +1173,7 @@ def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdown
     if importFn:
         importBtn=True
         
+    dlg.translatedValues = translated
     dlg = TableDialog(title,headers,openBtn,importFn,True,trace)
     main.dlg_table = dlg  # keep a reference (a dialog without parent is deleted by the garbage collector)
     dlg.btn_saveAs.clicked.connect(lambda: copyTableRow(main.cur,dlg,dlg.tableWidget.currentRow(),dropdowns,openFn,openFnArg))
@@ -1215,7 +1224,7 @@ def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
                 if value and dlg.tableWidget.item(row,col).text()!=tr('@default',str(value)):
                     value=None
                 if not value or col==0:
-                    value=storedValue(columns[col],dlg.tableWidget.item(row,col).text())
+                    value=storedValue(columns[col],dlg.tableWidget.item(row,col).text(),getattr(dlg,'translatedValues',None))
                 dprint(value)
                 if value and columns[col]=='p':
                     p=True
@@ -1236,7 +1245,7 @@ def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
         if col not in checkBoxes and not value and columns[col] not in ['description']:
             return False
         if not isFloat(value) and value!='Null' or columns[col] in ['description']:
-            value="'"+value + "'" 
+            value="'"+value.replace("'","''") + "'" 
         values.append(value)
     if mdot and p:
         iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("It is not possible to set the pressure and mass flow as boundary!"), level=MessageCritical)
