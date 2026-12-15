@@ -1160,7 +1160,11 @@ FROM "{v}".junction_connections jc JOIN "{v}".junctions j ON j.id = jc.jid GROUP
         plugin = wf.plugin
         version = plugin.config['versionName']
         shown = []
-        monkeypatch.setattr(QMessageBox, "exec", lambda box, *args: shown.append(box.text()) or 0)
+
+        def fake_exec(box, *args):
+            shown.append(box.text())
+            return 0
+        monkeypatch.setattr(QMessageBox, "exec", fake_exec)
         assert checkLiquidsBeforeBuild(plugin, ['1']) and not shown
         plugin.cur.execute('SELECT liq_type, t_freeze, t_ref FROM "{}".network WHERE id=1;'.format(version))  # nosec B608
         before = plugin.cur.fetchone()
