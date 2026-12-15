@@ -263,13 +263,24 @@ def versionSrid(cur, schema):
     return int(cur.fetchone()['srid'] or 0)
 
 
-def ensureStaticsTables(cur, schema):
-    """Creates the missing statics tables of a version and adds the columns of later changes (versions created
-    before statics-model or statics-steel-solver)."""
+def _createMissingTables(cur, schema):
     cur.execute("""SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = %s AND table_name = ANY(%s);""",
                 (schema, list(VERSION_TABLES)))
     if cur.fetchone()['n'] < len(VERSION_TABLES):
         cur.execute(staticsTablesSql(schema, versionSrid(cur, schema)))
+
+
+def ensureStaticsTables(cur, schema):
+    """Creates the missing statics tables of a version and of its child versions and adds the columns of later
+    changes (versions created before statics-model or statics-steel-solver)."""
+    _createMissingTables(cur, schema)
+    #the version triggers repeat every write in the child versions, and only a new column reaches them by itself
+    #(event trigger track_alter_table): a child without the table fails the parent's write
+    cur.execute("""SELECT h.name FROM public.get_version_hierarchy(%s) h
+        WHERE h.name <> %s AND EXISTS (SELECT 1 FROM information_schema.tables t
+            WHERE t.table_schema = h.name AND t.table_name = 'lines');""", (schema, schema))
+    for child in [r['name'] for r in cur.fetchall()]:
+        _createMissingTables(cur, child)
     for table, columns in ADDED_COLUMNS.items():
         cur.execute("""SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s;""",
                     (schema, table))

@@ -209,6 +209,16 @@ class TestStaticsModel:
             n = one(plugin, 'SELECT count(*) AS n FROM "{}".{};'.format(child, table))['n']  # nosec B608
             assert n == count(plugin, table), table
 
+    def test_child_version_upgraded(self, statics):
+        # a child created before a statics table existed: the parent's truncate trigger writes into the child
+        plugin, v = statics.plugin, statics.version
+        child = v + '_c'
+        plugin.cur.execute('DROP TABLE "{}".statics_result_flexible;'.format(child))  # nosec B608
+        upgradeVersionDB(plugin.cur, plugin.config)
+        assert one(plugin, "SELECT count(*) AS n FROM information_schema.tables WHERE table_schema = %s AND table_name = ANY(%s);",
+                   (child, list(statics_db.VERSION_TABLES)))['n'] == len(statics_db.VERSION_TABLES)
+        plugin.cur.execute('TRUNCATE "{}".statics_result_flexible RESTART IDENTITY;'.format(v))  # nosec B608
+
     def test_layer_group(self, statics, errors):
         from qgis.core import QgsCategorizedSymbolRenderer, QgsProject
         plugin = statics.plugin
