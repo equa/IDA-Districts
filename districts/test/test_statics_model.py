@@ -1,5 +1,6 @@
 """Geometry rules of the statics model (change statics-model): no DB, no IDA."""
 import math
+from types import SimpleNamespace
 
 import pytest
 
@@ -153,13 +154,12 @@ def test_tee_type_is_a_dropdown_in_the_parameter_table(qgis_app):
     assert [v for v, _text in choices['tee_type']] == ['0', '1', '2'] and len({t for _v, t in choices['tee_type']}) == 3
     assert set(choices) <= set(sdb.parameterDefaults())
 
-    class Dialog:
-        pass
     columns = '(id,key,value,unit,description,source)'
     translated = {'key': {'tee_type': 'Typ der T-Stuecke'}}
     rows = [['1', 'gamma_m', '1.1', '-', 'partial factor', 'EN'], ['2', 'Typ der T-Stuecke', '1.0', '-', 'type', 'EN'],
             ['3', 'tee_type', '5', '-', 'type', 'EN']]
-    dlg = Dialog()
+    # a plain namespace: the functions only read and set attributes of the dialog
+    dlg = SimpleNamespace()
     dlg.translatedValues = translated
     dlg.tableWidget = QTableWidget(len(rows), 6)
     for r, row in enumerate(rows):

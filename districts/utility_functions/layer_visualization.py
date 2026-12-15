@@ -804,6 +804,35 @@ def getDefaultValueDict(network, energy_plant_template,customer_template,line_ty
             'customers': {'network': network_array,'template':customer_template},
             'lines': {'network': network,'type':line_type}} 
     
+class LayerMessages:
+    """the messages QGIS logs while a layer is created: the PostgreSQL provider gives the reason of an invalid layer
+    only there"""
+    def __init__(self):
+        self.texts=[]
+        log=QgsApplication.messageLog()
+        # QGIS 4 emits messageReceivedWithFormat instead of messageReceived(message, tag, level)
+        self.signal=getattr(log,'messageReceivedWithFormat',log.messageReceived)
+
+    def received(self,message,tag,*rest):
+        self.texts.append('{}: {}'.format(tag,message))
+
+    def __enter__(self):
+        self.signal.connect(self.received)
+        return self
+
+    def __exit__(self,*exc):
+        self.signal.disconnect(self.received)
+        return False
+
+
+def layerProblem(vlayer,messages=()):
+    """why a layer is invalid, as far as QGIS tells"""
+    texts=[vlayer.error().summary()]
+    provider=vlayer.dataProvider()
+    if provider is not None:
+        texts.append(provider.error().summary())
+    return '; '.join(t for t in texts+list(messages) if t) or 'no reason given by QGIS'
+
 def loadProjectLayers(version,uri,config,plugin_dir,cur,username):
     dprint('load project layers')
     if version:
@@ -815,11 +844,15 @@ def loadProjectLayers(version,uri,config,plugin_dir,cur,username):
             dprint(ids)
 
             uri.setDataSource(version, vlayerName, "geom")
-            if version =='temp':
-                vlayer = QgsVectorLayer(uri.uri(False), tr('@default',vlayerName)+' temp.', "postgres")
-            else:
-                vlayer = QgsVectorLayer(uri.uri(False), tr('@default',vlayerName), "postgres")
+            with LayerMessages() as messages:
+                if version =='temp':
+                    vlayer = QgsVectorLayer(uri.uri(False), tr('@default',vlayerName)+' temp.', "postgres")
+                else:
+                    vlayer = QgsVectorLayer(uri.uri(False), tr('@default',vlayerName), "postgres")
             vlayer.setCustomProperty("original_layer_name", vlayerName)
+            if not vlayer.isValid() and version!='temp':
+                # QGIS adds no invalid layer: say why instead of failing later on the missing layer (a temp table may not exist)
+                raise RuntimeError('layer {}.{} could not be loaded: {}'.format(version,vlayerName,layerProblem(vlayer,messages.texts)))
             QgsProject.instance().addMapLayer(vlayer)  
             if debug_enabled(): dprint(vlayerName[:-1])
 
