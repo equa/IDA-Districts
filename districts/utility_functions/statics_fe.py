@@ -561,6 +561,8 @@ class Model:
         vals.append(np.full(rot.size, 1e-6 * ei))
         self.K = sparse.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
                                    shape=(self.ndof, self.ndof))
+        #scipy 1.13 keeps the duplicate entries of the triplets; _tangent needs one entry per position
+        self.K.sum_duplicates()
         self.fixed = np.zeros(self.ndof, bool)
         for pid in fixed_points:
             nd = mesh.node_of_point.get(pid)
@@ -657,7 +659,8 @@ class Model:
         def position(row, col):
             return np.searchsorted(keys, col.astype(np.int64) * m + row)
         base = np.zeros(pattern.nnz)
-        base[position(k_free.row, k_free.col)] = k_free.data
+        #add, not assign: entries that share a position must not replace each other
+        np.add.at(base, position(k_free.row, k_free.col), k_free.data)
         return pattern, base, position(rf, cf), keep
 
     # ---------------------------------------------------------------- solution
