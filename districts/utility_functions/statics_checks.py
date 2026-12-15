@@ -26,6 +26,7 @@ SOLVER_PARAMETERS = {
     'gamma_pressure': (1.25, '-', 'load factor of the operating pressure', EN + ' Table 9 (LC2-4)'),
     'gamma_temperature': (1.2, '-', 'load factor of start-up/shut-down temperature cycles', EN + ' Table 9 (LC3)'),
     'fatigue_service_life_a': (30.0, 'a', 'service life of the fatigue check (Table 14: 30 or 50 years)', EN + ' 4.2, Table 14'),
+    'tee_type': (0.0, '-', 'type of the T-pieces that have no type at a point override', EN + ' Table C.4'),
     'steel_rm_n7mm2': (360.0, 'N/mm2', 'tensile strength of steels without elevated values, eq. (1)', 'P235GH minimum, EN 10216-2/10217-2'),
     'tau_pur_max_n7mm2': (0.04, 'N/mm2', 'allowed axial shear stress of the PUR foam at the steel pipe', EN + ' 7.3.2 (EN 253, 140 degC aged, gamma_m 2); isoplus PHB 9/12'),
     'pur_compression_max_n7mm2': (0.15, 'N/mm2', 'allowed compressive stress of the PUR foam at the steel pipe', EN + ' 7.3.1'),
@@ -61,8 +62,20 @@ REPLACED_DEFAULTS = {
 #replaced by the formulas of EN 13941-1 (change statics-en13941); deleted from projects at the upgrade
 OBSOLETE_PARAMETERS = ('stress_range_allow_n7mm2', 'hoop_stress_allow_n7mm2', 'buckling_safety', 'lateral_slip_m',
                        'sigma_ax_allow_n7mm2')
+#T-piece types of EN 13941-1 Table C.4 in the order of the parameter tee_type (stored as 0, 1, 2; shown as a dropdown)
+TEE_PIECE_TYPES = ('welded', 'forged', 'drawn_collar')
 LAYING_METHODS = ('cold', 'conventional', 'thermal_prestress', 'one_time_compensator', 'self_prestress')
 SOURCE_PARAMETER, SOURCE_SECTION, SOURCE_SIMULATION = 'parameter', 'section', 'simulation'
+
+
+def teePieceType(params, override=None):
+    """T-piece type of a junction: the tee_type of its point override, else the parameter tee_type (0, 1, 2), else
+    the directly welded T-piece."""
+    if override in TEE_PIECE_TYPES:
+        return override
+    value = params.get('tee_type')
+    index = int(round(value)) if value is not None else 0
+    return TEE_PIECE_TYPES[index] if 0 <= index < len(TEE_PIECE_TYPES) else TEE_PIECE_TYPES[0]
 
 
 def confirmed(params, sources, key):

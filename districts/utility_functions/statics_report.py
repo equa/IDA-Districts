@@ -113,5 +113,5 @@ def staticsReport(cur, config):
 
     report.section(tr_msg('Parameters'), table(
         [tr_msg('Parameter'), tr_msg('Value'), tr_msg('Source')],
-        [[sdb.parameterLabel(k), '' if v['value'] is None else '{:g}'.format(v['value']), v['source'] or ''] for k, v in (summary.get('parameters') or {}).items()]), 3)
+        [[sdb.parameterLabel(k), sdb.parameterValueText(k, v['value']), v['source'] or ''] for k, v in (summary.get('parameters') or {}).items()]), 3)
     return report

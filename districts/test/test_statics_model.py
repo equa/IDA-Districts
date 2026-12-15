@@ -141,3 +141,65 @@ def test_parameter_table_shows_the_name_and_saves_the_key(monkeypatch):
     assert resources.storedValue('key', 'Grösster Knickwinkel', translated) == 'kink_max_deg'
     assert resources.storedValue('description', 'grösster Knick', translated) == 'largest kink'
     assert resources.storedValue('key', 'my_own_key', translated) == 'my_own_key'
+
+
+def test_tee_type_is_a_dropdown_in_the_parameter_table(qgis_app):
+    """the parameter tee_type is stored as 0, 1, 2 and shown as a dropdown in its value cell; the other rows stay
+    plain cells and the table saves the stored number"""
+    import districts.ida_resources as resources
+    from qgis.PyQt.QtWidgets import QComboBox, QTableWidget, QTableWidgetItem
+    from districts.utility_functions import statics_db as sdb
+    choices = sdb.parameterChoices()
+    assert [v for v, _text in choices['tee_type']] == ['0', '1', '2'] and len({t for _v, t in choices['tee_type']}) == 3
+    assert set(choices) <= set(sdb.parameterDefaults())
+
+    class Dialog:
+        pass
+    columns = '(id,key,value,unit,description,source)'
+    translated = {'key': {'tee_type': 'Typ der T-Stuecke'}}
+    rows = [['1', 'gamma_m', '1.1', '-', 'partial factor', 'EN'], ['2', 'Typ der T-Stuecke', '1.0', '-', 'type', 'EN'],
+            ['3', 'tee_type', '5', '-', 'type', 'EN']]
+    dlg = Dialog()
+    dlg.translatedValues = translated
+    dlg.tableWidget = QTableWidget(len(rows), 6)
+    for r, row in enumerate(rows):
+        for c, text in enumerate(row):
+            dlg.tableWidget.setItem(r, c, QTableWidgetItem(text))
+    resources.setCellDropdowns(dlg, columns, {'key': 'key', 'column': 'value', 'rows': choices}, translated)
+    assert dlg.tableWidget.cellWidget(0, 2) is None
+    box = dlg.tableWidget.cellWidget(1, 2)
+    assert isinstance(box, QComboBox) and box.count() == 3 and box.currentData() == '1'
+    assert box.currentText() == choices['tee_type'][1][1]
+    names = columns[1:-1].split(',')
+    assert resources.getValuesFromTableRow(dlg, [], 0, names, []) == "1,'gamma_m',1.1,'-','partial factor','EN'"
+    assert resources.getValuesFromTableRow(dlg, [], 1, names, []) == "2,'tee_type',1,'-','type','EN'"
+    box.setCurrentIndex(2)
+    assert resources.getValuesFromTableRow(dlg, [], 1, names, []) == "2,'tee_type',2,'-','type','EN'"
+    #a stored value outside the list is kept as an own entry instead of being replaced silently
+    other = dlg.tableWidget.cellWidget(2, 2)
+    assert other.count() == 4 and other.currentData() == '5'
+    #a table without cell dropdowns is read as before
+    resources.setCellDropdowns(dlg, columns, None)
+    assert dlg.cellDropdowns is None
+
+
+def test_report_shows_the_text_of_a_choice():
+    from districts.utility_functions import statics_db as sdb
+    texts = [t for _v, t in sdb.parameterChoices()['tee_type']]
+    assert [sdb.parameterValueText('tee_type', v) for v in (0.0, 1.0, 2.0)] == texts
+    assert sdb.parameterValueText('tee_type', None) == '' and sdb.parameterValueText('tee_type', 7.0) == '7'
+    assert sdb.parameterValueText('gamma_m', 1.1) == '1.1'
+
+
+def test_project_defaults_hold_every_parameter():
+    """DB_projectTablesDefault.txt creates the parameter table of a new project: every key with its default, in the
+    order of parameterDefaults (the upgrade adds a missing key at the end only)"""
+    import os
+    import re
+    from districts.utility_functions import statics_db as sdb
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'DB_projectTablesDefault.txt')
+    with open(path, encoding='utf-8') as f:
+        rows = re.findall(r"INSERT INTO public\.statics_parameters \(key, value, unit, description, source\) "
+                          r"VALUES \('([^']+)', ([^,]+), '([^']*)', '((?:[^']|'')*)', '((?:[^']|'')*)'\);", f.read())
+    stored = [(k, None if v == 'NULL' else float(v), u, d.replace("''", "'"), s.replace("''", "'")) for k, v, u, d, s in rows]
+    assert stored == [(k,) + tuple(v) for k, v in sdb.parameterDefaults().items()]

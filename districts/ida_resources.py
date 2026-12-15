@@ -1051,6 +1051,34 @@ def storedValue(column,text,translated=None):
     keys.update({shown:stored for stored,shown in (translated or {}).get(column,{}).items()})
     return keys.get(text.strip(),text) if isinstance(text,str) else text
 
+def setCellDropdowns(dlg,columns,cellDropdowns,translated=None):
+    """Dropdowns in single cells of a table (a column dropdown fills the whole column). cellDropdowns:
+    {'key': name of the column that identifies the row, 'column': name of the column with the dropdown,
+     'rows': {key value: [(stored value, shown text), ...]}}. A number is matched as a number ('0.0' is '0'), a stored
+    value that is not in the list is kept as an own entry. getValuesFromTableRow saves the stored value."""
+    dlg.cellDropdowns=cellDropdowns
+    if not cellDropdowns:
+        return
+    names=columns[1:-1].split(',')
+    key_col,value_col=names.index(cellDropdowns['key']),names.index(cellDropdowns['column'])
+    for row in range(dlg.tableWidget.rowCount()):
+        key_item=dlg.tableWidget.item(row,key_col)
+        choices=cellDropdowns['rows'].get(storedValue(names[key_col],key_item.text(),translated)) if key_item else None
+        if not choices:
+            continue
+        value_item=dlg.tableWidget.item(row,value_col)
+        stored=value_item.text().strip() if value_item else ''
+        comboBox=QComboBox()
+        for value,text in choices:
+            comboBox.addItem(text,value)
+        index=next((i for i,(value,_text) in enumerate(choices)
+                    if value==stored or (isFloat(value) and isFloat(stored) and stored!='' and float(value)==float(stored))),-1)
+        if index<0 and stored:
+            comboBox.addItem(stored,stored)
+            index=comboBox.count()-1
+        comboBox.setCurrentIndex(max(index,0))
+        dlg.tableWidget.setCellWidget(row,value_col,comboBox)
+
 def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=[0]):
     """show table content"""
     dprint('show table content')
@@ -1161,7 +1189,7 @@ def showFilteredTableContent(cur_dict,conn,dlg,table,columns,filter,orderby,drop
     dprint(table_trace)
     return table_trace
         
-def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdowns='',importFn=False,ok_fn=False,ok_fn_arg=[],openFn=False,openFnArg=['',[],[],'','',[],False,'',False,False,[0]],trace=False,deactivated=[0],translated=None):
+def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdowns='',importFn=False,ok_fn=False,ok_fn_arg=[],openFn=False,openFnArg=['',[],[],'','',[],False,'',False,False,[0]],trace=False,deactivated=[0],translated=None,cellDropdowns=None):
     """Show types from table in DB"""
     dprint('Manage connection types')
     dprint(ok_fn)
@@ -1187,6 +1215,7 @@ def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdown
     # also here: a dialog closed with its window button leaves the sub rows of a copy behind
     deleteOrphanSubRows(table,openFnArg,main.cur)
     dlg.traceTableValues=showTableContent(main.cur,main.conn,dlg,table,dropdowns,columns=columns,deactivated=deactivated)
+    setCellDropdowns(dlg,columns,cellDropdowns,translated)
     dprint(dlg.traceTableValues)
     if trace:
         dlg.tableWidget.itemChanged.connect(dlg.changeItem)
@@ -1216,6 +1245,9 @@ def getValuesFromTableRow(dlg,dropdowns,row,columns,checkBoxes):
             dprint('check box')
             value=dlg.tableWidget.cellWidget(row, col).isChecked()
             dprint(value)
+        elif getattr(dlg,'cellDropdowns',None) and isinstance(dlg.tableWidget.cellWidget(row,col),QComboBox):
+            # a dropdown in a single cell (setCellDropdowns): its stored value
+            value=dlg.tableWidget.cellWidget(row,col).currentData()
         else:
             if dlg.tableWidget.item(row,col):
                 if debug_enabled(): dprint(dlg.tableWidget.item(row,col).text())

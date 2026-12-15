@@ -16270,6 +16270,26 @@ Hier ausführen oder auf einer Kopie (einer neuen Unterversion {}_ai&lt;k&gt;, d
             <translation>Nutzungsdauer des Ermüdungsnachweises (Tabelle 14: 30 oder 50 Jahre)</translation>
         </message>
         <message>
+            <source>Type of the T-pieces</source>
+            <translation>Typ der T-Stücke</translation>
+        </message>
+        <message>
+            <source>type of the T-pieces that have no type at a point override</source>
+            <translation>Typ der T-Stücke, die an keiner Punktvorgabe einen Typ haben</translation>
+        </message>
+        <message>
+            <source>directly welded</source>
+            <translation>direkt eingeschweißt</translation>
+        </message>
+        <message>
+            <source>forged</source>
+            <translation>geschmiedet</translation>
+        </message>
+        <message>
+            <source>drawn collar</source>
+            <translation>ausgehalst</translation>
+        </message>
+        <message>
             <source>Tensile strength of the steel</source>
             <translation>Zugfestigkeit des Stahls</translation>
         </message>

@@ -319,6 +319,7 @@ def buildProblem(data):
             bend = {'class': n['bend_class'], 'radius': _f(n['radius_m']), 'angle': _f(n['angle_deg'], 0.0)}
         pt = {'xyz': (float(n['x']), float(n['y']), float(n['z'] or 0.0)), 'bend': bend,
               'tee': n['junction_type'] in TEE_TYPES, 'fixed': n['override_kind'] == 'fixed_point',
+              'tee_type': sc.teePieceType(params, n.get('tee_type')), 'tee_wall': (_f(n.get('tee_wall_mm')) or 0.0) / 1000.0 or None,
               'node_id': key[0], 'override_kind': n['override_kind'], 'node': n}
         points[key] = pt
     #transitions: checked after the steel run by flexibleChecks (movement of the free rigid end, rigid stub to a tee)

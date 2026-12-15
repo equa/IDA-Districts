@@ -14045,6 +14045,26 @@ Vill du köra det här eller på en kopia (en ny underversion {}_ai&lt;k&gt;, so
             <translation>livslängd för utmattningskontrollen (tabell 14: 30 eller 50 år)</translation>
         </message>
         <message>
+            <source>Type of the T-pieces</source>
+            <translation>Typ av T-stycken</translation>
+        </message>
+        <message>
+            <source>type of the T-pieces that have no type at a point override</source>
+            <translation>typ av de T-stycken som inte har någon typ i en punktöverstyrning</translation>
+        </message>
+        <message>
+            <source>directly welded</source>
+            <translation>direkt insvetsat</translation>
+        </message>
+        <message>
+            <source>forged</source>
+            <translation>smitt</translation>
+        </message>
+        <message>
+            <source>drawn collar</source>
+            <translation>utkragat</translation>
+        </message>
+        <message>
             <source>Tensile strength of the steel</source>
             <translation>Stålets brottgräns</translation>
         </message>

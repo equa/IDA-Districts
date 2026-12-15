@@ -11,7 +11,9 @@ SECTION_OVERRIDE_COLUMNS = ['cover_m', 'soil_unit_weight_kn_m3', 'friction_angle
                             'groundwater_depth_m', 'traffic_load_kn_m2', 'laying_temperature_c', 'laying_method',
                             'friction_coefficient_min', 'design_temperature_c', 'design_pressure_bar',
                             'preheat_temperature_c', 'prestressed_legs', 'project_class']
-POINT_OVERRIDE_COLUMNS = ['max_travel_mm', 'spring_rate_n_mm', 'bellows_area_cm2']
+#tee_type, tee_wall_mm: T-piece of EN 13941-1 Table C.4 and its wall thickness, at a point on a junction (any kind)
+TEE_PIECE_TYPES = sc.TEE_PIECE_TYPES
+POINT_OVERRIDE_COLUMNS = ['max_travel_mm', 'spring_rate_n_mm', 'bellows_area_cm2', 'tee_type', 'tee_wall_mm']
 #columns added by statics-steel-solver and statics-fatigue, for versions created before them
 ADDED_COLUMNS = {
     'statics_sections': {'friction_coefficient_min': 'numeric CHECK (friction_coefficient_min >= 0)',
@@ -22,8 +24,11 @@ ADDED_COLUMNS = {
                                'design_pressure_bar': 'numeric', 'preheat_temperature_c': 'numeric',
                                'prestressed_legs': 'boolean', 'project_class': 'text'},
     'statics_points': {'max_travel_mm': 'numeric CHECK (max_travel_mm > 0)', 'spring_rate_n_mm': 'numeric CHECK (spring_rate_n_mm > 0)',
-                       'bellows_area_cm2': 'numeric CHECK (bellows_area_cm2 > 0)'},
-    'statics_model_nodes': {'max_travel_mm': 'numeric', 'spring_rate_n_mm': 'numeric', 'bellows_area_cm2': 'numeric'},
+                       'bellows_area_cm2': 'numeric CHECK (bellows_area_cm2 > 0)',
+                       'tee_type': "text CHECK (tee_type IN ('welded','forged','drawn_collar'))",
+                       'tee_wall_mm': 'numeric CHECK (tee_wall_mm > 0)'},
+    'statics_model_nodes': {'max_travel_mm': 'numeric', 'spring_rate_n_mm': 'numeric', 'bellows_area_cm2': 'numeric',
+                            'tee_type': 'text', 'tee_wall_mm': 'numeric'},
     'statics_result_elements': {'fatigue_s_thermal_n7mm2': 'numeric', 'fatigue_s_pressure_n7mm2': 'numeric',
                                 'fatigue_dt_model_k': 'numeric', 'fatigue_cycles': 'numeric', 'fatigue_cycles_source': 'text',
                                 'fatigue_curve': 'text', 'gamma_fat': 'numeric', 'fatigue_damage': 'numeric',
@@ -55,6 +60,8 @@ STATICS_TABLES_SQL = """CREATE TABLE IF NOT EXISTS "$versionName$".statics_model
   max_travel_mm numeric,
   spring_rate_n_mm numeric,
   bellows_area_cm2 numeric,
+  tee_type text,
+  tee_wall_mm numeric,
   CONSTRAINT statics_model_nodes_pkey PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_sections
@@ -122,6 +129,8 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_points
   max_travel_mm numeric CHECK (max_travel_mm > 0),
   spring_rate_n_mm numeric CHECK (spring_rate_n_mm > 0),
   bellows_area_cm2 numeric CHECK (bellows_area_cm2 > 0),
+  tee_type text CHECK (tee_type IN ('welded','forged','drawn_collar')),
+  tee_wall_mm numeric CHECK (tee_wall_mm > 0),
   note text,
   CONSTRAINT statics_points_pkey PRIMARY KEY (id)
 );
@@ -314,6 +323,7 @@ def parameterLabels():
         'e_pur_mpa': tr_msg('Young modulus of the PUR foam'), 'traffic_load_kn_m2': tr_msg('Traffic load'),
         'gamma_m': tr_msg('Partial factor of the steel'), 'gamma_s': tr_msg('Safety factor against global buckling'),
         'gamma_pressure': tr_msg('Load factor of the pressure'), 'gamma_temperature': tr_msg('Load factor of the temperature cycles'),
+        'tee_type': tr_msg('Type of the T-pieces'),
         'fatigue_service_life_a': tr_msg('Service life of the fatigue check'), 'steel_rm_n7mm2': tr_msg('Tensile strength of the steel'),
         'tau_pur_max_n7mm2': tr_msg('Allowed PUR shear stress'), 'pur_compression_max_n7mm2': tr_msg('Allowed PUR compressive stress'),
         'cushion_stress_max_kpa': tr_msg('Allowed stress on an expansion pad'), 'pressure_max_bar': tr_msg('Nominal pressure of the rigid system'),
@@ -331,6 +341,24 @@ def parameterLabels():
 def parameterLabel(key):
     """a key without name (an entry added by hand) stays as it is"""
     return parameterLabels().get(key, key or '')
+
+
+def parameterChoices():
+    """{key: [(stored value, shown text), ...]} of the parameters that are a choice: a dropdown in the parameter table,
+    the text instead of the number in the report."""
+    from .translations import tr_msg
+    texts = {'welded': tr_msg('directly welded'), 'forged': tr_msg('forged'), 'drawn_collar': tr_msg('drawn collar')}
+    return {'tee_type': [(str(i), texts[t]) for i, t in enumerate(sc.TEE_PIECE_TYPES)]}
+
+
+def parameterValueText(key, value):
+    """The value of a parameter as shown in the report: the text of a choice, else the number; '' when not set."""
+    if value is None:
+        return ''
+    for stored, text in parameterChoices().get(key, ()):
+        if float(stored) == float(value):
+            return text
+    return '{:g}'.format(value)
 
 
 def parameterTexts():

@@ -143,15 +143,28 @@ def kinkFactors(d_o, wall, angle_deg):
     return {'a1': k, 'a2': k, 'a5': 0.0, 'ap': 1.0}
 
 
-def teeFactors(run_d_o, run_t, branch_d_o, branch_t):
-    """(run, branch) factors of a directly welded T-piece in point B, EN 13941-1 Table C.4 with (C.17)."""
-    drm, dbm = run_d_o - run_t, branch_d_o - branch_t
-    k1 = 0.523 * (1.0 / drm) ** (1.0 / 3.0) * (1.0 / run_t) ** (2.0 / 3.0) * dbm + 2.5 * max(0.0, 1.0 - dbm / drm) ** 1.5
-    k2 = (0.65 * (1.0 / drm) ** (5.0 / 6.0) * (1.0 / run_t) ** (2.0 / 3.0) * dbm ** 1.5
-          + 2.5 * max(0.0, 1.0 - dbm * branch_t / (drm * run_t)) ** 1.8)
-    k = 0.567 * (drm / run_t) ** (2.0 / 3.0)
-    run = {'a1': max(1.0, 1.2 * k2), 'a2': max(1.0, k1), 'a5': 0.0, 'ap': 1.0}
-    branch = {'a1': max(1.0, k), 'a2': max(1.0, k), 'a5': 0.0, 'ap': 1.0}
+#multipliers of k2 (run, axial force), k1 (run, bending) and k (branch) by T-piece type, EN 13941-1 Table C.4
+TEE_TYPE_FACTORS = {'welded': (1.2, 1.0, 1.0), 'forged': (0.7, 0.6, 0.4), 'drawn_collar': (0.8, 0.7, 0.7)}
+
+
+def teeFactors(run_d_o, run_t, branch_d_o, branch_t, tee_type='welded', tee_wall=None):
+    """(run, branch) factors of a T-piece in point B, EN 13941-1 Table C.4 with (C.17); tee_type 'welded' (directly
+    welded), 'forged' or 'drawn_collar'. tee_wall (m): wall thickness of the T-piece where it is thicker than the
+    pipes (6.8 c); k1, k2 and k are then formed with it, and since the factors multiply the nominal stress of the
+    connected pipe, they are reduced by pipe wall / tee wall (stress of the thicker section), never below 1.
+    ap_fat = 0: no pressure term in point B, where the fatigue stresses are referred to (C.3.3.1); ap = 1 keeps the
+    hoop stress of the pipe for the other limit states."""
+    f2, f1, fk = TEE_TYPE_FACTORS.get(tee_type or 'welded', TEE_TYPE_FACTORS['welded'])
+    tr = max(run_t, tee_wall or 0.0)
+    tb = max(branch_t, tee_wall or 0.0)
+    drm, dbm = run_d_o - tr, branch_d_o - tb
+    k1 = 0.523 * (1.0 / drm) ** (1.0 / 3.0) * (1.0 / tr) ** (2.0 / 3.0) * dbm + 2.5 * max(0.0, 1.0 - dbm / drm) ** 1.5
+    k2 = (0.65 * (1.0 / drm) ** (5.0 / 6.0) * (1.0 / tr) ** (2.0 / 3.0) * dbm ** 1.5
+          + 2.5 * max(0.0, 1.0 - dbm * tb / (drm * tr)) ** 1.8)
+    k = 0.567 * (drm / tr) ** (2.0 / 3.0)
+    rr, rb = run_t / tr, branch_t / tb
+    run = {'a1': max(1.0, f2 * k2 * rr), 'a2': max(1.0, f1 * k1 * rr), 'a5': 0.0, 'ap': 1.0, 'ap_fat': 0.0}
+    branch = {'a1': max(1.0, fk * k * rb), 'a2': max(1.0, fk * k * rb), 'a5': 0.0, 'ap': 1.0, 'ap_fat': 0.0}
     return run, branch
 
 
@@ -215,7 +228,8 @@ def gradedStations(length, element_length, fine_start, fine_end):
 
 class Mesh:
     """Nodes and elements built from route points and straight members.
-    points: {pid: {'xyz', 'fixed', 'bend': {'class', 'radius', 'angle'} | None, 'tee', 'link': {'k_axial'} | None}}
+    points: {pid: {'xyz', 'fixed', 'bend': {'class', 'radius', 'angle'} | None, 'tee', 'tee_type', 'tee_wall' (m),
+             'link': {'k_axial'} | None}}
     members: [{'id', 'from', 'to', 'section' (from section()), 'casing_d', 'soil' (from soil()), 'pad',
                'temps': [[T per carrier] per state], 'pressure': [p per state], 't0': [T per carrier]}]"""
 
@@ -334,7 +348,8 @@ class Mesh:
                     r0 = self.members[run[0]]['section']['carriers'][0]
                     others = [mi for mi in mems if mi not in run]
                     b0 = max((self.members[mi]['section']['carriers'][0] for mi in others), key=lambda c: c['d_o'], default=r0)
-                    f_run, f_branch = teeFactors(r0['d_o'], r0['wall'], b0['d_o'], b0['wall'])
+                    f_run, f_branch = teeFactors(r0['d_o'], r0['wall'], b0['d_o'], b0['wall'], p.get('tee_type'),
+                                                 p.get('tee_wall'))
                     per_member = {mi: (f_run if mi in run else f_branch) for mi in mems}
                     kind = 'tee'
             if not per_member:
@@ -343,7 +358,8 @@ class Mesh:
                 if n in (n1, n2) and self.el_member[e] in per_member:
                     fac = per_member[self.el_member[e]]
                     old = self.el_fac[e]
-                    self.el_fac[e] = {k: max(old[k], fac[k]) for k in fac}
+                    #ap_fat exists at T-pieces only: taken as it is, the others are the larger of both
+                    self.el_fac[e] = dict(old, **{k: (max(old[k], fac[k]) if k in old else fac[k]) for k in fac})
                     self.el_i[e] = max(self.el_fac[e]['a1'], self.el_fac[e]['a2'])
                     self.el_kind[e] = kind
         #links (compensators): the point's node is split; the second node takes the members of one side
@@ -794,6 +810,7 @@ def cycleRange(cold, hot, scale=1.0, d_hoop=0.0, nu=0.3):
     the thermal part times `scale`, then a hoop range d_hoop with its axial part nu d_hoop (restrained pipe) added in
     phase with the sign that gives the larger range. The bending and ovalisation signs are combined like sigma_eq."""
     fac = hot['fac']
+    ap = fac.get('ap_fat', fac['ap'])
     best = 0.0
     for (m0, z0, y0), (m1, z1, y1) in zip(cold['ends'], hot['ends']):
         dm = (m1 - m0) * scale
@@ -802,7 +819,7 @@ def cycleRange(cold, hot, scale=1.0, d_hoop=0.0, nu=0.3):
             for sa in (1.0, -1.0):
                 for st in (1.0, -1.0):
                     da = fac['a1'] * (dm + sp * nu * d_hoop) + sa * fac['a2'] * db
-                    dt = fac['ap'] * sp * d_hoop + st * fac['a5'] * db
+                    dt = ap * sp * d_hoop + st * fac['a5'] * db
                     best = max(best, abs(da), abs(dt), abs(da - dt))
     return best
 

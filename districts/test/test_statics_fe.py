@@ -176,6 +176,67 @@ def test_kink_and_tee_factors():
     assert branch_f['a1'] == branch_f['a2'] == pytest.approx(0.567 * (drm / tr) ** (2 / 3))
 
 
+def test_tee_types_and_wall():
+    """EN 13941-1 Table C.4: forged and drawn-collar T-pieces; a thicker T-piece wall (6.8 c)."""
+    d_o, t = DN100[:2]
+    welded = fe.teeFactors(d_o, t, d_o, t)
+    assert welded == fe.teeFactors(d_o, t, d_o, t, None) == fe.teeFactors(d_o, t, d_o, t, 'welded', t / 2)
+    #the equal DN100 T-piece of the traced project (statics element sif 7.656 run, 5.565 branch)
+    assert welded[0]['a1'] == pytest.approx(7.6558, abs=1e-3) and welded[1]['a1'] == pytest.approx(5.5652, abs=1e-3)
+    k2, k1, k = welded[0]['a1'] / 1.2, welded[0]['a2'], welded[1]['a1']
+    for tee_type, (f2, f1, fk) in (('forged', (0.7, 0.6, 0.4)), ('drawn_collar', (0.8, 0.7, 0.7))):
+        run_f, branch_f = fe.teeFactors(d_o, t, d_o, t, tee_type)
+        assert run_f['a1'] == pytest.approx(f2 * k2) and run_f['a2'] == pytest.approx(f1 * k1)
+        assert branch_f['a1'] == branch_f['a2'] == pytest.approx(fk * k)
+    #no pressure term in point B for fatigue, the pipe's hoop stress for the other limit states
+    assert all(f['ap_fat'] == 0.0 and f['ap'] == 1.0 for f in welded)
+    #twice the wall: the factors of the thicker T-piece on half the nominal stress
+    thick_run, thick_branch = fe.teeFactors(d_o, t, d_o, t, 'welded', 2 * t)
+    ref_run, ref_branch = fe.teeFactors(d_o, 2 * t, d_o, 2 * t)
+    assert thick_run['a1'] == pytest.approx(ref_run['a1'] / 2) and thick_run['a2'] == pytest.approx(ref_run['a2'] / 2)
+    assert thick_branch['a1'] == pytest.approx(ref_branch['a1'] / 2)
+    assert thick_run['a1'] < welded[0]['a1'] and thick_branch['a1'] < welded[1]['a1']
+    #never below the straight pipe
+    assert fe.teeFactors(d_o, t, d_o, t, 'forged', 20 * t)[1]['a1'] == 1.0
+
+
+def test_default_tee_type_and_override():
+    """the parameter tee_type (0, 1, 2) is the T-piece type of the project, the tee_type of a point override wins"""
+    from districts.utility_functions import statics_checks as sc
+    assert sc.SOLVER_PARAMETERS['tee_type'][0] == 0.0 and sc.teePieceType({}) == sc.teePieceType({'tee_type': None}) == 'welded'
+    assert [sc.teePieceType({'tee_type': v}) for v in (0.0, 1.0, 2.0)] == ['welded', 'forged', 'drawn_collar']
+    assert set(sc.TEE_PIECE_TYPES) == set(fe.TEE_TYPE_FACTORS)
+    assert sc.teePieceType({'tee_type': 2.0}, 'forged') == 'forged' and sc.teePieceType({'tee_type': 1.0}, 'welded') == 'welded'
+    #an empty or unknown override keeps the project type, an unknown number the directly welded T-piece
+    assert sc.teePieceType({'tee_type': 2.0}, None) == sc.teePieceType({'tee_type': 2.0}, '') == 'drawn_collar'
+    assert sc.teePieceType({'tee_type': 7.0}) == sc.teePieceType({'tee_type': -1.0}) == 'welded'
+
+
+def test_tee_point_reaches_the_elements():
+    """tee_type and tee_wall of the point set the factors of the elements at the T-piece; the fatigue range of a
+    pressure cycle carries no hoop term there."""
+    def tee(**kw):
+        pts = {'a': {'xyz': (-30, 0, 0)}, 'b': dict({'xyz': (0, 0, 0), 'tee': True}, **kw), 'c': {'xyz': (30, 0, 0)},
+               'd': {'xyz': (0, 20, 0)}}
+        return run(pts, [('a', 'b'), ('b', 'c'), ('b', 'd')], [steel(*DN100[:2])], DN100[2])[0].mesh
+
+    def factors(mesh):
+        return sorted({round(mesh.el_fac[e]['a1'], 6) for e, k in enumerate(mesh.el_kind) if k == 'tee'})
+    d_o, t = DN100[:2]
+    for kw, args in (({}, ()), ({'tee_type': 'forged'}, ('forged',)), ({'tee_type': 'drawn_collar', 'tee_wall': 0.0063},
+                                                                     ('drawn_collar', 0.0063))):
+        mesh = tee(**kw)
+        run_f, branch_f = fe.teeFactors(d_o, t, d_o, t, *args)
+        assert factors(mesh) == sorted({round(branch_f['a1'], 6), round(run_f['a1'], 6)})
+        assert all(mesh.el_fac[e]['ap_fat'] == 0.0 for e, k in enumerate(mesh.el_kind) if k == 'tee')
+        assert all('ap_fat' not in mesh.el_fac[e] for e, k in enumerate(mesh.el_kind) if k == 'pipe')
+    #a pure pressure cycle: axial part nu d_hoop times a1 at the T-piece, the hoop range itself in a straight pipe
+    state = {'ends': [(0.0, 0.0, 0.0)], 'bend_scale': 1.0}
+    assert fe.cycleRange(state, dict(state, fac=fe.STRAIGHT), 1.0, 100.0, 0.3) == pytest.approx(100.0)
+    assert fe.cycleRange(state, dict(state, fac=fe.teeFactors(d_o, t, d_o, t, 'forged', 5 * t)[0]), 1.0, 100.0, 0.3) \
+        == pytest.approx(30.0)
+
+
 def test_l_bend_arc_and_stress_intensification():
     pts = {'a': {'xyz': (-60, 0, 0)}, 'b': {'xyz': (0, 0, 0), 'bend': {'class': 'bend', 'radius': 1.5 * DN100[0]}},
            'c': {'xyz': (0, 20, 0)}}

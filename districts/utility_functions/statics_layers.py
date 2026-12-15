@@ -6,6 +6,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor
 
+from .statics_db import TEE_PIECE_TYPES
 from .statics_model import BEND_CLASSES, BEND_ELASTIC, BEND_KINK, BEND_NONE, BEND_PREFAB
 from .translations import tr
 
@@ -62,6 +63,14 @@ def projectClassWidget(layer):
         layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup('ValueMap', {'map': [{'': null}, {'A': 'A'}, {'B': 'B'}, {'C': 'C'}]}))
 
 
+def teeTypeWidget(layer):
+    """Value map of the point override tee_type (EN 13941-1 Table C.4); empty is the directly welded T-piece."""
+    idx = layer.fields().indexOf('tee_type')
+    if idx >= 0:
+        null = '{2839923C-8B7D-419E-B84B-CA2FE9B80EC7}'
+        layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup('ValueMap', {'map': [{'': null}] + [{t: t} for t in TEE_PIECE_TYPES]}))
+
+
 def loadStaticsLayers(config, username=None, password=None):
     """Loads (or reloads) the layer group of the loaded version; returns {table: layer}."""
     if username is None or password is None:
@@ -83,6 +92,8 @@ def loadStaticsLayers(config, username=None, password=None):
             layer.setRenderer(bendRenderer())
         if table == 'statics_sections':
             projectClassWidget(layer)
+        if table == 'statics_points':
+            teeTypeWidget(layer)
         if table.startswith('statics_model'):
             #generated rows: a build replaces them, edits would be lost
             layer.setReadOnly(True)

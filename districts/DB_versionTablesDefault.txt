@@ -278,6 +278,8 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_nodes
   max_travel_mm numeric,
   spring_rate_n_mm numeric,
   bellows_area_cm2 numeric,
+  tee_type text,
+  tee_wall_mm numeric,
   CONSTRAINT statics_model_nodes_pkey PRIMARY KEY (id)
 );
 CREATE TABLE IF NOT EXISTS "$versionName$".statics_model_sections
@@ -345,6 +347,8 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_points
   max_travel_mm numeric CHECK (max_travel_mm > 0),
   spring_rate_n_mm numeric CHECK (spring_rate_n_mm > 0),
   bellows_area_cm2 numeric CHECK (bellows_area_cm2 > 0),
+  tee_type text CHECK (tee_type IN ('welded','forged','drawn_collar')),
+  tee_wall_mm numeric CHECK (tee_wall_mm > 0),
   note text,
   CONSTRAINT statics_points_pkey PRIMARY KEY (id)
 );
