@@ -1048,8 +1048,8 @@ def displayValue(column,value,translated=None):
     return tr_msg(value) if value in TRANSLATED_VALUES.get(column,()) else value
 
 def storedValue(column,text,translated=None):
-    keys.update({shown:stored for stored,shown in (translated or {}).get(column,{}).items()})
     keys={tr_msg(key):key for key in TRANSLATED_VALUES.get(column,())}
+    keys.update({shown:stored for stored,shown in (translated or {}).get(column,{}).items()})
     return keys.get(text.strip(),text) if isinstance(text,str) else text
 
 def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=[0]):
@@ -1089,13 +1089,13 @@ def showTableContent(cur_dict,conn,dlg,table,dropdowns,columns=None,deactivated=
                 if row[col] is None:
                     value=''
                 else:
-                stored=value
                     value=str(row[col])
+                stored=value
                 if col<len(names):
                     value=displayValue(names[col],value,getattr(dlg,'translatedValues',None))
+                item=QTableWidgetItem(value)
                 if value!=stored:
                     item.setToolTip(stored)
-                item=QTableWidgetItem(value)
                 if col in deactivated:
                     item.setFlags(get_item_flag("ItemIsSelectable") | get_item_flag("ItemIsEnabled"))
 
@@ -1173,8 +1173,8 @@ def show_TableDialog(main=False,title='',table='',headers=[],columns='',dropdown
     if importFn:
         importBtn=True
         
-    dlg.translatedValues = translated
     dlg = TableDialog(title,headers,openBtn,importFn,True,trace)
+    dlg.translatedValues = translated
     main.dlg_table = dlg  # keep a reference (a dialog without parent is deleted by the garbage collector)
     dlg.btn_saveAs.clicked.connect(lambda: copyTableRow(main.cur,dlg,dlg.tableWidget.currentRow(),dropdowns,openFn,openFnArg))
     if openFn:
