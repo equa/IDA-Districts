@@ -1144,6 +1144,21 @@ class Districts:
         self.dlg_staticsResults=StaticsResultsDialog(self)
         self.dlg_staticsResults.show()
 
+    def showPipePotential(self):
+        """Opens the pipe potential dialog of the loaded version (OpenSpec change pipe-potential)."""
+        if not self.conn:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['versionName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+            return
+        from .pipe_potential_dialog import PipePotentialDialog
+        previous=getattr(self,'dlg_pipePotential',None)
+        if previous is not None:
+            previous.close()
+        self.dlg_pipePotential=PipePotentialDialog(self)
+        self.dlg_pipePotential.show()
+
     def manageEconomicScenarios(self):
         if self.conn:
             self.dlg_economicScenarios=EconomicScenariosDialog(self)
@@ -1901,6 +1916,7 @@ class Districts:
             self.dlg.btn_showDataOnMap.clicked.connect(self.showDataOnMap)            
             self.dlg.btn_networkReport.clicked.connect(self.showNetworkReport)
             self.dlg.btn_versionNpv.clicked.connect(self.showVersionNpv)
+            self.dlg.btn_pipePotential.clicked.connect(self.showPipePotential)
             self.dlg.btn_importMeasurements.clicked.connect(self.showImportMeasurements)
             
             

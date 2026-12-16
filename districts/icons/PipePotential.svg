@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <!-- pipe in section: the simulated load fills part of it, the free part is the potential -->
+  <rect x="40" y="120" width="320" height="160" rx="20" fill="#e8eef5" stroke="#2f4f6f" stroke-width="14"/>
+  <rect x="47" y="210" width="306" height="63" rx="12" fill="#d9534f"/>
+  <rect x="47" y="127" width="306" height="83" fill="#5cb85c" opacity="0.55"/>
+  <line x1="47" y1="210" x2="353" y2="210" stroke="#2f4f6f" stroke-width="6" stroke-dasharray="18 10"/>
+  <path d="M200 105 L200 40 M170 70 L200 40 L230 70" fill="none" stroke="#2e7d32" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M60 330 H340" stroke="#2f4f6f" stroke-width="14" stroke-linecap="round"/>
+</svg>

@@ -728,6 +728,9 @@ def removeLayers():
     from .statics_result_layers import removeStaticsResultLayers
     removeStaticsLayers()
     removeStaticsResultLayers()
+    # the pipe potential reads the schema of the old version too
+    from .pipe_potential_layers import removePipePotentialLayers
+    removePipePotentialLayers()
     # the layers loaded next go to the top, not next to a layer the user had selected in a group
     layerInsertionAtTop()
     iface.mapCanvas().refresh()

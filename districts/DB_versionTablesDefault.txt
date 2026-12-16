@@ -112,6 +112,7 @@ CREATE TABLE "$versionName$".energy_plants
 	template integer DEFAULT 1,
     network integer[] DEFAULT ARRAY[1],
 	submodel integer DEFAULT 1, --reference to submodelname in subnet_line 
+	dp_max_bar numeric, --largest pressure difference the plant can deliver (pipe potential)
 	CONSTRAINT energy_plants_pkey PRIMARY KEY (id)
 );
 
@@ -465,4 +466,25 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_result_flexible
   utilisation numeric,
   governing_check text,
   CONSTRAINT statics_result_flexible_pkey PRIMARY KEY (id)
+);
+CREATE TABLE IF NOT EXISTS "$versionName$".pipe_potential
+(
+  id serial,
+  lid integer,
+  supply integer,
+  return_seq integer,
+  level text,
+  mdot_kg_s numeric,
+  time timestamp,
+  period integer,
+  criterion text,
+  binding_lid integer,
+  binding_seq integer,
+  binding_cid integer,
+  binding_epid integer,
+  utilisation numeric,
+  approximate boolean DEFAULT false,
+  reason text,
+  dt_sim_k numeric,
+  CONSTRAINT pipe_potential_pkey PRIMARY KEY (id)
 );

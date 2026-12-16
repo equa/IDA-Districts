@@ -6,6 +6,7 @@ from .utility_functions.debug_log import dprint
 from .utility_functions.economic_data import dropBundleCostColumns, ensureEconomicTables, ensurePipeCostColumns
 from .utility_functions.feature_boundaries import ensureBoundaryColumns
 from .utility_functions.ground_collectors import ensureGroundCollectorTables, ensureLineColumns
+from .utility_functions.pipe_potential_db import ensurePipePotential
 from .utility_functions.statics_db import ensureStaticsParameters, ensureStaticsTables
 
 #upgrade versions DB table structure
@@ -28,6 +29,8 @@ def upgradeVersionDB(cur,config):
         cur.execute("""ALTER TABLE "{}".streets ADD COLUMN surface text;""".format(config['versionName'])) # nosec B608
     #statics model and its overrides (pipe statics)
     ensureStaticsTables(cur,config['versionName'])
+    #pipe potential: result table and the plant's largest pressure difference
+    ensurePipePotential(cur,config['versionName'])
     upgradeProjectDB(cur)
     #loops and mean fluid temperature of the start state per collector line (empty = the resource's default)
     ensureLineColumns(cur,config['versionName'])
