@@ -183,6 +183,25 @@ class TestStaticsModel:
         build(statics)
         assert statics_db.modelState(plugin.cur, v) == statics_db.STATE_CURRENT
 
+    def test_free_end_away_from_a_line_end(self, statics):
+        """statics-assumptions: the kind free_end only frees a line end; on a junction it is applied without effect
+        and the report says so"""
+        plugin, v = statics.plugin, statics.version
+        node = one(plugin, """SELECT ST_X(geom) AS x, ST_Y(geom) AS y FROM "{}".statics_model_nodes
+            WHERE kind = 'junction' ORDER BY id LIMIT 1;""".format(v))  # nosec B608
+        end = one(plugin, """SELECT ST_X(geom) AS x, ST_Y(geom) AS y FROM "{}".statics_model_nodes
+            WHERE kind = 'end' ORDER BY id LIMIT 1;""".format(v))  # nosec B608
+        ids = []
+        for n in (node, end):
+            plugin.cur.execute("""INSERT INTO "{}".statics_points (geom, kind) VALUES (ST_SetSRID(ST_MakePoint(%s, %s), %s), 'free_end')
+                RETURNING id;""".format(v), (n['x'], n['y'], statics_db.versionSrid(plugin.cur, v)))  # nosec B608
+            ids.append(plugin.cur.fetchone()['id'])
+        report = build(statics)
+        assert set(ids) <= set(report['points_applied']) and report['points_without_effect'] == [ids[0]]
+        assert str(ids[0]) in statics_db.formatReport(report)[1]
+        plugin.cur.execute('DELETE FROM "{}".statics_points WHERE id = ANY(%s);'.format(v), (ids,))  # nosec B608
+        assert build(statics)['points_without_effect'] == []
+
     def test_project_class_override(self, statics):
         """statics-fatigue: the section override project_class is stored in the model; other values are refused."""
         import psycopg2

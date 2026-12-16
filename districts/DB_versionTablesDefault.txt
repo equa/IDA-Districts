@@ -342,7 +342,7 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_points
 (
   id serial,
   geom geometry(Point,$srid$),
-  kind text CHECK (kind IN ('fixed_point','compensator','one_time_compensator','valve','bend')),
+  kind text CHECK (kind IN ('fixed_point','free_end','compensator','one_time_compensator','valve','bend')),
   bend_class text CHECK (bend_class IN ('none','kink','bend','elastic')),
   radius_m numeric CHECK (radius_m > 0),
   max_travel_mm numeric CHECK (max_travel_mm > 0),

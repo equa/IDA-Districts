@@ -6,7 +6,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QColor
 
-from .statics_db import TEE_PIECE_TYPES
+from .statics_db import POINT_KINDS, TEE_PIECE_TYPES
 from .statics_model import BEND_CLASSES, BEND_ELASTIC, BEND_KINK, BEND_NONE, BEND_PREFAB
 from .translations import tr
 
@@ -71,6 +71,13 @@ def teeTypeWidget(layer):
         layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup('ValueMap', {'map': [{'': null}] + [{t: t} for t in TEE_PIECE_TYPES]}))
 
 
+def pointKindWidget(layer):
+    """Value map of the kinds of a point override, so a kind the table's check refuses cannot be typed."""
+    idx = layer.fields().indexOf('kind')
+    if idx >= 0:
+        layer.setEditorWidgetSetup(idx, QgsEditorWidgetSetup('ValueMap', {'map': [{k: k} for k in POINT_KINDS]}))
+
+
 def loadStaticsLayers(config, username=None, password=None):
     """Loads (or reloads) the layer group of the loaded version; returns {table: layer}."""
     if username is None or password is None:
@@ -94,6 +101,7 @@ def loadStaticsLayers(config, username=None, password=None):
             projectClassWidget(layer)
         if table == 'statics_points':
             teeTypeWidget(layer)
+            pointKindWidget(layer)
         if table.startswith('statics_model'):
             #generated rows: a build replaces them, edits would be lost
             layer.setReadOnly(True)

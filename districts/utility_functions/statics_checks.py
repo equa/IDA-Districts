@@ -27,6 +27,13 @@ SOLVER_PARAMETERS = {
     'gamma_temperature': (1.2, '-', 'load factor of start-up/shut-down temperature cycles', EN + ' Table 9 (LC3)'),
     'fatigue_service_life_a': (30.0, 'a', 'service life of the fatigue check (Table 14: 30 or 50 years)', EN + ' 4.2, Table 14'),
     'tee_type': (0.0, '-', 'type of the T-pieces that have no type at a point override', EN + ' Table C.4'),
+    #assumptions of the project (change statics-assumptions); choices stored as numbers like tee_type
+    'laying_method': (1.0, '-', 'laying method of the sections that have none at a section override', 'project choice'),
+    'fatigue_operation': (0.0, '-', 'operation without simulation results: the end of the range of Table 14',
+                          EN + ' 6.7.2, Table 14 Note 1'),
+    'building_ends': (1.0, '-', 'line ends at customers and energy plants: held or free', 'project choice'),
+    'end_max_movement_mm': (None, 'mm', 'largest movement of a free line end at a building',
+                            TO_CONFIRM + "manufacturer's house entry"),
     'steel_rm_n7mm2': (360.0, 'N/mm2', 'tensile strength of steels without elevated values, eq. (1)', 'P235GH minimum, EN 10216-2/10217-2'),
     'tau_pur_max_n7mm2': (0.04, 'N/mm2', 'allowed axial shear stress of the PUR foam at the steel pipe', EN + ' 7.3.2 (EN 253, 140 degC aged, gamma_m 2); isoplus PHB 9/12'),
     'pur_compression_max_n7mm2': (0.15, 'N/mm2', 'allowed compressive stress of the PUR foam at the steel pipe', EN + ' 7.3.1'),
@@ -65,7 +72,44 @@ OBSOLETE_PARAMETERS = ('stress_range_allow_n7mm2', 'hoop_stress_allow_n7mm2', 'b
 #T-piece types of EN 13941-1 Table C.4 in the order of the parameter tee_type (stored as 0, 1, 2; shown as a dropdown)
 TEE_PIECE_TYPES = ('welded', 'forged', 'drawn_collar')
 LAYING_METHODS = ('cold', 'conventional', 'thermal_prestress', 'one_time_compensator', 'self_prestress')
+#methods a project can choose, in the order of the parameter laying_method; the others need points or are not calculated
+PROJECT_LAYING_METHODS = LAYING_METHODS[:3]
+#operation of Table 14 Note 1 in the order of the parameter fatigue_operation; building ends in that of building_ends
+OPERATIONS = ('fluctuating', 'continuous')
+BUILDING_ENDS = ('free', 'held')
 SOURCE_PARAMETER, SOURCE_SECTION, SOURCE_SIMULATION = 'parameter', 'section', 'simulation'
+
+
+def _choice(params, key, count):
+    value = params.get(key)
+    default = int(SOLVER_PARAMETERS[key][0] or 0)
+    index = default if value is None else int(round(float(value)))
+    return index if 0 <= index < count else default
+
+
+def projectLayingMethod(params):
+    """Laying method of the sections without an override (parameter laying_method; conventional when unknown)."""
+    return PROJECT_LAYING_METHODS[_choice(params, 'laying_method', len(PROJECT_LAYING_METHODS))]
+
+
+def continuousOperation(params):
+    """True for the operation 'continuous or low temperature' (parameter fatigue_operation)."""
+    return _choice(params, 'fatigue_operation', len(OPERATIONS)) == 1
+
+
+def buildingEndsHeld(params):
+    """True when the line ends at buildings are held (parameter building_ends)."""
+    return _choice(params, 'building_ends', len(BUILDING_ENDS)) == 1
+
+
+def endHeld(building_end, override_kind, held_default):
+    """Whether a route point is fixed: a fixed_point override holds any point, free_end frees a building end, else a
+    building end follows the project."""
+    if override_kind == 'fixed_point':
+        return True
+    if not building_end or override_kind == 'free_end':
+        return False
+    return bool(held_default)
 
 
 def teePieceType(params, override=None):
@@ -146,6 +190,16 @@ def layingFindings(method, t_max, twin, params, leg_movement_mm, prestressed_leg
             and leg_movement_mm > params['movement_prestress_mm']):
         out.append(('legs_need_prestress', 'warning', {'value': leg_movement_mm, 'limit': params['movement_prestress_mm']}))
     return out
+
+
+def endMovement(axial_mm, lateral_mm, limit, source):
+    """Check end_movement of a free line end at a building: the larger of its axial and lateral movement; no verdict
+    while the limit is not set or its source is 'to be confirmed'."""
+    value = max(abs(axial_mm or 0.0), abs(lateral_mm or 0.0))
+    if limit is None or not source or source.startswith(TO_CONFIRM):
+        return {'rule': 'end_movement', 'value': value, 'limit': limit, 'source': source, 'utilisation': None,
+                'verdict': 'not confirmed'}
+    return limitCheck('end_movement', value, limit, source)
 
 
 def compensatorTravel(alpha, t_preheat, t_laying, length_left, length_right):

@@ -58,8 +58,31 @@ def staticsReport(cur, config):
         [tr_msg('Calculation time'), '{:.0f} s'.format(timing['total_s']) if timing.get('total_s') is not None else ''],
     ]
     text = ssd.formatReport(summary, [])[0]
-    report.section(tr_msg('Overview'), table([tr_msg('Item'), tr_msg('Value')], overview) +
+    params = summary.get('parameters') or {}
+    info = summary.get('assumptions') or {}
+    assumptions = ssd.assumptionRows({k: v.get('value') for k, v in params.items()},
+                                     {k: v.get('source') for k, v in params.items()}, info.get('simulated'))
+    report.section(tr_msg('Overview'), table([tr_msg('Assumption'), tr_msg('Value'), tr_msg('Source')], [list(r) for r in assumptions]) +
+                   '<p class="note">{}</p>'.format(esc(ssd.overridesText(info.get('section_overrides', 0), info.get('point_overrides', 0)))) +
+                   table([tr_msg('Item'), tr_msg('Value')], overview) +
                    ''.join('<p class="note">{}</p>'.format(esc(line)) for line in text.split('\n')))
+
+    ends = summary.get('building_ends') or {}
+    if ends.get('held') or ends.get('free'):
+        force = ends.get('largest_force')
+        rows = [[tr_msg('Line ends at buildings'), tr_msg('{} held, {} free').format(ends.get('held', 0), ends.get('free', 0))],
+                [tr_msg('Largest axial force on a held end'),
+                 tr_msg('{:.0f} kN (node {}, line {})').format(force['kn'], force['model_node_id'], force['line_id']) if force else '']]
+        limit = ends.get('movement_limit') or {}
+        html = table([tr_msg('Item'), tr_msg('Value')], rows)
+        if ends.get('free_ends'):
+            html += table([tr_msg('Node'), tr_msg('Line'), tr_msg('Axial [mm]'), tr_msg('Lateral [mm]'), tr_msg('Limit [mm]'),
+                           tr_msg('Source'), tr_msg('Verdict')],
+                          [[e['model_node_id'], e['line_id'], _num(e['axial_mm'], 0), _num(e['lateral_mm'], 0), _num(limit.get('value'), 0),
+                            limit.get('source') or '',
+                            ssd.verdictLabel(e['verdict']) if e['axial_mm'] is not None else tr_msg('movement not calculated')]
+                           for e in ends['free_ends']])
+        report.section(tr_msg('Line ends at buildings'), html, 3)
 
     classes = summary.get('project_classes') or {}
     report.section(tr_msg('Project classes (EN 13941-1 Figure 1)'), table(

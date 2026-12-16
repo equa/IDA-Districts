@@ -516,6 +516,12 @@ ALTER TABLE "base1".customers ADD COLUMN gfa_m2 NUMERIC;"""
             self.signals.progress.emit(79)
             filedata=readFileToString(self.plugin_dir+"\\SQL_scripts.txt") # nosec B608
             self.cur.execute(filedata)
+            if self.project_name:
+                #a new project starts with the statics assumptions of its template; an imported project keeps its own
+                from . import statics_db
+                statics_db.ensureStaticsParameters(self.cur)
+                for problem in statics_db.applyTemplateParameters(self.cur,src_dir):
+                    QgsMessageLog.logMessage(problem,"Districts",MessageInfo)
             self.signals.progress.emit(80)
             if self.project_name and not self.no_db_results:
                 sql_file=prepareSqlFile(src_dir+'db_results.sql')

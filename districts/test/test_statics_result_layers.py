@@ -27,7 +27,8 @@ def test_views():
 def test_envelope_sql_takes_the_highest_utilisation():
     sql = ssd.elementsSql('base1')
     assert 'DISTINCT ON (model_pipe_id, carrier, ST_AsEWKB(geom))' in sql
-    assert sql.endswith('utilisation DESC NULLS LAST')
+    #the id breaks ties, so the layer and the lists pick the same row of an element
+    assert sql.endswith('utilisation DESC NULLS LAST, id')
     assert '"base1".statics_result_elements' in sql
 
 
@@ -39,7 +40,7 @@ def test_step_view_sql_filters_step_and_case():
 
 def test_fatigue_sql_ignores_the_view_and_needs_cycles():
     sql = ssd.fatigueSql('base1')
-    assert 'fatigue_cycles IS NOT NULL' in sql and sql.endswith('fatigue_utilisation DESC NULLS LAST')
+    assert 'fatigue_cycles IS NOT NULL' in sql and sql.endswith('fatigue_utilisation DESC NULLS LAST, id')
 
 
 @pytest.mark.parametrize('view', [('heat_up', "mu_max'; DROP TABLE x; --"), ('melt', 'mu_min'), ('heat_up',)])

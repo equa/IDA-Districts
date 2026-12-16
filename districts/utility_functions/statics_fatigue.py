@@ -9,7 +9,8 @@ from . import statics_catalog as cat
 DT_REF = 110.0
 M = 4.0
 SOURCE_SIMULATION, SOURCE_LOWER, SOURCE_UPPER = 'simulation', 'table14_lower', 'table14_upper'
-LINE_TYPE_ROWS = {'transmission_pipe': 'transmission', 'service_pipe': 'house_connection'}
+#customer_pipe: buried with a pipe bundle it is in function the pipe to the customer (statics-assumptions A1)
+LINE_TYPE_ROWS = {'transmission_pipe': 'transmission', 'service_pipe': 'house_connection', 'customer_pipe': 'house_connection'}
 
 
 # ---------------------------------------------------------------- cycles
@@ -84,12 +85,13 @@ def table14Cycles(row, life, upper):
     return c50 * life / 50.0
 
 
-def serviceCycles(per_year, life, line_type):
+def serviceCycles(per_year, life, line_type, continuous=False):
     """(N0 for the service life, source): the counted cycles, never below Table 14; per_year None means no
-    simulation results, then the upper end."""
+    simulation results, then the upper end, or the lower end for continuous or low temperature operation (Table 14
+    Note 1)."""
     row = table14Row(line_type)
     if per_year is None:
-        return table14Cycles(row, life, True), SOURCE_UPPER
+        return table14Cycles(row, life, not continuous), SOURCE_LOWER if continuous else SOURCE_UPPER
     counted = per_year * life
     floor = table14Cycles(row, life, False)
     if counted >= floor:

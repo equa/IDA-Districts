@@ -16298,6 +16298,138 @@ Hier ausführen oder auf einer Kopie (einer neuen Unterversion {}_ai&lt;k&gt;, d
             <translation>Typ der T-Stücke, die an keiner Punktvorgabe einen Typ haben</translation>
         </message>
         <message>
+            <source>Assumption</source>
+            <translation>Annahme</translation>
+        </message>
+        <message>
+            <source>Assumptions</source>
+            <translation>Annahmen</translation>
+        </message>
+        <message>
+            <source>Largest axial force on a held end</source>
+            <translation>Grösste Axialkraft an einem gehaltenen Ende</translation>
+        </message>
+        <message>
+            <source>Largest axial force on a held end: {:.0f} kN (node {}, line {}).</source>
+            <translation>Grösste Axialkraft an einem gehaltenen Ende: {:.0f} kN (Knoten {}, Leitung {}).</translation>
+        </message>
+        <message>
+            <source>Largest movement of a free line end</source>
+            <translation>Grösste Bewegung eines freien Leitungsendes</translation>
+        </message>
+        <message>
+            <source>Laying method</source>
+            <translation>Verlegeverfahren</translation>
+        </message>
+        <message>
+            <source>Limit [mm]</source>
+            <translation>Grenze [mm]</translation>
+        </message>
+        <message>
+            <source>Line ends at buildings</source>
+            <translation>Leitungsenden an Gebäuden</translation>
+        </message>
+        <message>
+            <source>Line ends at buildings: {} held, {} free.</source>
+            <translation>Leitungsenden an Gebäuden: {} gehalten, {} frei.</translation>
+        </message>
+        <message>
+            <source>Opens the statics parameters; the list is read again when they are closed.</source>
+            <translation>Öffnet die Statikparameter; die Liste wird neu gelesen, wenn sie geschlossen werden.</translation>
+        </message>
+        <message>
+            <source>Operation (cycles without simulation results)</source>
+            <translation>Betrieb (Lastwechsel ohne Simulationsergebnisse)</translation>
+        </message>
+        <message>
+            <source>Overrides by location: {} sections, {} points.</source>
+            <translation>Vorgaben nach Ort: {} Abschnitte, {} Punkte.</translation>
+        </message>
+        <message>
+            <source>Point overrides applied without effect (free end away from a line end)</source>
+            <translation>Angewendete Punktvorgaben ohne Wirkung (freies Ende abseits eines Leitungsendes)</translation>
+        </message>
+        <message>
+            <source>Statics parameters…</source>
+            <translation>Statikparameter…</translation>
+        </message>
+        <message>
+            <source>The movement limit of a free line end is not confirmed (end_max_movement_mm): the movements are reported without a verdict.</source>
+            <translation>Die Grenze der Bewegung eines freien Leitungsendes ist nicht bestätigt (end_max_movement_mm): die Bewegungen werden ohne Bewertung ausgegeben.</translation>
+        </message>
+        <message>
+            <source>cold laying</source>
+            <translation>Kaltverlegung</translation>
+        </message>
+        <message>
+            <source>continuous or low temperature</source>
+            <translation>kontinuierlich oder Niedertemperatur</translation>
+        </message>
+        <message>
+            <source>conventional laying</source>
+            <translation>konventionelle Verlegung</translation>
+        </message>
+        <message>
+            <source>free</source>
+            <translation>frei</translation>
+        </message>
+        <message>
+            <source>held</source>
+            <translation>gehalten</translation>
+        </message>
+        <message>
+            <source>movement of a free line end at a building</source>
+            <translation>Bewegung eines freien Leitungsendes an einem Gebäude</translation>
+        </message>
+        <message>
+            <source>no simulation results</source>
+            <translation>keine Simulationsergebnisse</translation>
+        </message>
+        <message>
+            <source>the higher of this value and the simulated maximum applies</source>
+            <translation>es gilt der höhere Wert aus diesem und dem simulierten Maximum</translation>
+        </message>
+        <message>
+            <source>thermal prestressing</source>
+            <translation>thermische Vorspannung</translation>
+        </message>
+        <message>
+            <source>unknown or fluctuating</source>
+            <translation>unbekannt oder schwankend</translation>
+        </message>
+        <message>
+            <source>{:.0f} kN (node {}, line {})</source>
+            <translation>{:.0f} kN (Knoten {}, Leitung {})</translation>
+        </message>
+        <message>
+            <source>{} held, {} free</source>
+            <translation>{} gehalten, {} frei</translation>
+        </message>
+        <message>
+            <source>{}: the free line end at the building moves {:.0f} mm (axial {:.0f}, lateral {:.0f}), more than {:.0f} mm ({}).</source>
+            <translation>{}: das freie Leitungsende am Gebäude bewegt sich {:.0f} mm (axial {:.0f}, seitlich {:.0f}), mehr als {:.0f} mm ({}).</translation>
+        </message>
+        <message>
+            <source>{}: the free line end at the building moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).</source>
+            <translation>{}: das freie Leitungsende am Gebäude bewegt sich {:.0f} mm (axial {:.0f}, seitlich {:.0f}); keine Grenze bestätigt ({}).</translation>
+        </message>
+        <message>
+            <source>laying method of the sections that have none at a section override</source>
+            <translation>Verlegeverfahren der Abschnitte, die an keiner Abschnittsvorgabe eines haben</translation>
+        </message>
+        <message>
+            <source>operation without simulation results: the end of the range of Table 14</source>
+            <translation>Betrieb ohne Simulationsergebnisse: das Ende des Bereichs der Tabelle 14</translation>
+        </message>
+        <message>
+            <source>line ends at customers and energy plants: held or free</source>
+            <translation>Leitungsenden an Abnehmern und Energiezentralen: gehalten oder frei</translation>
+        </message>
+        <message>
+            <source>largest movement of a free line end at a building</source>
+            <translation>grösste Bewegung eines freien Leitungsendes an einem Gebäude</translation>
+        </message>
+        <message>
             <source>directly welded</source>
             <translation>direkt eingeschweißt</translation>
         </message>

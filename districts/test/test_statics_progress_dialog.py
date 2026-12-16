@@ -1,6 +1,7 @@
 """Window of "Calculate statics": start, steps, progress, cancel, the end of the task and the report of stored
 results, with a fake task."""
 from qgis.PyQt.QtCore import QObject, pyqtSignal
+from qgis.PyQt.QtWidgets import QAbstractItemView
 
 from districts.statics_progress_dialog import StaticsProgressDialog, clock
 
@@ -152,6 +153,43 @@ def test_background_hides_without_cancel(qgis_app):
     dlg.show()
     dlg.btn_background.click()
     assert not dlg.isVisible() and not task.cancelled
+
+
+def test_assumptions_listed_and_read_again(qgis_app):
+    """the window lists what the run assumes; the parameters open from it and the list is read again when they
+    close; while a calculation runs neither can be used (change statics-assumptions)"""
+    task = FakeTask()
+    state: dict = {'rows': [('Design temperature', '120 °C (no simulation results)', 'EN 253'), ('Operation', 'unknown', 'Table 14')],
+             'note': 'Overrides by location: 0 sections, 2 points.'}
+    opened = []
+    dlg = StaticsProgressDialog('base', on_start=lambda: task, assumptions=lambda: state, on_parameters=opened.append)
+    dlg.show()
+    table = dlg.table_assumptions
+
+    def cells():
+        return [[table.item(r, c).text() for c in range(3)] for r in range(table.rowCount())]
+    assert cells() == [list(r) for r in state['rows']] and dlg.label_overrides.text() == state['note']
+    assert table.isVisible() and dlg.btn_parameters.isVisible() and dlg.btn_parameters.isEnabled()
+    #read-only: no cell can be edited
+    assert table.editTriggers() == QAbstractItemView.EditTrigger.NoEditTriggers
+    dlg.btn_parameters.click()
+    assert len(opened) == 1
+    state['rows'][1] = ('Operation', 'continuous', 'Table 14')
+    opened[0]()
+    assert cells()[1] == ['Operation', 'continuous', 'Table 14']
+    dlg.btn_start.click()
+    assert not dlg.btn_parameters.isEnabled() and not table.isEnabled()
+    dlg.btn_parameters.click()
+    dlg.openParameters()
+    assert len(opened) == 1
+    dlg.finish(True, 'done')
+    assert dlg.btn_parameters.isEnabled() and table.isEnabled()
+
+
+def test_window_without_assumptions(qgis_app):
+    dlg = StaticsProgressDialog('base', on_start=lambda: None)
+    dlg.show()
+    assert not dlg.table_assumptions.isVisible() and not dlg.btn_parameters.isVisible()
 
 
 def test_clock():

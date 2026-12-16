@@ -83,9 +83,29 @@ class TestStaticsSolve:
         create_project(solve.plugin, errors, solve.project_name, HEATING)
         solve.version = solve.plugin.config['versionName']
         assert count(solve.plugin, 'lines') > 0
+        #statics-assumptions: a project created from the template starts with the template's statics parameters
+        #(staticsParameters.json), every other key with its default
+        params, sources = statics_db.readParameters(solve.plugin.cur, with_sources=True)
+        assert (params['design_temperature_c'], params['laying_method'], params['fatigue_operation'], params['tee_type']) == (70, 0, 1, 2)
+        assert 'heating_network' in sources['design_temperature_c'] and sources['tee_type'].startswith(sc.TO_CONFIRM)
+        assert params['building_ends'] == 1 and params['design_pressure_bar'] == 16 and params['end_max_movement_mm'] is None
+        #a value of the user survives the next load
+        solve.plugin.cur.execute("UPDATE public.statics_parameters SET value = 95 WHERE key = 'design_temperature_c';")
+        upgradeVersionDB(solve.plugin.cur, solve.plugin.config)
+        assert statics_db.readParameters(solve.plugin.cur)['design_temperature_c'] == 95
+        rows_ = ssd.runAssumptions(solve.plugin.cur, solve.version)
+        assert rows_['simulated'] is False and (rows_['section_overrides'], rows_['point_overrides']) == (0, 0)
+        texts = dict((r[0], r[1]) for r in rows_['rows'])
+        assert texts[statics_db.parameterLabel('design_temperature_c')].startswith('95 ')
+        assert texts[statics_db.parameterLabel('tee_type')] == dict(statics_db.parameterChoices()['tee_type'])['2']
 
     def test_old_version_and_project_upgraded(self, solve):
         plugin, v = solve.plugin, solve.version
+        #statics-assumptions: the kind check from before the kind free_end
+        plugin.cur.execute('ALTER TABLE "{}".statics_points DROP CONSTRAINT statics_points_kind_check;'.format(v))  # nosec B608
+        plugin.cur.execute("""ALTER TABLE "{}".statics_points ADD CONSTRAINT statics_points_kind_check
+            CHECK (kind IN ('fixed_point','compensator','one_time_compensator','valve','bend'));""".format(v))  # nosec B608
+        plugin.cur.execute("""INSERT INTO "{}".statics_points (geom, kind, note) VALUES (NULL, 'fixed_point', 'old');""".format(v))  # nosec B608
         #the state before this change: no result tables, no new override columns, parameters without source
         for table in statics_db.RESULT_TABLES:
             plugin.cur.execute('DROP TABLE IF EXISTS "{}".{};'.format(v, table))  # nosec B608
@@ -116,6 +136,20 @@ class TestStaticsSolve:
         assert 'statics_result_flexible' in statics_db.RESULT_TABLES
         assert 'project_class' in old
         plugin.cur.execute('DELETE FROM "{}".statics_sections WHERE cover_m = 0.7;'.format(v))  # nosec B608
+        #statics-assumptions: four keys with their defaults, the kind free_end allowed, the old row unchanged
+        assert (params['laying_method'], params['fatigue_operation'], params['building_ends']) == (1, 0, 1)
+        assert params['end_max_movement_mm'] is None and sources['end_max_movement_mm'].startswith(sc.TO_CONFIRM)
+        assert 'Table 14 Note 1' in sources['fatigue_operation']
+        plugin.cur.execute("""INSERT INTO "{}".statics_points (geom, kind, note) VALUES (NULL, 'free_end', 'new');""".format(v))  # nosec B608
+        kinds = {r['note']: r['kind'] for r in rows(plugin, 'SELECT kind, note FROM "{}".statics_points;'.format(v))}  # nosec B608
+        assert kinds == {'old': 'fixed_point', 'new': 'free_end'}
+        with pytest.raises(Exception):
+            plugin.cur.execute("""INSERT INTO "{}".statics_points (geom, kind) VALUES (NULL, 'anchor');""".format(v))  # nosec B608
+        plugin.cur.execute('DELETE FROM "{}".statics_points;'.format(v))  # nosec B608
+        upgradeVersionDB(plugin.cur, plugin.config)
+        assert one(plugin, """SELECT count(*) AS n FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+            JOIN pg_namespace n ON n.oid = t.relnamespace WHERE n.nspname = %s AND t.relname = 'statics_points'
+            AND pg_get_constraintdef(c.oid) LIKE %s;""", (v, '%free\\_end%'))['n'] == 1
         #result tables of statics-en13941: the fatigue columns are added at load (statics-fatigue)
         fatigue_columns = statics_db.ADDED_COLUMNS['statics_result_elements']
         plugin.cur.execute('ALTER TABLE "{}".statics_result_elements {};'.format(v, ', '.join('DROP COLUMN ' + c for c in fatigue_columns)))  # nosec B608
@@ -142,6 +176,20 @@ class TestStaticsSolve:
         assert timing['fatigue_s'] < 0.1 * timing['total_s']
         #no simulation results in the template: every line takes the upper end of Table 14 (statics-fatigue F2)
         assert summary['fatigue']['lines'] and all(f['source'] == 'table14_upper' for f in summary['fatigue']['lines'].values())
+        #statics-assumptions: the line type of the section reaches the check (the template has customer pipes as house
+        #connections and distribution pipes); the line ends at buildings are held and none moves
+        by_type: dict = {}
+        for f in summary['fatigue']['lines'].values():
+            by_type.setdefault(f['line_type'], set()).add(f['cycles'])
+        assert by_type['customer_pipe'] == {2500.0} and by_type['distribution_pipe'] == {500.0}
+        ends = summary['building_ends']
+        assert ends['mode'] == 'held' and ends['held'] > 0 and ends['free'] == 0 and ends['largest_force']['kn'] > 0
+        assert 'end_movement' not in summary['findings_by_rule']
+        held = one(plugin, """SELECT max(greatest(abs(ux_mm), abs(uy_mm), abs(uz_mm))) AS u FROM "{}".statics_result_nodes
+            WHERE model_node_id = %s;""".format(v), (ends['largest_force']['model_node_id'],))  # nosec B608
+        assert float(held['u']) < 1e-6
+        assert summary['assumptions'] == {'section_overrides': 0, 'point_overrides': 0, 'simulated': False}
+        solve.held_ends = ends['held']
         fat = one(plugin, """SELECT count(*) FILTER (WHERE friction_case IN ('mu_min', 'mu_max')) AS chars,
             count(fatigue_utilisation) FILTER (WHERE friction_case IN ('mu_min', 'mu_max')) AS filled,
             count(fatigue_utilisation) FILTER (WHERE friction_case = 'mu_max_design') AS design,
@@ -202,6 +250,24 @@ class TestStaticsSolve:
         assert statics_db.modelState(plugin.cur, v) == statics_db.STATE_CURRENT
         assert ssd.resultState(plugin.cur, v) == statics_db.STATE_OUT_OF_DATE
         plugin.cur.execute("UPDATE public.statics_parameters SET value = 0.40 WHERE key = 'friction_max';")
+        assert ssd.resultState(plugin.cur, v) == statics_db.STATE_CURRENT
+
+    def test_building_ends_free(self, solve):
+        """statics-assumptions: the project frees the line ends at buildings; the model stays current, the result goes
+        out of date, and every free end is reported with its movement (no limit: a warning without a verdict)"""
+        plugin, v = solve.plugin, solve.version
+        plugin.cur.execute("UPDATE public.statics_parameters SET value = 0 WHERE key = 'building_ends';")
+        try:
+            assert statics_db.modelState(plugin.cur, v) == statics_db.STATE_CURRENT
+            assert ssd.resultState(plugin.cur, v) == statics_db.STATE_OUT_OF_DATE
+            result = ssd.calculate(plugin.cur, v)
+            ends = result['summary']['building_ends']
+            assert ends['mode'] == 'free' and ends['held'] == 0 and ends['free'] == solve.held_ends and ends['largest_force'] is None
+            found = [f for f in result['findings'] if f['rule'] == 'end_movement']
+            assert len(found) == ends['free'] and all(f['severity'] == 'warning' for f in found)
+            assert max(e['axial_mm'] for e in ends['free_ends']) > 1.0
+        finally:
+            plugin.cur.execute("UPDATE public.statics_parameters SET value = 1 WHERE key = 'building_ends';")
         assert ssd.resultState(plugin.cur, v) == statics_db.STATE_CURRENT
 
     def test_cancel_keeps_results(self, solve):
@@ -290,8 +356,11 @@ class TestStaticsSolve:
             page = f.read()
         os.remove(path)
         #sections and translated names, no rule codes in the tables
-        for title in ('Overview', 'Rigid steel pipes', 'Findings', 'Expansion pads', 'Parameters'):
+        for title in ('Overview', 'Line ends at buildings', 'Rigid steel pipes', 'Findings', 'Expansion pads', 'Parameters'):
             assert '>{}</h'.format(title) in page, title
+        #statics-assumptions: the assumptions with the texts of their choices and their sources
+        for text in ('<th>Assumption</th>', 'conventional laying', 'unknown or fluctuating', '>held<', 'Largest axial force on a held end'):
+            assert text in page, text
         assert '<td>a1_membrane</td>' not in page and '<td>product_axial_stress</td>' not in page
 
     def test_child_version(self, solve):

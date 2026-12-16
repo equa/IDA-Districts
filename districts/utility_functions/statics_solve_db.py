@@ -146,9 +146,12 @@ def readInputs(cur, schema, periods=None):
         raise Refused(state)
     params, sources = sdb.readParameters(cur, with_sources=True)
     cur.execute("""SELECT id, ST_X(geom) AS x, ST_Y(geom) AS y, ST_Z(geom) AS z, kind, junction_type, angle_deg, bend_class,
-        radius_m, override_kind, {} FROM "{}".statics_model_nodes;""".format(', '.join(sdb.POINT_OVERRIDE_COLUMNS), schema))  # nosec B608
+        radius_m, override_kind, line_ids, {} FROM "{}".statics_model_nodes;""".format(', '.join(sdb.POINT_OVERRIDE_COLUMNS), schema))  # nosec B608
     nodes = {r['id']: r for r in cur.fetchall()}
-    cur.execute("""SELECT id, line_id, node_from, node_to, length_m, {} FROM "{}".statics_model_sections;""".format(
+    building_lines = buildingLines(cur, schema)
+    for n in nodes.values():
+        n['building_end'] = n['kind'] == 'end' and bool(building_lines.intersection(n['line_ids'] or ()))
+    cur.execute("""SELECT id, line_id, node_from, node_to, length_m, line_type, {} FROM "{}".statics_model_sections;""".format(
         ', '.join(sdb.SECTION_OVERRIDE_COLUMNS), schema))  # nosec B608
     sections = {r['id']: r for r in cur.fetchall()}
     cur.execute("""SELECT id, section_id, line_id, sequences, pipe_ids, twin, system_type, series_id, d_inner_m, d_outer_m,
@@ -177,6 +180,17 @@ def readInputs(cur, schema, periods=None):
             'line_types': line_types, 'cycles_s': time.perf_counter() - start, **flexibleInputs(cur, schema, pipes, periods)}
 
 
+def buildingLines(cur, schema):
+    """Ids of the lines that end at a customer or an energy plant (their free end is a line end at a building)."""
+    out = set()
+    for table in ('customer_connections', 'energy_plant_connections'):
+        cur.execute("""SELECT 1 FROM information_schema.tables WHERE table_schema = %s AND table_name = %s;""", (schema, table))
+        if cur.fetchone():
+            cur.execute('SELECT lid FROM "{}".{} WHERE lid IS NOT NULL;'.format(schema, table))  # nosec B608
+            out.update(r['lid'] for r in cur.fetchall())
+    return out
+
+
 def flexibleInputs(cur, schema, pipes, periods):
     """Series limits, pressure ratings, pipe limits, geometry and temperature series of the flexible and plastic pipes."""
     cur.execute("""SELECT id, name, system_type, t_max_continuous_c, t_max_peak_c, t_min_c, sigma_ax_max_n7mm2
@@ -201,6 +215,66 @@ def flexibleInputs(cur, schema, pipes, periods):
     return {'flex_series': series, 'flex_ratings': ratings, 'flex_p_max': p_max, 'flex_geoms': geoms,
             'sim_temp_min': simulatedMaxima(cur, schema, 'temp', minimum=True),
             'flex_samples': temperatureSamples(cur, schema, {p['line_id'] for p in flexible}, periods)}
+
+
+# ---------------------------------------------------------------- assumptions (change statics-assumptions)
+ASSUMPTION_KEYS = ('design_temperature_c', 'design_pressure_bar', 'laying_temperature_c', 'laying_method',
+                   'fatigue_operation', 'building_ends', 'tee_type')
+UNIT_TEXTS = {'degC': '°C', '-': ''}
+
+
+def overrideCounts(cur, schema):
+    """(section overrides, point overrides) of the version; 0 where the table does not exist yet."""
+    counts = []
+    for table in ('statics_sections', 'statics_points'):
+        cur.execute("""SELECT 1 FROM information_schema.tables WHERE table_schema = %s AND table_name = %s;""", (schema, table))
+        if cur.fetchone():
+            cur.execute('SELECT count(*) AS n FROM "{}".{};'.format(schema, table))  # nosec B608
+            counts.append(int(cur.fetchone()['n']))
+        else:
+            counts.append(0)
+    return tuple(counts)
+
+
+def hasSimulatedTemperatures(cur, schema):
+    cur.execute("""SELECT 1 FROM information_schema.tables WHERE table_schema = %s AND table_name LIKE %s LIMIT 1;""",
+                (schema, 'line\\_s\\_temp$%'))
+    return cur.fetchone() is not None
+
+
+def assumptionRows(params, sources, simulated):
+    """[(name, value as text, source)] of the assumptions of a run. simulated: whether simulated temperatures exist;
+    with them the design temperature is only the lower bound of the load."""
+    from .translations import tr_msg
+    defaults = sdb.parameterDefaults()
+    rows = []
+    for key in ASSUMPTION_KEYS:
+        value = params.get(key)
+        text = sdb.parameterValueText(key, value)
+        unit = defaults[key][1]
+        unit = UNIT_TEXTS.get(unit, unit)
+        if text and unit:
+            text += ' ' + unit
+        if key == 'design_temperature_c':
+            text += ' (' + (tr_msg('the higher of this value and the simulated maximum applies') if simulated
+                            else tr_msg('no simulation results')) + ')'
+        rows.append((sdb.parameterLabel(key), text, sources.get(key) or ''))
+    return rows
+
+
+def runAssumptions(cur, schema):
+    """What a calculation of the version would assume: {'rows': assumptionRows, 'simulated', 'section_overrides',
+    'point_overrides'}; read before the start, so the user sees it where the calculation starts."""
+    params, sources = sdb.readParameters(cur, with_sources=True)
+    simulated = hasSimulatedTemperatures(cur, schema)
+    sections, points = overrideCounts(cur, schema)
+    return {'rows': assumptionRows(params, sources, simulated), 'simulated': simulated,
+            'section_overrides': sections, 'point_overrides': points}
+
+
+def overridesText(sections, points):
+    from .translations import tr_msg
+    return tr_msg('Overrides by location: {} sections, {} points.').format(sections, points)
 
 
 # ---------------------------------------------------------------- problem
@@ -240,7 +314,7 @@ def fatigueInputs(params, data, pipe, loads, line_type):
     life = params.get('fatigue_service_life_a') or 30.0
     keys = [(pipe['line_id'], s) for s in pipe['sequences']]
     counted = [data['sim_cycles'][k] for k in keys if k in data['sim_cycles']]
-    cycles, source = sf.serviceCycles(max(counted) if counted else None, life, line_type)
+    cycles, source = sf.serviceCycles(max(counted) if counted else None, life, line_type, sc.continuousOperation(params))
     ranges = [data['sim_p'][k] - data['sim_p_min'][k] for k in keys if k in data['sim_p'] and k in data['sim_p_min']]
     return {'cycles': cycles, 'source': source, 'line_type': line_type,
             'dp': max(ranges) if ranges else loads['pressure'], 'dp_simulated': bool(ranges)}
@@ -269,7 +343,7 @@ def buildProblem(data):
         if any(m is None or m['e'] is None or m['alpha'] is None for m in mats):
             skipped.setdefault(p['line_id'], 'no mechanical values of the steel')
             continue
-        method = sec.get('laying_method') or 'conventional'
+        method = sec.get('laying_method') or sc.projectLayingMethod(params)
         t_lay, _ = sc.sectionValue(sec, 'laying_temperature_c', params, 'laying_temperature_c')
         t_design, _ = sc.sectionValue(sec, 'design_temperature_c', params, 'design_temperature_c')
         loads = sc.pipeLoads(params, sec, p['sequences'], data['sim_temp'], data['sim_p'], p['line_id'])
@@ -312,13 +386,15 @@ def buildProblem(data):
         })
         rigid_keys.update([members[-1]['from'], members[-1]['to']])
     points = {}
+    held_default = sc.buildingEndsHeld(params)
     for key in rigid_keys:
         n = nodes[key[0]]
         bend = None
         if n['bend_class'] in (sm.BEND_PREFAB, sm.BEND_KINK, sm.BEND_ELASTIC):
             bend = {'class': n['bend_class'], 'radius': _f(n['radius_m']), 'angle': _f(n['angle_deg'], 0.0)}
         pt = {'xyz': (float(n['x']), float(n['y']), float(n['z'] or 0.0)), 'bend': bend,
-              'tee': n['junction_type'] in TEE_TYPES, 'fixed': n['override_kind'] == 'fixed_point',
+              'tee': n['junction_type'] in TEE_TYPES, 'building_end': bool(n.get('building_end')),
+              'fixed': sc.endHeld(n.get('building_end'), n['override_kind'], held_default),
               'tee_type': sc.teePieceType(params, n.get('tee_type')), 'tee_wall': (_f(n.get('tee_wall_mm')) or 0.0) / 1000.0 or None,
               'node_id': key[0], 'override_kind': n['override_kind'], 'node': n}
         points[key] = pt
@@ -754,6 +830,8 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None, stage=No
                                         curve=f['curve'], gamma_fat=f['chk']['gamma_fat'], project_class=f['class'])})
     fatigue_worst = [{k: f[k] for k in ('model_pipe_id', 'line_id', 'kind', 's', 's_t', 's_p', 'curve', 'class', 'cycles',
                                         'cycles_source', 'utilisation')} for f in fatigue[:5]]
+    end_findings, ends_summary = buildingEnds(problem)
+    findings.extend(end_findings)
     report(PROGRESS_FLEXIBLE, tr_msg('Flexible and plastic pipes and the transitions'))
     flex_rows, flex_findings, flex_summary = flexibleChecks(problem, data, node_rows)
     findings.extend(flex_findings)
@@ -771,11 +849,47 @@ def calculate(cur, schema, progress=None, cancelled=None, periods=None, stage=No
                'fatigue': {'service_life_a': params.get('fatigue_service_life_a') or 30.0,
                            'lines': {str(k): v for k, v in lines_fatigue.items()}, 'worst': fatigue_worst,
                            'raised_classes': raised, 'ignored_overrides': ignored_overrides},
-               'flexible': flex_summary,
+               'flexible': flex_summary, 'building_ends': ends_summary,
+               'assumptions': dict(zip(('section_overrides', 'point_overrides'), overrideCounts(cur, schema)),
+                                   simulated=bool(data['sim_temp'])),
                'twin_without_results': any(m['twin'] and not m['loads']['simulated'] for m in problem['members']),
                'parameters': {k: {'value': v, 'source': data['sources'].get(k)} for k, v in params.items()}}
     return {'summary': summary, 'element_rows': element_rows, 'node_rows': node_rows, 'findings': findings,
             'flexible_rows': flex_rows, 'model_fingerprint': sdb.lastBuild(cur, schema)['fingerprint'], 'solver_fingerprint': sdb.solverFingerprint(cur, schema)}
+
+
+# ---------------------------------------------------------------- line ends at buildings (change statics-assumptions)
+def buildingEnds(problem):
+    """(findings, summary) of the line ends at customers and energy plants: the largest force on a held end, the
+    movement of every free end against end_max_movement_mm (several pipe rows at a node: the largest of each)."""
+    params, sources = problem['params'], problem['sources']
+    limit, source = params.get('end_max_movement_mm'), sources.get('end_max_movement_mm')
+    nodes = {'held': set(), 'free': set()}
+    for key, pt in problem['points'].items():
+        if pt.get('building_end'):
+            nodes['held' if pt.get('fixed') else 'free'].add(key[0])
+    moves: dict = {}
+    for mv in problem.get('end_moves', {}).values():
+        old = moves.setdefault(mv['model_node_id'], dict(mv))
+        old['axial_mm'], old['lateral_mm'] = max(old['axial_mm'], mv['axial_mm']), max(old['lateral_mm'], mv['lateral_mm'])
+    findings, free_ends = [], []
+    for n in sorted(nodes['free']):
+        mv = moves.get(n)
+        if mv is None:
+            #its part did not converge, or its pipes are not calculated
+            free_ends.append({'model_node_id': n, 'line_id': None, 'axial_mm': None, 'lateral_mm': None, 'verdict': 'not calculated'})
+            continue
+        chk = sc.endMovement(mv['axial_mm'], mv['lateral_mm'], limit, source)
+        free_ends.append(dict(mv, verdict=chk['verdict']))
+        if chk['verdict'] != 'pass':
+            findings.append({'rule': 'end_movement', 'severity': 'error' if chk['verdict'] == 'fail' else 'warning',
+                             'model_node_id': n, 'values': dict(_values(chk), axial_mm=mv['axial_mm'],
+                                                                lateral_mm=mv['lateral_mm'], verdict=chk['verdict'])})
+    forces = sorted(problem.get('end_forces', {}).values(), key=lambda f: -f['n'])
+    largest = dict(forces[0], kn=forces[0]['n'] / 1e3) if forces else None
+    return findings, {'mode': 'held' if sc.buildingEndsHeld(params) else 'free', 'held': len(nodes['held']),
+                      'free': len(nodes['free']), 'largest_force': largest, 'free_ends': free_ends,
+                      'movement_limit': {'value': limit, 'source': source}}
 
 
 # ---------------------------------------------------------------- flexible and plastic pipes (change statics-plastic-flexible)
@@ -977,11 +1091,16 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
     worst = {}
     heat, cool = res['states'][0], res['states'][1]
     compression = {}     # member index -> largest effective compressive force (N), factored run
+    part_keys = {members[mi][side] for mi in part for side in ('from', 'to')}
+    building = {k: mesh.node_of_point[k] for k in part_keys
+                if problem['points'][k].get('building_end') and k in mesh.node_of_point}
+    held = {nd: k for k, nd in building.items() if problem['points'][k].get('fixed')}
     for e, (a, b) in enumerate(mesh.el_nodes):
         k = mesh.el_member[e]
         m = members[part[k]]
         kind = mesh.el_kind[e]
         n_eff = {step: 0.0 for step in fe.STEP_NAMES}
+        n_wall = {step: 0.0 for step in fe.STEP_NAMES}
         for ci, carrier in enumerate(m['carriers']):
             f1, f2 = heat['elements'][e]['carriers'][ci]['fibres'], cool['elements'][e]['carriers'][ci]['fibres']
             stress_range = max(abs(x - y) for x, y in zip(f1, f2))
@@ -1004,6 +1123,7 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
                     #EN 13941-1 eq. (39): wall force minus the pressure on the bore
                     p_d = (params['gamma_pressure'] or 1.0) * m['loads']['pressure']
                     n_eff[step] += props['A'] * c_res['sigma_m'] - p_d * props['Ai']
+                    n_wall[step] += props['A'] * c_res['sigma_m']
                 elif case == CASE_MAX and kind == 'pipe':
                     chk = productCheck(m, c_res)
                     checks += [chk] if chk else []
@@ -1018,6 +1138,15 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
                         _worst(worst, chk, m)
         if case == CASE_DESIGN and kind == 'pipe':
             compression[part[k]] = max(compression.get(part[k], 0.0), max(-n for n in n_eff.values()))
+        if case == CASE_DESIGN:
+            #what a held line end at a building has to take: the wall force of the pipe that ends there
+            for nd in (a, b):
+                if nd in held:
+                    force = max(abs(n) for n in n_wall.values())
+                    forces = problem.setdefault('end_forces', {})
+                    if force > forces.get(held[nd], {'n': -1.0})['n']:
+                        forces[held[nd]] = {'n': force, 'model_node_id': held[nd][0], 'model_pipe_id': m['model_pipe_id'],
+                                            'line_id': m['line_id']}
     #C2 global (upheaval) buckling per member, EN 13941-1 6.5.9.2.2 eq. (37), (38)
     for mi, comp in compression.items():
         m = members[mi]
@@ -1064,6 +1193,15 @@ def _collect(problem, part, model, res, case, pads, element_rows, node_rows, fin
         findings.append({'rule': rule, 'severity': 'error', 'model_pipe_id': pid, 'line_id': chk['line_id'], 'values': _values(chk)})
     #laying: leg movement at the ends of each member (lower friction), compensators (upper friction, sticking)
     if case == CASE_MIN:
+        #free line ends at buildings: the largest movement over the load steps (lower friction moves most)
+        for key, nd in building.items():
+            if nd in held:
+                continue
+            mi = node_member.get(nd)
+            problem.setdefault('end_moves', {})[key] = {
+                'axial_mm': max(abs(st['u_local'][nd][0]) for st in res['states']) * 1000,
+                'lateral_mm': max(abs(st['u_local'][nd][1]) for st in res['states']) * 1000,
+                'model_node_id': key[0], 'line_id': members[mi]['line_id'] if mi is not None else None}
         for k, mi in enumerate(part):
             m = members[mi]
             ends = [mesh.node_of_point.get(m['from']), mesh.node_of_point.get(m['to'])]
@@ -1202,9 +1340,10 @@ def elementsSql(schema, view=VIEW_ENVELOPE):
     """Element rows of a view: the envelope keeps per element and carrier the row of the highest utilisation."""
     table = '{}.statics_result_elements'.format(_schema(schema))
     if view == VIEW_ENVELOPE:
-        #rows of one element share its geometry (one mesh per run); rows without a verdict sort last
+        #rows of one element share its geometry (one mesh per run); rows without a verdict sort last. The id breaks
+        #ties (heat-up and reheat are equal in an elastic part): the layer and the lists must pick the same row
         return ('SELECT DISTINCT ON (model_pipe_id, carrier, ST_AsEWKB(geom)) * FROM {} '
-                'ORDER BY model_pipe_id, carrier, ST_AsEWKB(geom), utilisation DESC NULLS LAST').format(table)  # nosec B608
+                'ORDER BY model_pipe_id, carrier, ST_AsEWKB(geom), utilisation DESC NULLS LAST, id').format(table)  # nosec B608
     return 'SELECT * FROM {} WHERE {}'.format(table, _stepFilter(view))  # nosec B608
 
 
@@ -1212,7 +1351,7 @@ def fatigueSql(schema):
     """Fatigue envelope: per element and carrier the characteristic row of the highest fatigue utilisation."""
     return ('SELECT DISTINCT ON (model_pipe_id, carrier, ST_AsEWKB(geom)) * FROM {}.statics_result_elements '
             'WHERE fatigue_cycles IS NOT NULL '
-            'ORDER BY model_pipe_id, carrier, ST_AsEWKB(geom), fatigue_utilisation DESC NULLS LAST').format(_schema(schema))  # nosec B608
+            'ORDER BY model_pipe_id, carrier, ST_AsEWKB(geom), fatigue_utilisation DESC NULLS LAST, id').format(_schema(schema))  # nosec B608
 
 
 def padsSql(schema, view=VIEW_ENVELOPE):
@@ -1221,7 +1360,7 @@ def padsSql(schema, view=VIEW_ENVELOPE):
     columns = '*, sqrt(coalesce(ux_mm, 0)^2 + coalesce(uy_mm, 0)^2 + coalesce(uz_mm, 0)^2) AS displacement_mm'
     if view == VIEW_ENVELOPE:
         return ('SELECT DISTINCT ON (model_pipe_id, ST_AsEWKB(geom)) {} FROM {} WHERE pad_thickness_mm > 0 '
-                'ORDER BY model_pipe_id, ST_AsEWKB(geom), displacement_mm DESC').format(columns, table)  # nosec B608
+                'ORDER BY model_pipe_id, ST_AsEWKB(geom), displacement_mm DESC, id').format(columns, table)  # nosec B608
     return 'SELECT {} FROM {} WHERE pad_thickness_mm > 0 AND {}'.format(columns, table, _stepFilter(view))  # nosec B608
 
 
@@ -1243,7 +1382,7 @@ def pipeRows(cur, schema, view=VIEW_ENVELOPE):
     cur.execute("""SELECT DISTINCT ON (e.model_pipe_id, e.carrier) e.id, e.model_pipe_id, e.carrier, p.line_id,
             e.governing_check, e.load_step, e.friction_case, e.utilisation
         FROM ({}) e LEFT JOIN {}.statics_model_pipes p ON p.id = e.model_pipe_id
-        ORDER BY e.model_pipe_id, e.carrier, e.utilisation DESC NULLS LAST;""".format(elementsSql(schema, view), _schema(schema)))  # nosec B608
+        ORDER BY e.model_pipe_id, e.carrier, e.utilisation DESC NULLS LAST, e.id;""".format(elementsSql(schema, view), _schema(schema)))  # nosec B608
     rows = [dict(r) for r in cur.fetchall()]
     cur.execute("""SELECT DISTINCT ON (model_pipe_id, carrier) model_pipe_id, carrier, fatigue_utilisation, fatigue_cycles,
             fatigue_cycles_source
@@ -1328,6 +1467,7 @@ def ruleLabels():
         'flex_temperature_min': tr_msg('lowest temperature'), 'flex_pressure': tr_msg('pressure limit'),
         'flex_lifetime': tr_msg('lifetime (Miner)'), 'flex_axial_stress': tr_msg('axial stress (friction-limited)'),
         'transition_movement': tr_msg('movement at the transition'), 'transition_rigid_piece': tr_msg('rigid piece after the tee'),
+        'end_movement': tr_msg('movement of a free line end at a building'),
     }
 
 
@@ -1396,6 +1536,12 @@ def findingText(f):
                 where, v.get('value') or 0, v.get('axial_mm') or 0, v.get('lateral_mm') or 0, v.get('limit') or 0, v.get('source') or '')
         return tr_msg('{}: the rigid end at the transition moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).').format(
             where, v.get('value') or 0, v.get('axial_mm') or 0, v.get('lateral_mm') or 0, v.get('source') or '')
+    if rule == 'end_movement':
+        if v.get('verdict') == 'fail':
+            return tr_msg('{}: the free line end at the building moves {:.0f} mm (axial {:.0f}, lateral {:.0f}), more than {:.0f} mm ({}).').format(
+                where, v.get('value') or 0, v.get('axial_mm') or 0, v.get('lateral_mm') or 0, v.get('limit') or 0, v.get('source') or '')
+        return tr_msg('{}: the free line end at the building moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).').format(
+            where, v.get('value') or 0, v.get('axial_mm') or 0, v.get('lateral_mm') or 0, v.get('source') or '')
     if rule == 'b1_fatigue':
         return tr_msg('{}: fatigue utilisation {:.2f}, Miner sum {:.3f} above 1/gamma_fat {:.3f}; stress range {:.0f} N/mm2, {:.0f} cycles ({}), {}, class {} ({}).').format(
             where, v.get('utilisation') or 0, v.get('value') or 0, v.get('limit') or 0, v.get('s') or 0, v.get('cycles') or 0,
@@ -1453,6 +1599,41 @@ def fatigueReport(fatigue):
     return lines
 
 
+def assumptionsReport(summary):
+    """Lines of the assumptions of a stored run (text report)."""
+    from .translations import tr_msg
+    params = summary.get('parameters') or {}
+    info = summary.get('assumptions') or {}
+    rows = assumptionRows({k: v.get('value') for k, v in params.items()}, {k: v.get('source') for k, v in params.items()},
+                          info.get('simulated'))
+    lines = [tr_msg('Assumptions') + ':']
+    lines.extend('  {}: {} ({})'.format(*row) for row in rows)
+    lines.append('  ' + overridesText(info.get('section_overrides', 0), info.get('point_overrides', 0)))
+    return lines
+
+
+def buildingEndsReport(ends):
+    """Lines on the line ends at buildings of a stored run."""
+    from .translations import tr_msg
+    if not ends or not (ends.get('held') or ends.get('free')):
+        return []
+    lines = ['', tr_msg('Line ends at buildings: {} held, {} free.').format(ends.get('held', 0), ends.get('free', 0))]
+    force = ends.get('largest_force')
+    if force:
+        lines.append('  ' + tr_msg('Largest axial force on a held end: {:.0f} kN (node {}, line {}).').format(
+            force['kn'], force['model_node_id'], force['line_id']))
+    for e in ends.get('free_ends') or []:
+        if e['axial_mm'] is None:
+            lines.append('  ' + tr_msg('node {}: movement not calculated').format(e['model_node_id']))
+        else:
+            lines.append('  ' + tr_msg('node {}: axial {:.0f} mm, lateral {:.0f} mm ({})').format(
+                e['model_node_id'], e['axial_mm'], e['lateral_mm'], verdictLabel(e['verdict'])))
+    limit = ends.get('movement_limit') or {}
+    if ends.get('free') and (limit.get('value') is None or str(limit.get('source') or '').startswith(sc.TO_CONFIRM)):
+        lines.append('  ' + tr_msg('The movement limit of a free line end is not confirmed (end_max_movement_mm): the movements are reported without a verdict.'))
+    return lines
+
+
 def flexibleReport(flexible):
     """Lines of the report section on the flexible and plastic pipes and their transitions."""
     from .translations import tr_msg
@@ -1494,7 +1675,8 @@ def formatReport(summary, findings):
         summary['parts'], summary['members'], summary['elements'], sum(by_rule.values()))
     text += '\n' + tr_msg('Checks after {}, including fatigue (B1).').format(summary.get('standard', EN))
     classes = summary.get('project_classes') or {}
-    lines = [tr_msg('Project classes (EN 13941-1 Figure 1)') + ': ' + ', '.join(
+    lines = assumptionsReport(summary) + buildingEndsReport(summary.get('building_ends'))
+    lines += ['', tr_msg('Project classes (EN 13941-1 Figure 1)') + ': ' + ', '.join(
         '{} {}'.format(c, len(v)) for c, v in classes.items())]
     lines.extend('  {}: {}'.format(c, ', '.join(str(x) for x in v[:50])) for c, v in classes.items() if v)
     if summary.get('fatigue'):

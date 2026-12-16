@@ -5,7 +5,8 @@ from collections import OrderedDict
 from . import statics_model as sm
 from . import statics_checks as sc
 
-POINT_KINDS = ('fixed_point', 'compensator', 'one_time_compensator', 'valve', 'bend')
+#free_end frees a line end at a building that the project holds (change statics-assumptions)
+POINT_KINDS = ('fixed_point', 'free_end', 'compensator', 'one_time_compensator', 'valve', 'bend')
 #friction_coefficient is the upper value (statics-steel-solver D5); kept instead of being dropped from old versions
 SECTION_OVERRIDE_COLUMNS = ['cover_m', 'soil_unit_weight_kn_m3', 'friction_angle_deg', 'friction_coefficient',
                             'groundwater_depth_m', 'traffic_load_kn_m2', 'laying_temperature_c', 'laying_method',
@@ -123,7 +124,7 @@ CREATE TABLE IF NOT EXISTS "$versionName$".statics_points
 (
   id serial,
   geom geometry(Point,$srid$),
-  kind text CHECK (kind IN ('fixed_point','compensator','one_time_compensator','valve','bend')),
+  kind text CHECK (kind IN ('fixed_point','free_end','compensator','one_time_compensator','valve','bend')),
   bend_class text CHECK (bend_class IN ('none','kink','bend','elastic')),
   radius_m numeric CHECK (radius_m > 0),
   max_travel_mm numeric CHECK (max_travel_mm > 0),
@@ -288,7 +289,8 @@ def ensureStaticsTables(cur, schema):
     cur.execute("""SELECT h.name FROM public.get_version_hierarchy(%s) h
         WHERE h.name <> %s AND EXISTS (SELECT 1 FROM information_schema.tables t
             WHERE t.table_schema = h.name AND t.table_name = 'lines');""", (schema, schema))
-    for child in [r['name'] for r in cur.fetchall()]:
+    children = [r['name'] for r in cur.fetchall()]
+    for child in children:
         _createMissingTables(cur, child)
     for table, columns in ADDED_COLUMNS.items():
         cur.execute("""SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s;""",
@@ -298,6 +300,24 @@ def ensureStaticsTables(cur, schema):
         if missing:
             #one ALTER TABLE per statement: the event trigger restrict_column_alterations fails on several
             cur.execute('ALTER TABLE "{}".{} {};'.format(schema, table, ', '.join(missing)))  # nosec B608
+    #a row of a new kind is repeated in the child versions like every write
+    for name in [schema] + children:
+        _widenPointKinds(cur, name)
+
+
+def _widenPointKinds(cur, schema):
+    """Replaces the kind check of statics_points of a version created before a kind was added."""
+    cur.execute("""SELECT c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c
+        JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname = %s AND t.relname = 'statics_points' AND c.contype = 'c'
+        AND pg_get_constraintdef(c.oid) LIKE %s;""", (schema, '%fixed\\_point%'))
+    for row in cur.fetchall():
+        if all("'{}'".format(k) in row['def'] for k in POINT_KINDS):
+            continue
+        #one ALTER TABLE per statement, as for the columns
+        cur.execute('ALTER TABLE "{}".statics_points DROP CONSTRAINT "{}";'.format(schema, row['conname']))  # nosec B608
+        cur.execute('ALTER TABLE "{}".statics_points ADD CONSTRAINT statics_points_kind_check CHECK (kind IN ({}));'.format(  # nosec B608
+            schema, ', '.join("'{}'".format(k) for k in POINT_KINDS)))
 
 
 def parameterDefaults():
@@ -323,7 +343,9 @@ def parameterLabels():
         'e_pur_mpa': tr_msg('Young modulus of the PUR foam'), 'traffic_load_kn_m2': tr_msg('Traffic load'),
         'gamma_m': tr_msg('Partial factor of the steel'), 'gamma_s': tr_msg('Safety factor against global buckling'),
         'gamma_pressure': tr_msg('Load factor of the pressure'), 'gamma_temperature': tr_msg('Load factor of the temperature cycles'),
-        'tee_type': tr_msg('Type of the T-pieces'),
+        'tee_type': tr_msg('Type of the T-pieces'), 'laying_method': tr_msg('Laying method'),
+        'fatigue_operation': tr_msg('Operation (cycles without simulation results)'),
+        'building_ends': tr_msg('Line ends at buildings'), 'end_max_movement_mm': tr_msg('Largest movement of a free line end'),
         'fatigue_service_life_a': tr_msg('Service life of the fatigue check'), 'steel_rm_n7mm2': tr_msg('Tensile strength of the steel'),
         'tau_pur_max_n7mm2': tr_msg('Allowed PUR shear stress'), 'pur_compression_max_n7mm2': tr_msg('Allowed PUR compressive stress'),
         'cushion_stress_max_kpa': tr_msg('Allowed stress on an expansion pad'), 'pressure_max_bar': tr_msg('Nominal pressure of the rigid system'),
@@ -348,7 +370,15 @@ def parameterChoices():
     the text instead of the number in the report."""
     from .translations import tr_msg
     texts = {'welded': tr_msg('directly welded'), 'forged': tr_msg('forged'), 'drawn_collar': tr_msg('drawn collar')}
-    return {'tee_type': [(str(i), texts[t]) for i, t in enumerate(sc.TEE_PIECE_TYPES)]}
+    texts.update({'cold': tr_msg('cold laying'), 'conventional': tr_msg('conventional laying'),
+                  'thermal_prestress': tr_msg('thermal prestressing'),
+                  'fluctuating': tr_msg('unknown or fluctuating'), 'continuous': tr_msg('continuous or low temperature'),
+                  'free': tr_msg('free'), 'held': tr_msg('held')})
+
+    def choice(names):
+        return [(str(i), texts[t]) for i, t in enumerate(names)]
+    return {'tee_type': choice(sc.TEE_PIECE_TYPES), 'laying_method': choice(sc.PROJECT_LAYING_METHODS),
+            'fatigue_operation': choice(sc.OPERATIONS), 'building_ends': choice(sc.BUILDING_ENDS)}
 
 
 def parameterValueText(key, value):
@@ -387,6 +417,55 @@ def ensureStaticsParameters(cur):
         for old_value, old_source in sc.REPLACED_DEFAULTS.get(key, ()):
             cur.execute("""UPDATE public.statics_parameters SET value = %s, source = %s, description = %s
                 WHERE key = %s AND value = %s AND source = %s;""", (value, source, description, key, old_value, old_source))
+
+
+TEMPLATE_PARAMETERS_FILE = 'staticsParameters.json'
+
+
+def templateParameters(path):
+    """({key: (value or None, source or None)}, problems) of a template's staticsParameters.json: the statics
+    parameters a project created from the template starts with. A missing file gives nothing; an unknown key, a value
+    that is no number or a choice outside its range is left out and named in problems."""
+    import os
+    file = os.path.join(path, TEMPLATE_PARAMETERS_FILE)
+    if not os.path.isfile(file):
+        return {}, []
+    try:
+        with open(file, encoding='utf-8') as f:
+            content = json.load(f)
+    except (OSError, ValueError) as e:
+        return {}, ['{}: {}'.format(file, e)]
+    if not isinstance(content, dict):
+        return {}, ['{}: not an object'.format(file)]
+    defaults = parameterDefaults()
+    #the choices without their texts: this runs in the worker thread of the project creation
+    ranges = {'tee_type': len(sc.TEE_PIECE_TYPES), 'laying_method': len(sc.PROJECT_LAYING_METHODS),
+              'fatigue_operation': len(sc.OPERATIONS), 'building_ends': len(sc.BUILDING_ENDS)}
+    out, problems = {}, []
+    for key, entry in content.items():
+        if key not in defaults:
+            problems.append('{}: unknown key {}'.format(file, key))
+            continue
+        value = entry.get('value') if isinstance(entry, dict) else None
+        if not isinstance(entry, dict) or isinstance(value, bool) or not (value is None or isinstance(value, (int, float))):
+            problems.append('{}: the value of {} is no number'.format(file, key))
+            continue
+        if key in ranges and (value is None or value != int(value) or not 0 <= value < ranges[key]):
+            problems.append('{}: {} is no choice of {}'.format(file, value, key))
+            continue
+        source = entry.get('source')
+        out[key] = (None if value is None else float(value), source if isinstance(source, str) and source else None)
+    return out, problems
+
+
+def applyTemplateParameters(cur, path):
+    """Writes the statics parameters of a template into a project that was just created from it; the source of a key
+    stays the default where the file gives none. Returns the problems of the file."""
+    values, problems = templateParameters(path)
+    for key, (value, source) in values.items():
+        cur.execute("""UPDATE public.statics_parameters SET value = %s, source = coalesce(%s, source) WHERE key = %s;""",
+                    (value, source, key))
+    return problems
 
 
 def readParameters(cur, with_sources=False):
@@ -668,6 +747,9 @@ def buildModel(cur, schema):
             node['bend_class'], node['source'] = point['bend_class'], 'override'
             node['radius_m'] = float(point['radius_m']) if point['radius_m'] is not None else node.get('radius_m')
     report['points_applied'], report['points_ambiguous'], report['points_unmatched'] = sorted(applied), ambiguous, unmatched
+    #free_end only frees a line end at a building; the calculation decides which ends those are
+    report['points_without_effect'] = sorted(pid for pid, nid in applied.items()
+                                             if points[pid]['kind'] == 'free_end' and nodes[id_keys[nid]]['kind'] != 'end')
     midpoints = {i: ((s['coords'][0][0] + s['coords'][1][0]) / 2, (s['coords'][0][1] + s['coords'][1][1]) / 2)
                  for i, s in enumerate(sections)}
     sec_applied, sec_unmatched = sm.snapSections({oid: [tuple(c) for c in o['coords']] for oid, o in section_overrides.items()},
@@ -785,6 +867,8 @@ def formatReport(report):
                 i['line_id'], i['pipe_ids'], i['node'], i['radius_m'], i['min_bend_radius_m']))
     section(tr_msg('Pipes without series (treated as rigid)'), report['pipes_without_series'], str)
     section(tr_msg('Point overrides applied'), report['points_applied'], str)
+    section(tr_msg('Point overrides applied without effect (free end away from a line end)'),
+            report.get('points_without_effect') or [], str)
     section(tr_msg('Point overrides ambiguous (not applied)'), report['points_ambiguous'], str)
     section(tr_msg('Point overrides without a match'), report['points_unmatched'], str)
     section(tr_msg('Section overrides applied'), report['sections_applied'], str)

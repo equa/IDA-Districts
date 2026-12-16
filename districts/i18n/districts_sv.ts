@@ -14073,6 +14073,138 @@ Vill du köra det här eller på en kopia (en ny underversion {}_ai&lt;k&gt;, so
             <translation>typ av de T-stycken som inte har någon typ i en punktöverstyrning</translation>
         </message>
         <message>
+            <source>Assumption</source>
+            <translation>Antagande</translation>
+        </message>
+        <message>
+            <source>Assumptions</source>
+            <translation>Antaganden</translation>
+        </message>
+        <message>
+            <source>Largest axial force on a held end</source>
+            <translation>Största axialkraft i en fasthållen ände</translation>
+        </message>
+        <message>
+            <source>Largest axial force on a held end: {:.0f} kN (node {}, line {}).</source>
+            <translation>Största axialkraft i en fasthållen ände: {:.0f} kN (nod {}, ledning {}).</translation>
+        </message>
+        <message>
+            <source>Largest movement of a free line end</source>
+            <translation>Största rörelse i en fri ledningsände</translation>
+        </message>
+        <message>
+            <source>Laying method</source>
+            <translation>Förläggningsmetod</translation>
+        </message>
+        <message>
+            <source>Limit [mm]</source>
+            <translation>Gräns [mm]</translation>
+        </message>
+        <message>
+            <source>Line ends at buildings</source>
+            <translation>Ledningsändar vid byggnader</translation>
+        </message>
+        <message>
+            <source>Line ends at buildings: {} held, {} free.</source>
+            <translation>Ledningsändar vid byggnader: {} fasthållna, {} fria.</translation>
+        </message>
+        <message>
+            <source>Opens the statics parameters; the list is read again when they are closed.</source>
+            <translation>Öppnar parametrarna för hållfasthetsberäkning; listan läses in igen när de stängs.</translation>
+        </message>
+        <message>
+            <source>Operation (cycles without simulation results)</source>
+            <translation>Drift (cykler utan simuleringsresultat)</translation>
+        </message>
+        <message>
+            <source>Overrides by location: {} sections, {} points.</source>
+            <translation>Överstyrningar per plats: {} sektioner, {} punkter.</translation>
+        </message>
+        <message>
+            <source>Point overrides applied without effect (free end away from a line end)</source>
+            <translation>Tillämpade punktöverstyrningar utan verkan (fri ände som inte ligger vid en ledningsände)</translation>
+        </message>
+        <message>
+            <source>Statics parameters…</source>
+            <translation>Parametrar för hållfasthetsberäkning…</translation>
+        </message>
+        <message>
+            <source>The movement limit of a free line end is not confirmed (end_max_movement_mm): the movements are reported without a verdict.</source>
+            <translation>Rörelsegränsen för en fri ledningsände är inte bekräftad (end_max_movement_mm): rörelserna redovisas utan bedömning.</translation>
+        </message>
+        <message>
+            <source>cold laying</source>
+            <translation>kall förläggning</translation>
+        </message>
+        <message>
+            <source>continuous or low temperature</source>
+            <translation>kontinuerlig eller lågtemperatur</translation>
+        </message>
+        <message>
+            <source>conventional laying</source>
+            <translation>konventionell förläggning</translation>
+        </message>
+        <message>
+            <source>free</source>
+            <translation>fri</translation>
+        </message>
+        <message>
+            <source>held</source>
+            <translation>fasthållen</translation>
+        </message>
+        <message>
+            <source>movement of a free line end at a building</source>
+            <translation>rörelse i en fri ledningsände vid en byggnad</translation>
+        </message>
+        <message>
+            <source>no simulation results</source>
+            <translation>inga simuleringsresultat</translation>
+        </message>
+        <message>
+            <source>the higher of this value and the simulated maximum applies</source>
+            <translation>det högre av detta värde och det simulerade maximumet gäller</translation>
+        </message>
+        <message>
+            <source>thermal prestressing</source>
+            <translation>termisk förspänning</translation>
+        </message>
+        <message>
+            <source>unknown or fluctuating</source>
+            <translation>okänd eller varierande</translation>
+        </message>
+        <message>
+            <source>{:.0f} kN (node {}, line {})</source>
+            <translation>{:.0f} kN (nod {}, ledning {})</translation>
+        </message>
+        <message>
+            <source>{} held, {} free</source>
+            <translation>{} fasthållna, {} fria</translation>
+        </message>
+        <message>
+            <source>{}: the free line end at the building moves {:.0f} mm (axial {:.0f}, lateral {:.0f}), more than {:.0f} mm ({}).</source>
+            <translation>{}: den fria ledningsänden vid byggnaden rör sig {:.0f} mm (axiellt {:.0f}, lateralt {:.0f}), mer än {:.0f} mm ({}).</translation>
+        </message>
+        <message>
+            <source>{}: the free line end at the building moves {:.0f} mm (axial {:.0f}, lateral {:.0f}); no limit is confirmed ({}).</source>
+            <translation>{}: den fria ledningsänden vid byggnaden rör sig {:.0f} mm (axiellt {:.0f}, lateralt {:.0f}); ingen gräns är bekräftad ({}).</translation>
+        </message>
+        <message>
+            <source>laying method of the sections that have none at a section override</source>
+            <translation>förläggningsmetod för de sektioner som inte har någon i en sektionsöverstyrning</translation>
+        </message>
+        <message>
+            <source>operation without simulation results: the end of the range of Table 14</source>
+            <translation>drift utan simuleringsresultat: änden av intervallet i tabell 14</translation>
+        </message>
+        <message>
+            <source>line ends at customers and energy plants: held or free</source>
+            <translation>ledningsändar vid kunder och produktionsanläggningar: fasthållna eller fria</translation>
+        </message>
+        <message>
+            <source>largest movement of a free line end at a building</source>
+            <translation>största rörelse i en fri ledningsände vid en byggnad</translation>
+        </message>
+        <message>
             <source>directly welded</source>
             <translation>direkt insvetsat</translation>
         </message>

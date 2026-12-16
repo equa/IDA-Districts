@@ -51,7 +51,9 @@ def test_no_results_upper_end():
 def test_table14_rows_and_service_life():
     assert sf.table14Row('transmission_pipe') == 'transmission'
     assert sf.table14Row('service_pipe') == 'house_connection'
-    assert sf.table14Row('customer_pipe') == sf.table14Row(None) == 'distribution'
+    #a buried customer pipe is in function the pipe to the customer (statics-assumptions)
+    assert sf.table14Row('customer_pipe') == 'house_connection'
+    assert sf.table14Row('distribution_pipe') == sf.table14Row(None) == 'distribution'
     assert sf.table14Cycles('distribution', 40, False) == pytest.approx(335.0)
     assert sf.table14Cycles('distribution', 20, False) == 250.0
     assert sf.table14Cycles('distribution', 60, True) == pytest.approx(840.0 * 60 / 50)

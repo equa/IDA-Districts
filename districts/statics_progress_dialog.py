@@ -6,7 +6,8 @@ from typing import Any
 
 from qgis.PyQt.QtCore import Qt, QTimer
 from qgis.PyQt.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QProgressBar, QPushButton, QTextEdit, QVBoxLayout,
+    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QListWidget, QProgressBar, QPushButton, QTableWidget,
+    QTableWidgetItem, QTextEdit, QVBoxLayout,
 )
 
 from .utility_functions.translations import tr_msg
@@ -19,11 +20,15 @@ def clock(seconds):
 
 class StaticsProgressDialog(QDialog):
 
-    def __init__(self, version, parent=None, on_start=None, on_report=None, results=None, on_launch=None):
+    def __init__(self, version, parent=None, on_start=None, on_report=None, results=None, on_launch=None,
+                 assumptions=None, on_parameters=None):
         """on_start() creates the task and returns it (None: not started), on_launch(task) runs it once the window
         listens to it; results: the text about the
-        stored results of the version, None without any (then there is no report before the first calculation)"""
+        stored results of the version, None without any (then there is no report before the first calculation);
+        assumptions() returns {'rows': [(name, value, source)], 'note': text} of the next run, on_parameters(done)
+        opens the statics parameters and calls done() when they are closed"""
         super().__init__(parent)
+        self.assumptions, self.on_parameters = assumptions, on_parameters
         self.task: Any = None
         self.on_start, self.on_launch = on_start, on_launch
         self.has_results = results is not None
@@ -43,6 +48,27 @@ class StaticsProgressDialog(QDialog):
             'previous results stay.'))
         self.text_about.setFixedHeight(110)
         layout.addWidget(self.text_about)
+        self.table_assumptions = QTableWidget(0, 3)
+        self.table_assumptions.setHorizontalHeaderLabels([tr_msg('Assumption'), tr_msg('Value'), tr_msg('Source')])
+        self.table_assumptions.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table_assumptions.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table_assumptions.verticalHeader().hide()
+        self.table_assumptions.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table_assumptions.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table_assumptions)
+        row = QHBoxLayout()
+        self.label_overrides = QLabel()
+        row.addWidget(self.label_overrides, 1)
+        self.btn_parameters = QPushButton(tr_msg('Statics parameters…'))
+        self.btn_parameters.setToolTip(tr_msg('Opens the statics parameters; the list is read again when they are closed.'))
+        self.btn_parameters.clicked.connect(self.openParameters)
+        row.addWidget(self.btn_parameters)
+        layout.addLayout(row)
+        visible = assumptions is not None
+        for widget in (self.table_assumptions, self.label_overrides, self.btn_parameters):
+            widget.setVisible(visible)
+        self.btn_parameters.setVisible(visible and on_parameters is not None)
+        self.refreshAssumptions()
         self.label_step = QLabel()
         self.label_step.setWordWrap(True)
         font = self.label_step.font()
@@ -86,7 +112,33 @@ class StaticsProgressDialog(QDialog):
         self.timer.timeout.connect(self.tick)
         self.label_step.setText(results or tr_msg('No statics results: calculate the version first.'))
 
+    def refreshAssumptions(self):
+        """reads the assumptions of the next run again (the parameters may have changed)"""
+        if self.assumptions is None:
+            return
+        data = self.assumptions() or {}
+        rows = data.get('rows') or []
+        self.table_assumptions.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            for c, text in enumerate(row):
+                self.table_assumptions.setItem(r, c, QTableWidgetItem(str(text)))
+        self.table_assumptions.resizeRowsToContents()
+        height = self.table_assumptions.horizontalHeader().height() + 4
+        height += sum(self.table_assumptions.rowHeight(r) for r in range(len(rows)))
+        self.table_assumptions.setFixedHeight(height)
+        self.label_overrides.setText(data.get('note') or '')
+
+    def openParameters(self):
+        if self.on_parameters is not None and not self.running:
+            self.on_parameters(self.refreshAssumptions)
+
+    def _enableAssumptions(self, enabled):
+        self.table_assumptions.setEnabled(enabled)
+        self.btn_parameters.setEnabled(enabled)
+
     def start(self):
+        #what the list shows is what the run reads
+        self.refreshAssumptions()
         task = self.on_start() if self.on_start is not None else None
         if task is None:
             return
@@ -104,6 +156,7 @@ class StaticsProgressDialog(QDialog):
         self.list_steps.clear()
         self.bar.setValue(0)
         self.btn_start.hide()
+        self._enableAssumptions(False)
         #until the new results are written the report would show the previous ones
         self.btn_report.hide()
         self.btn_background.show()
@@ -163,6 +216,7 @@ class StaticsProgressDialog(QDialog):
             self.label_detail.setText('')
         self.btn_report.setVisible(self.has_results)
         self.btn_start.show()
+        self._enableAssumptions(True)
         self.btn_background.hide()
         self.btn_cancel.setText(tr_msg('Close'))
         self.btn_cancel.setEnabled(True)

@@ -1100,7 +1100,18 @@ class Districts:
         previous=getattr(self,'dlg_staticsProgress',None)
         if previous is not None:
             previous.close()
-        progress_window=StaticsProgressDialog(version,self.dlg,results=statics_solve_db.resultsText(self.cur,version))
+        def assumptions():
+            data=statics_solve_db.runAssumptions(self.cur,version)
+            return {'rows':data['rows'],'note':statics_solve_db.overridesText(data['section_overrides'],data['point_overrides'])}
+
+        def parameters(done):
+            self.manageStaticsParameters()
+            #the parameter table is not modal: the list is read again when it closes
+            table_dlg=getattr(self,'dlg_table',None)
+            if table_dlg is not None:
+                table_dlg.finished.connect(lambda *_: done())
+        progress_window=StaticsProgressDialog(version,self.dlg,results=statics_solve_db.resultsText(self.cur,version),
+                                              assumptions=assumptions,on_parameters=parameters)
 
         def stale():
             #another version was loaded since the window opened: it gets a window of its own
