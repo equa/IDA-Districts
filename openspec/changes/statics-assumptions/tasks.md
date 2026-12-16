@@ -60,12 +60,12 @@
 
 - [x] 9.1 Recalculate `base1` of the template with the plain defaults and with the values heating_network ships, compare with the design's table and record both in the design (292 and 224 pipes with an error)
 - [x] 9.2 Local: `test_static_mypy.py`, `test_messages.py`, the statics unit tests and the statics database tests (`test_statics_build.py`, `test_statics_solve.py`, `test_statics_result_layers.py`) pass with the QGIS 4.2 Python; the full suite `-m pytest` runs in CI (a local full run collides with CI runs on this PC)
-- [ ] 9.3 `test_templates.py` with IDA Districts for the heating_network cases passes in the CI run
+- [x] 9.3 `test_templates.py` with IDA Districts for the heating_network cases passes in the CI run
 - [x] 9.4 Run `npx openspec validate --all`
 
 ## 10. Documentation and CI
 
 - [x] 10.1 README: the four parameters, line ends at buildings and the kind `free_end`, the assumptions in the start window, `staticsParameters.json` of a template
 - [x] 10.2 CLAUDE.md: the statics entries (assumption parameters, `runAssumptions`, building ends, `applyTemplateParameters` and the template file); `mcp/wiki_map.json` if it names the statics parameters
-- [ ] 10.3 Commit the code with the change's artifacts, `git pull --rebase`, check `git log origin/dev..HEAD`, push to `dev`
-- [ ] 10.4 Watch the plugin-tests run (`gh run watch`) and fix until the QGIS 4.2 job passes; start the manual run with `qgis_3_44=true` and fix until both jobs pass
+- [x] 10.3 Commit the code with the change's artifacts, `git pull --rebase`, check `git log origin/dev..HEAD`, push to `dev`
+- [x] 10.4 Watch the plugin-tests run (`gh run watch`) and fix until the QGIS 4.2 job passes; start the manual run with `qgis_3_44=true` and fix until both jobs pass
