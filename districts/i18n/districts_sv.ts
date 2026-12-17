@@ -3784,11 +3784,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>tooltip_statics_parameters</source>
-            <translation type="unfinished">Hållfasthetsparametrar: böjregler, sammanslagning, snäpptolerans för överstyrningarna</translation>
+            <translation type="unfinished">Hållfasthetsparametrar (beta): böjregler, sammanslagning, snäpptolerans för överstyrningarna</translation>
         </message>
         <message>
             <source>tooltip_statics_model</source>
-            <translation type="unfinished">Bygg hållfasthetsmodellen: böjar, rör, täckning och överstyrningar för den inlästa versionen</translation>
+            <translation type="unfinished">Bygg hållfasthetsmodellen (beta): böjar, rör, täckning och överstyrningar för den inlästa versionen</translation>
         </message>
         <message>
             <source>representative_periods</source>
@@ -3808,11 +3808,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>tooltip_statics_calculate</source>
-            <translation type="unfinished">Utför hållfasthetsberäkningen: spänningar, förskjutningar, expansionsdynor och kontroller av de styva stålrören (i bakgrunden)</translation>
+            <translation type="unfinished">Utför hållfasthetsberäkningen (beta): spänningar, förskjutningar, expansionsdynor och kontroller av de styva stålrören (i bakgrunden)</translation>
         </message>
         <message>
             <source>tooltip_statics_results</source>
-            <translation type="unfinished">Hållfasthetsresultat: resultatlagren på kartan (envelopp eller ett laststeg), de sämsta rören, anmärkningarna och expansionsdynorna</translation>
+            <translation type="unfinished">Hållfasthetsresultat (beta): resultatlagren på kartan (envelopp eller ett laststeg), de sämsta rören, anmärkningarna och expansionsdynorna</translation>
         </message>
         <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
@@ -14359,6 +14359,14 @@ Vill du köra det här eller på en kopia (en ny underversion {}_ai&lt;k&gt;, so
         <message>
             <source>largest number of iterations per increment</source>
             <translation>största antal iterationer per laststeg</translation>
+        </message>
+        <message>
+            <source>{} (Beta)</source>
+            <translation>{} (beta)</translation>
+        </message>
+        <message>
+            <source>Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.</source>
+            <translation>Betafunktion: hållfasthetsberäkningen valideras fortfarande. Kontrollera resultaten oberoende innan du använder dem för en dimensionering.</translation>
         </message>
     </context>
 </TS>

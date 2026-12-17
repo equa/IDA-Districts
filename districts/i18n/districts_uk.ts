@@ -3784,11 +3784,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>tooltip_statics_parameters</source>
-            <translation type="unfinished">Параметри розрахунку на міцність: правила для відводів, об’єднання, допуск прив’язування перевизначень</translation>
+            <translation type="unfinished">Параметри розрахунку на міцність (бета): правила для відводів, об’єднання, допуск прив’язування перевизначень</translation>
         </message>
         <message>
             <source>tooltip_statics_model</source>
-            <translation type="unfinished">Побудувати модель для розрахунку на міцність: відводи, труби, висота засипки та перевизначення завантаженої версії</translation>
+            <translation type="unfinished">Побудувати модель для розрахунку на міцність (бета): відводи, труби, висота засипки та перевизначення завантаженої версії</translation>
         </message>
         <message>
             <source>representative_periods</source>
@@ -3808,11 +3808,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>tooltip_statics_calculate</source>
-            <translation type="unfinished">Виконати розрахунок на міцність: напруження, переміщення, компенсаційні подушки та перевірки жорстких сталевих труб (у фоновому режимі)</translation>
+            <translation type="unfinished">Виконати розрахунок на міцність (бета): напруження, переміщення, компенсаційні подушки та перевірки жорстких сталевих труб (у фоновому режимі)</translation>
         </message>
         <message>
             <source>tooltip_statics_results</source>
-            <translation type="unfinished">Результати розрахунку на міцність: шари результатів на карті (обвідна або один крок навантаження), найбільш навантажені труби, зауваження та компенсаційні подушки</translation>
+            <translation type="unfinished">Результати розрахунку на міцність (бета): шари результатів на карті (обвідна або один крок навантаження), найбільш навантажені труби, зауваження та компенсаційні подушки</translation>
         </message>
         <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
@@ -14359,6 +14359,14 @@ Run it here, or on a copy (a new child version {}_ai&lt;k&gt;, loaded in its pla
         <message>
             <source>largest number of iterations per increment</source>
             <translation>найбільша кількість ітерацій на приріст</translation>
+        </message>
+        <message>
+            <source>{} (Beta)</source>
+            <translation>{} (бета)</translation>
+        </message>
+        <message>
+            <source>Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.</source>
+            <translation>Бета-функція: розрахунок труб на міцність ще перевіряється. Перевірте результати незалежно, перш ніж використовувати їх для проєктування.</translation>
         </message>
     </context>
 </TS>

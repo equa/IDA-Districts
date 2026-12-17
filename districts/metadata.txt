@@ -43,7 +43,7 @@ changelog=2.0.0.0
  - Zeta values of the junctions calculated from textbook values (option in pipe laying, network topology and pipe sizing)
  - Junction heights taken from the connected lines
  - Pipe series catalogue with product data (incl. flexible isoplus pipes) and mechanical material properties for the pipe statics
- - Statics model: mechanical network model of a version (route nodes, sections, bends by rule) for the pipe statics
+ - Statics model (Beta): mechanical network model of a version (route nodes, sections, bends by rule) for the pipe statics
  - AI connection: read-only MCP tools for Claude Desktop and Claude Code (opt-in), and an AI assistant tab in the Districts Modeler (per-project permission)
  - Info texts in the pipe laying, network topology and pipe sizing dialogs; messages translated (German)
  - Faster: build network model (999 substations: over 10 min to 8 s), load results (about 3x), show data on map (2-3x)

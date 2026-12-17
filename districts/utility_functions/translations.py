@@ -81,6 +81,13 @@ def tr_msg(text):
     Placeholders are filled after the translation: tr_msg("Version {} does already exist!").format(name)"""
     return QCoreApplication.translate('Messages', text)
 
+def betaTitle(text):
+    """title of a window of a beta feature"""
+    return tr_msg('{} (Beta)').format(text)
+
+def staticsBetaNote():
+    return tr_msg('Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.')
+
 def _register_translation_keys():
     #general
     tr("description")

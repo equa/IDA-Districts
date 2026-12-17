@@ -7,7 +7,7 @@ from . import statics_db as sdb
 from . import statics_result_layers as srl
 from . import statics_solve_db as ssd
 from .iteration_report import Report, esc, header, table
-from .translations import tr_msg
+from .translations import staticsBetaNote, tr_msg
 
 
 def _summary(run):
@@ -62,7 +62,7 @@ def staticsReport(cur, config):
     info = summary.get('assumptions') or {}
     assumptions = ssd.assumptionRows({k: v.get('value') for k, v in params.items()},
                                      {k: v.get('source') for k, v in params.items()}, info.get('simulated'))
-    report.section(tr_msg('Overview'), table([tr_msg('Assumption'), tr_msg('Value'), tr_msg('Source')], [list(r) for r in assumptions]) +
+    report.section(tr_msg('Overview'), '<p class="note"><b>{}</b></p>'.format(esc(staticsBetaNote())) + table([tr_msg('Assumption'), tr_msg('Value'), tr_msg('Source')], [list(r) for r in assumptions]) +
                    '<p class="note">{}</p>'.format(esc(ssd.overridesText(info.get('section_overrides', 0), info.get('point_overrides', 0)))) +
                    table([tr_msg('Item'), tr_msg('Value')], overview) +
                    ''.join('<p class="note">{}</p>'.format(esc(line)) for line in text.split('\n')))

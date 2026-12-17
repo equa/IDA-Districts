@@ -10,7 +10,7 @@ from qgis.PyQt.QtWidgets import (
     QTableWidgetItem, QTextEdit, QVBoxLayout,
 )
 
-from .utility_functions.translations import tr_msg
+from .utility_functions.translations import betaTitle, staticsBetaNote, tr_msg
 
 
 def clock(seconds):
@@ -35,18 +35,18 @@ class StaticsProgressDialog(QDialog):
         self.started = 0.0
         self.step, self.step_started = None, 0.0
         self.running = False
-        self.setWindowTitle(tr_msg('Statics calculation of {}').format(version))
+        self.setWindowTitle(betaTitle(tr_msg('Statics calculation of {}').format(version)))
         self.setMinimumWidth(520)
         layout = QVBoxLayout(self)
         self.text_about = QTextEdit()
         self.text_about.setReadOnly(True)
-        self.text_about.setPlainText(tr_msg(
+        self.text_about.setPlainText(staticsBetaNote() + '\n\n' + tr_msg(
             'Rigid steel pipes: an FE model per connected part (3D beams on non-linear soil springs) with three runs '
             'after EN 13941-1 Table 9: upper friction factored (checks and expansion pads), lower friction '
             'characteristic (movements), upper friction characteristic (manufacturer check). Then the checks, the '
             'fatigue (B1) and the flexible and plastic pipes; the results are written at the end, until then the '
             'previous results stay.'))
-        self.text_about.setFixedHeight(110)
+        self.text_about.setFixedHeight(150)
         layout.addWidget(self.text_about)
         self.table_assumptions = QTableWidget(0, 3)
         self.table_assumptions.setHorizontalHeaderLabels([tr_msg('Assumption'), tr_msg('Value'), tr_msg('Source')])

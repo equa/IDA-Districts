@@ -116,7 +116,7 @@ from .utility_functions.periods import loadPeriods
 from .utility_functions.reports import fillScenarioCombo, networkReport
 from .utility_functions.show_on_map import dropResultVisTables
 from .utility_functions.topology import getLayerAttributesName
-from .utility_functions.translations import installTranslators, removeTranslators, showDraftNotice, tr, tr_msg
+from .utility_functions.translations import installTranslators, removeTranslators, betaTitle, showDraftNotice, tr, tr_msg
 from .utility_functions.utility import (
     checkToolPaths, load_plugin_settings, standardizePath, write_plugin_settings,
 )
@@ -1013,7 +1013,7 @@ class Districts:
     def manageStaticsParameters(self):
         if self.conn:
             ensureStaticsParameters(self.cur)
-            show_TableDialog(main=self,title=tr_msg('Statics parameters'),table='public.statics_parameters',
+            show_TableDialog(main=self,title=betaTitle(tr_msg('Statics parameters')),table='public.statics_parameters',
                 headers=[tr('@default','id'),tr_msg('Parameter'),tr_msg('Value'),tr_msg('Unit'),tr('@default','description'),tr_msg('Source')],
                 columns='(id,key,value,unit,description,source)',dropdowns=[],deactivated=[0,1,3,4,5],translated=parameterTexts(),
                 cellDropdowns={'key':'key','column':'value','rows':parameterChoices()})
@@ -1040,7 +1040,7 @@ class Districts:
         summary,details=formatReport(report)
         #not modal: the user checks the report against the map
         self.dlg_staticsReport=QMessageBox(self.dlg)
-        self.dlg_staticsReport.setWindowTitle(tr_msg('Statics model'))
+        self.dlg_staticsReport.setWindowTitle(betaTitle(tr_msg('Statics model')))
         self.dlg_staticsReport.setText(summary)
         self.dlg_staticsReport.setDetailedText(details)
         self.dlg_staticsReport.setModal(False)

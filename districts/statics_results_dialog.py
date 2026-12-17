@@ -11,7 +11,7 @@ from .utility_functions import statics_result_layers as srl
 from .utility_functions import statics_solve_db as ssd
 from .utility_functions.iteration_report import openReport
 from .utility_functions.statics_result_layers import cyclesSourceLabel
-from .utility_functions.translations import tr_msg
+from .utility_functions.translations import betaTitle, tr_msg
 
 ROW_ROLE = Qt.ItemDataRole.UserRole
 
@@ -38,7 +38,7 @@ class StaticsResultsDialog(QDialog):
     def __init__(self, main):
         super().__init__(main.dlg)
         self.main = main
-        self.setWindowTitle(tr_msg('Statics results'))
+        self.setWindowTitle(betaTitle(tr_msg('Statics results')))
         self.setModal(False)
         self.resize(900, 520)
         layout = QVBoxLayout(self)

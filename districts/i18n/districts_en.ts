@@ -5997,11 +5997,11 @@ p, li { white-space: pre-wrap; }
         </message>
         <message>
             <source>tooltip_statics_parameters</source>
-            <translation type="unfinished">Statics parameters: bend rules, merging, snap tolerance of the overrides</translation>
+            <translation type="unfinished">Statics parameters (Beta): bend rules, merging, snap tolerance of the overrides</translation>
         </message>
         <message>
             <source>tooltip_statics_model</source>
-            <translation type="unfinished">Build the statics model: bends, pipes, cover and overrides of the loaded version</translation>
+            <translation type="unfinished">Build the statics model (Beta): bends, pipes, cover and overrides of the loaded version</translation>
         </message>
         <message>
             <source>representative_periods</source>
@@ -6021,11 +6021,11 @@ p, li { white-space: pre-wrap; }
         </message>
         <message>
             <source>tooltip_statics_calculate</source>
-            <translation type="unfinished">Calculate the statics: stresses, displacements, expansion pads and checks of the rigid steel pipes (in the background)</translation>
+            <translation type="unfinished">Calculate the statics (Beta): stresses, displacements, expansion pads and checks of the rigid steel pipes (in the background)</translation>
         </message>
         <message>
             <source>tooltip_statics_results</source>
-            <translation type="unfinished">Statics results: the result layers on the map (envelope or one load step), the worst pipes, the findings and the expansion pads</translation>
+            <translation type="unfinished">Statics results (Beta): the result layers on the map (envelope or one load step), the worst pipes, the findings and the expansion pads</translation>
         </message>
         <message>
             <location filename="../districts_dialog_base.ui" line="1774" />

@@ -5691,11 +5691,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>tooltip_statics_parameters</source>
-            <translation type="unfinished">Statikparameter: Bogenregeln, Zusammenfassung, Fangtoleranz der Vorgaben</translation>
+            <translation type="unfinished">Statikparameter (Beta): Bogenregeln, Zusammenfassung, Fangtoleranz der Vorgaben</translation>
         </message>
         <message>
             <source>tooltip_statics_model</source>
-            <translation type="unfinished">Statikmodell erstellen: Bögen, Rohre, Überdeckung und Vorgaben der geladenen Version</translation>
+            <translation type="unfinished">Statikmodell erstellen (Beta): Bögen, Rohre, Überdeckung und Vorgaben der geladenen Version</translation>
         </message>
         <message>
             <source>representative_periods</source>
@@ -5715,11 +5715,11 @@ li.checked::marker { content: "\2612"; }
         </message>
         <message>
             <source>tooltip_statics_calculate</source>
-            <translation type="unfinished">Statik berechnen: Spannungen, Verschiebungen, Dehnungspolster und Nachweise der starren Stahlrohre (im Hintergrund)</translation>
+            <translation type="unfinished">Statik berechnen (Beta): Spannungen, Verschiebungen, Dehnungspolster und Nachweise der starren Stahlrohre (im Hintergrund)</translation>
         </message>
         <message>
             <source>tooltip_statics_results</source>
-            <translation type="unfinished">Statik-Ergebnisse: die Ergebnis-Layer auf der Karte (Umhüllende oder ein Lastschritt), die höchstbeanspruchten Rohre, die Befunde und die Dehnungspolster</translation>
+            <translation type="unfinished">Statik-Ergebnisse (Beta): die Ergebnis-Layer auf der Karte (Umhüllende oder ein Lastschritt), die höchstbeanspruchten Rohre, die Befunde und die Dehnungspolster</translation>
         </message>
         <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
@@ -16584,6 +16584,14 @@ Hier ausführen oder auf einer Kopie (einer neuen Unterversion {}_ai&lt;k&gt;, d
         <message>
             <source>largest number of iterations per increment</source>
             <translation>grösste Anzahl Iterationen je Laststufe</translation>
+        </message>
+        <message>
+            <source>{} (Beta)</source>
+            <translation>{} (Beta)</translation>
+        </message>
+        <message>
+            <source>Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.</source>
+            <translation>Beta-Funktion: Die Rohrstatik wird noch validiert. Prüfen Sie die Ergebnisse unabhängig, bevor Sie sie für eine Auslegung verwenden.</translation>
         </message>
     </context>
 </TS>
