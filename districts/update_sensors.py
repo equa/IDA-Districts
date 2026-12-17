@@ -13,7 +13,8 @@ from .utility_functions.db import (
 from .utility_functions.dialog import CheckableComboBox, closeDialog, qt_item_flag, runWithButtonDisabled
 from .utility_functions.sensor_signals import (
     getAddedSensorSourceData, getAddedSensorTargetData, getRemovedSensorSourceData,
-    getRemovedSensorTargetData, templatesensorSignals, writeInvokedSensorSourceSignals,
+    getRemovedSensorTargetData, templatesensorSignals, updateSensorTestValues,
+    writeInvokedSensorSourceSignals,
     writeInvokedSensorTargetSignals,
 )
 from .utility_functions.translations import tr, tr_msg
@@ -227,7 +228,7 @@ AND EXISTS (
         for i in range(2,5):
             self.setCheckableDropDownItemsTable(self.dlg.tableWidget_source,[],rowPosition,i,[])
         self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','measure','measure',[1,2,3,4,6]]]),'1',5,rowPosition,self.measureChanged)
-        self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4]]]),'1',6,i,False)
+        self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4]]]),'1',6,rowPosition,False)
         self.dlg.tableWidget_source.setItem(rowPosition,7,QTableWidgetItem('1.0'))
         self.dlg.tableWidget_source.setItem(rowPosition,8,QTableWidgetItem(''))
         self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','type','name',[1,2,3]]]),'customer',1,rowPosition,self.sourceTypeChanged) #dropdown type
@@ -282,7 +283,7 @@ AND EXISTS (
             if sensor_data['source_type']==3:
                 self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','measure','measure',[5]]]),sensor_data['measure'],5,i,self.measureChanged)
                 self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[5,6]]]),sensor_data['function'],6,i,False)
-                for col in range(2,6):
+                for col in range(2,5):
                     self.setCheckableDropDownItemsTable(self.dlg.tableWidget_source,[],i,col,[]) 
             else:
                 self.setTableDropDown(self.dlg.tableWidget_source,getFilteredDropDownItemNames(self.cur,[[1,'public','measure','measure',[1,2,3,4,5]]]),sensor_data['measure'],5,i,self.measureChanged)
@@ -350,6 +351,8 @@ AND EXISTS (
         dprint(row)
         source_type=table.cellWidget(row, 1).currentData()
         target_type=self.dlg.tableWidget_target.cellWidget(row, 1).currentData()
+        # the chosen function stays when the new list still offers it
+        function=table.cellWidget(row,6).currentData() if table.cellWidget(row,6) else ''
         if table.cellWidget(row,5).currentData() =='custom':
             dprint('deactivate conn type')
             self.setCheckableDropDownItemsTable(table,[],row,3,[]) 
@@ -357,19 +360,19 @@ AND EXISTS (
             if update_signal_function:
                 if source_type =='supervisory' or target_type=='supervisory':
                     if target_type=='supervisory':
-                        self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4,6]]]),'',6,row,False)
+                        self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4,6]]]),function,6,row,False)
                     else:
-                        self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[5,6]]]),'',6,row,False)
+                        self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[5,6]]]),function,6,row,False)
                 else:
-                    self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4]]]),'',6,row,False)
+                    self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4]]]),function,6,row,False)
         else:
             self.setDropDownConntypes(table,3,row,source_type)
             self.setDropDownConns(table,4,row,source_type)
             if update_signal_function:
                 if target_type=='supervisory':
-                    self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4,6]]]),'',6,row,False)
+                    self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4,6]]]),function,6,row,False)
                 else:
-                    self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4]]]),'',6,row,False)
+                    self.setTableDropDown(table,getFilteredDropDownItemNames(self.cur,[[1,'public','signal_function','function',[1,2,3,4]]]),function,6,row,False)
         
     def setFilteredConnTypesDropdownItems(self,type,id,row):
         sql="""SELECT c_type.id AS conn_type_id, c_type.description, s_ct.active
@@ -804,6 +807,7 @@ def writeSensorsToDB(cur,config,dlg=None,sensorData={},loadedSensorData={}):
             sensorData=collectSensorTargetTableData(sensorData,dlg.tableWidget_target,row,sensor_id)
             sensorData[int(sensor_id)]['target']['templates']=collectCheckableDropdownTableData(dlg.tableWidget_target,row,sensor_id,2)
     sql=""
+    params=[]
     #deleted
     dprint(loadedSensorData)
     dprint(sensorData)
@@ -819,16 +823,18 @@ def writeSensorsToDB(cur,config,dlg=None,sensorData={},loadedSensorData={}):
             sql+="""INSERT INTO sensors (id) VALUES({});\n""".format(key_table) # nosec B608
 
             #source
-            sql+="""INSERT INTO sensor_source(sensor_id,type,template,measure,function,conn_type,conns,test_value,description) VALUES ({},{},{},{},{},{},{},{},'{}');\n""".format(# nosec B608
-                key_table,sensorData[key_table]['source']['type'],key_table,sensorData[key_table]['source']['measure'],sensorData[key_table]['source']['function'],key_table,key_table,sensorData[key_table]['source']['test_value'],sensorData[key_table]['source']['description']) # nosec B608
+            sql+="""INSERT INTO sensor_source(sensor_id,type,template,measure,function,conn_type,conns,test_value,description) VALUES ({},{},{},{},{},{},{},{},%s);\n""".format(# nosec B608
+                key_table,sensorData[key_table]['source']['type'],key_table,sensorData[key_table]['source']['measure'],sensorData[key_table]['source']['function'],key_table,key_table,sensorData[key_table]['source']['test_value']) # nosec B608
+            params.append(sensorData[key_table]['source']['description'])
             for i,(key_template,value_template) in enumerate(sensorData[key_table]['source']['templates'].items(),1):  
                 sql+="""INSERT INTO source_template(source_id,template,active) VALUES ({},{},{});\n""".format(key_table,key_template,value_template)  # nosec B608               
             sql+="".join(["""INSERT INTO source_conn_type(source_id,conn_type,active) VALUES ({},{},{});\n""".format(key_table,key_conn_types,value_conn_types) for key_conn_types,value_conn_types in sensorData[key_table]['source']['conn_types'].items()])   # nosec B608               
             sql+="".join(["""INSERT INTO source_conns(source_id,connection_id,active) VALUES ({},{},{});\n""".format(key_table,key_conns,value_conns) for key_conns,value_conns in sensorData[key_table]['source']['conns'].items()])   # nosec B608               
             
             #target
-            sql+="""INSERT INTO sensor_target(sensor_id,type,template,description,test_value) VALUES ({},{},{},'{}',{});\n""".format(# nosec B608
-                key_table,sensorData[key_table]['target']['type'],key_table,sensorData[key_table]['target']['description'],sensorData[key_table]['source']['test_value']) # nosec B608
+            sql+="""INSERT INTO sensor_target(sensor_id,type,template,description,test_value) VALUES ({},{},{},%s,{});\n""".format(# nosec B608
+                key_table,sensorData[key_table]['target']['type'],key_table,sensorData[key_table]['source']['test_value']) # nosec B608
+            params.append(sensorData[key_table]['target']['description'])
             for i,(key_template,value_template) in enumerate(sensorData[key_table]['target']['templates'].items(),1):  
                 sql+="""INSERT INTO target_template(target_id,template,active) VALUES ({},{},{});\n""".format(key_table,key_template,value_template)       # nosec B608          
         else:   
@@ -850,7 +856,8 @@ def writeSensorsToDB(cur,config,dlg=None,sensorData={},loadedSensorData={}):
                         
                 #description
                 if loadedSensorData[key_table][table]['description']!=sensorData[key_table][table]['description']:
-                    sql+="""UPDATE sensor_{} SET description = '{}' WHERE sensor_id = {} ;\n""".format(table,sensorData[key_table][table]['description'],key_table) # nosec B608
+                    sql+="""UPDATE sensor_{} SET description = %s WHERE sensor_id = {} ;\n""".format(table,key_table) # nosec B608
+                    params.append(sensorData[key_table][table]['description'])
 
                 #type
                 if loadedSensorData[key_table][table]['type']!=sensorData[key_table][table]['type']:
@@ -859,6 +866,7 @@ def writeSensorsToDB(cur,config,dlg=None,sensorData={},loadedSensorData={}):
             #test value
             if loadedSensorData[key_table]['source']['test_value']!=sensorData[key_table]['source']['test_value']:
                 sql+="""UPDATE sensor_source SET test_value = '{}' WHERE sensor_id = {} ;\n""".format(sensorData[key_table]['source']['test_value'],key_table)  # nosec B608       
+                sql+="""UPDATE sensor_target SET test_value = '{}' WHERE sensor_id = {} ;\n""".format(sensorData[key_table]['source']['test_value'],key_table)  # nosec B608
 
             #measure
             if loadedSensorData[key_table]['source']['measure']!=sensorData[key_table]['source']['measure']:
@@ -896,7 +904,8 @@ def writeSensorsToDB(cur,config,dlg=None,sensorData={},loadedSensorData={}):
     
     dprint(sql)
     if sql:
-        cur.execute(sql)
+        # with parameters every % of the statement is a placeholder: none but the descriptions' %s is written above
+        cur.execute(sql,params) if params else cur.execute(sql)
             
 class WorkerSensors(QRunnable):      
     """Worker thread
@@ -1026,14 +1035,15 @@ class WorkerSensors(QRunnable):
             for sensor in remove_sensor_source_ids:
                 sql+="""UPDATE invoked_sensor_source_signals SET templates = array_remove(templates,{}) WHERE sensor_id = {};\n""".format(sensor['template'],sensor['sensor_id']) # nosec B608
             self.cur.execute(sql)
-            sql="""DELETE FROM invoked_sensor_source_signals WHERE templates = '{}';"""
+            # a supervisory row has no templates and stays
+            sql="""DELETE FROM invoked_sensor_source_signals WHERE templates = '{}' AND type IN (1,2);"""
             self.cur.execute(sql)
         if remove_sensor_target_ids:
             sql=""
             for sensor in remove_sensor_target_ids:
                 sql+="""UPDATE invoked_sensor_target_signals SET templates = array_remove(templates,{}) WHERE sensor_id = {};\n""".format(sensor['template'],sensor['sensor_id']) # nosec B608
             self.cur.execute(sql)
-            sql="""DELETE FROM invoked_sensor_target_signals WHERE templates = '{}';"""
+            sql="""DELETE FROM invoked_sensor_target_signals WHERE templates = '{}' AND type IN (1,2);"""
             self.cur.execute(sql)
         
         #write to invoked table in DB    
@@ -1041,5 +1051,6 @@ class WorkerSensors(QRunnable):
         writeInvokedSensorTargetSignals(self.cur,self.config,add_sensor_target_idsValues)  
         
         Supervisory_control(self.plugin_dir,self.config,update_sensors=True)
+        updateSensorTestValues(self.cur,self.config)
      
  

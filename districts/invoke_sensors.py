@@ -109,8 +109,8 @@ def sensorMacroIdmData(submodel,supervisory_submodel,sensor_dec_data,sensor_data
  (:VAR :N INSIGNAL :B #S(MS-SPARSE DEFAULT-VALUE NIL DIMENSION 1 VALUE ({}{})))
  (:PAR :N COEFF :DIM (1) :V #(1))
  (:PAR :N N_IN :V 1))\n""".format(j['iref'],
-                        " ".join(["""(1 :SYSTEM "{}" "{}" {})""".format(getMacroTypeName(i['source_type'])+'_'+j['iref'].split('_')[1], getPMT2muxName(cur,getConnValuesByFeature(i['source_type'],j['iref'].split('_')[1],j['iref'].split('_')[3],cur,config)['conn_bundle_type_id'],j['iref'].split('_')[3]), returnVarName(i['measure']))]),
-                        " ".join(["""(1 :SYSTEM "{}" "{}" P)""".format(getMacroTypeName(i['source_type'])+'_'+j['iref'].split('_')[1], getMeterName(cur,getConnBundleByFeature(i['source_type'],j['iref'].split('_')[1],cur,config),j['iref'].split('_')[2]))])) 
+                        " ".join(["""(1 :SYSTEM "{}" "{}" {})""".format(getMacroTypeName(i['source_type'])+'_'+j['iref'].split('_')[1], getPMT2muxName(cur,getConnValuesByFeature(i['source_type'],j['iref'].split('_')[1],j['iref'].split('_')[3],cur,config)['conn_bundle_type_id'],j['iref'].split('_')[3]), returnVarName(i['measure'])) for m in [i['measure']] if m in (1,2,3)]),
+                        " ".join(["""(1 :SYSTEM "{}" "{}" P)""".format(getMacroTypeName(i['source_type'])+'_'+j['iref'].split('_')[1], getMeterName(cur,getConnBundleByFeature(i['source_type'],j['iref'].split('_')[1],cur,config),j['iref'].split('_')[2])) for m in [i['measure']] if m==4])) 
                         for i in sensor_dec_data if i['function'] ==6 and i['measure'] in (1,2,3,4) for j in i['irefs_source']]))
     dprint('add Adder comp for function  Individual signals for each target (6) if measure in (1,2,3,4) finished')
                         
@@ -359,7 +359,9 @@ def sensorProjectIdmConns(submodel,supervisory_submodel,sensor_dec_data,idm_conn
     #source connections from type supervisory ctrl to sensor if target type ==Customer, Plant (1,2) and function== Same signal for each target (5) ==custom (1)
     idm_conn+=''.join(["""\n (("Supervisory_control" "Int_Ref_Sensor_Source_{}") ("Sensor-macro" "Int_Ref_Sensor_Source_{}") 0 0 NIL)""".format(j['iref'],j['iref'])
         for i in sensor_dec_data if i['function']==5 and i['source_type']==3 for j in i['irefs_source'] if
-        supervisory_submodel==submodel and supervisory_submodel==j['submodel'] or supervisory_submodel==submodel and submodel==j['cosim'] and j['network_side']])
+        # the block above already connects a supervisory source of this submodel
+        ('("Sensor-macro" "Int_Ref_Sensor_Source_{0}") ("Supervisory_control" "Int_Ref_Sensor_Source_{0}")'.format(j['iref']) not in idm_conn) and (
+        supervisory_submodel==submodel and supervisory_submodel==j['submodel'] or supervisory_submodel==submodel and submodel==j['cosim'] and j['network_side'])])
     #target connections from type supervisory ctrl to sensor if target type ==Customer, Plant (1,2) and function== Individual signals for each target (6) and target [5]==custom (1)
     idm_conn+=''.join(["""\n (("Sensor-macro" "Int_Ref_Sensor_Target_{}") ("{}{}" "Int_Ref_Sensor_Target_{}") 0 0 NIL)""".format(j['iref'],getMacroTypeName(i['target_type']),'_'+j['iref'].split('_')[1] if i['target_type']!=3 else '',j['iref'].split('_')[0])
         for i in sensor_dec_data if i['function']==6 and i['source_type']==3 for j in i['irefs_target'] if

@@ -7,6 +7,7 @@ from .utility_functions.files import (
 from .utility_functions.sensor_signals import (
     delSensorComp, delSensorConnection, delSensorDescription, getAddedSensorSourceData,
     getAddedSensorTargetData, getRemovedSensorSourceData, getRemovedSensorTargetData, getSensorData,
+    missingSensorIrefs,
     setPageHeightSensorDescription, writeInvokedSensorSourceSignals, writeInvokedSensorTargetSignals,
 )
 from .utility_functions.utility import getIDADistrictsVersion, getIDAVersion
@@ -109,6 +110,14 @@ class Supervisory_control():
                     add_sensor_source_idsValues=getSensorData(self.cur,self.config,source_types=[3],exclude_features=exclude_features)
                     add_sensor_target_idsValues=getSensorData(self.cur,self.config,target_types=[3],exclude_features=exclude_features)
                 
+            # the added signals are the IREFs the supervisory macro lacks: those of a new sensor, of a feature added
+            # after an 'individual signals' sensor, all of them without files; none is written twice
+            macro_file=dir+'\\Supervisory_control\\Supervisory_control.idm'
+            sensor_data_source=missingSensorIrefs(macro_file,sensor_data_source,'irefs_source','Source',[i['sensor_id'] for i in remove_sensor_source_ids])
+            sensor_data_target=missingSensorIrefs(macro_file,sensor_data_target,'irefs_target','Target',[i['sensor_id'] for i in remove_sensor_target_ids])
+            add_sensor_source_idsValues=[{'sensor_id':j['sensor_id'],'test_value':j['test_value']} for j in sensor_data_source]
+            add_sensor_target_idsValues=[{'sensor_id':j['sensor_id'],'test_value':j['test_value']} for j in sensor_data_target]
+
             dprint('++++++Supervisory sensor data+++++++++')
             dprint(add_sensor_source_idsValues)
             dprint(add_sensor_target_idsValues)
@@ -188,7 +197,7 @@ class Supervisory_control():
                     if not connections and (add_sensor_source_idsValues or add_sensor_target_idsValues):
                         connections="(CONNECTIONS \n"
                         if add_sensor_source_idsValues:
-                            connections+="""(CONNECTIONS \n{})""".format('\n'.join([""" (("Sensor-macro" "Int_Ref_Sensor_Source_{}") ("Supervisory_control" "Int_Ref_Sensor_Source_{}") 0 0 NIL)""".format(k,k) for i in add_sensor_source_idsValues for j in sensor_data_source if j['sensor_id']==i['sensor_id'] for k in j['irefs_source']]))
+                            connections+="""{}""".format('\n'.join([""" (("Sensor-macro" "Int_Ref_Sensor_Source_{}") ("Supervisory_control" "Int_Ref_Sensor_Source_{}") 0 0 NIL)""".format(k,k) for i in add_sensor_source_idsValues for j in sensor_data_source if j['sensor_id']==i['sensor_id'] for k in j['irefs_source']]))
                             if add_sensor_target_idsValues:
                                 connections+="\n"
                             else:
@@ -209,7 +218,7 @@ class Supervisory_control():
                     if add_sensor_source_idsValues:
                         supervisory_conns='\n'+'\n'.join([""" (:IREF :N "Int_Ref_Sensor_Source_{}" :T OUT :F 224)""".format(k) for i in add_sensor_source_idsValues for j in sensor_data_source if j['sensor_id']==i['sensor_id'] for k in j['irefs_source']])
                         sensor_conns='\n'+'\n'.join([""" (:IREF :N "Int_Ref_Sensor_Source_{}" :T IN :F 208)""".format(k) for i in add_sensor_source_idsValues for j in sensor_data_source if j['sensor_id']==i['sensor_id'] for k in j['irefs_source']])
-                        connections='\n'+'\n'.join([""" (("Sensor-macro" "Int_Ref_Sensor_Source_{}") ("Supervisory_control" "Int_Ref_Sensor_Source_{}") 0 0 NIL)""".format(j,j) for i in add_sensor_source_idsValues for j in i['irefs_source']])
+                        connections='\n'+'\n'.join([""" (("Sensor-macro" "Int_Ref_Sensor_Source_{}") ("Supervisory_control" "Int_Ref_Sensor_Source_{}") 0 0 NIL)""".format(k,k) for i in add_sensor_source_idsValues for j in sensor_data_source if j['sensor_id']==i['sensor_id'] for k in j['irefs_source']])
                     if add_sensor_target_idsValues:
                         supervisory_conns+='\n'+'\n'.join([""" (:IREF :N "Int_Ref_Sensor_Target_{}" :T IN :F 208)""".format(k) for i in add_sensor_target_idsValues for j in sensor_data_target if j['sensor_id']==i['sensor_id'] for k in  j['irefs_target']])
                         sensor_conns+='\n'+'\n'.join([""" (:IREF :N "Int_Ref_Sensor_Target_{}" :T OUT :F 224)""".format(k) for i in add_sensor_target_idsValues for j in sensor_data_target if j['sensor_id']==i['sensor_id'] for k in  j['irefs_target']])
