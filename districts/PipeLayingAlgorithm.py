@@ -1,27 +1,40 @@
-from qgis.PyQt.QtCore import Qt, QSettings, QTranslator, QCoreApplication, QObject, QRunnable, pyqtSignal, pyqtSlot
-from qgis.core import QgsMessageLog, Qgis, QgsAuthMethodConfig,QgsProject,QgsVectorLayer,QgsDataSourceUri,QgsCategorizedSymbolRenderer,QgsSymbol,QgsRendererCategory
-
-from .utility_functions.layer_visualization import *
-from .utility_functions.db import *
-from .utility_functions.files import *
-from .utility_functions.utility import *
-from .utility_functions.topology import *
-from .utility_functions.error_handling import *
-
-import time
-
-import os.path
+from .utility_functions.translations import tr_msg
 import os
-import sys
-import psycopg2
-import psycopg2.extras
-from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+import threading
+import time
 import traceback
 
-        
+import psycopg2.extensions
+import psycopg2.extras
+from qgis.PyQt.QtCore import QObject, QRunnable, pyqtSignal, pyqtSlot
+from qgis.core import QgsApplication, QgsAuthMethodConfig, QgsDataSourceUri, QgsMessageLog
+
+from .utility_functions.compat import MessageCritical
+from .utility_functions.db import dbConnect
+from .utility_functions.files import loadProjectConfig
+from .utility_functions.layer_visualization import showTempTables
+from .utility_functions.workers import runInMainThread
+from .utility_functions.topology import (
+    checkLineDirectionPipeLaying,
+    createTopology,
+    nodeLines,
+    redrawSubnetworkIncludingLines,
+    updateJunctionHeights,
+    updateSubmodels,
+)
+from .utility_functions.zeta import updateJunctionZeta
+from .utility_functions.debug_log import dprint
+
+
+def selectedId(text):
+    """id of a combo box entry 'id:name' ('' if nothing is selected/available)"""
+    return text.split(':')[0].strip()
+
+
 class WorkerPipeLayingSignals(QObject):
     progress=pyqtSignal(int)
     error=pyqtSignal(str)
+    status=pyqtSignal(str)
     finished=pyqtSignal(str)
 
 class WorkerPipeLaying(QRunnable):
@@ -30,7 +43,7 @@ class WorkerPipeLaying(QRunnable):
     def __init__(self,*args,**kwargs):
         super().__init__()
         self.args=args
-        #print(args)
+        dprint(args)
         self.signals=WorkerPipeLayingSignals()
 
                 
@@ -47,27 +60,16 @@ class WorkerPipeLaying(QRunnable):
         self.checkbox_heating_load_min=kwargs['checkbox_heating_load_min']
         
         self.tolerance=kwargs['tolerance']
+        #calculate the zeta values of the junction connections from textbook values
+        self.calcJunctionZeta=kwargs.get('calcJunctionZeta',False)
+        self.junctionZetaValues=kwargs.get('junctionZetaValues')  # tee/cross values, None: default values
         self.check_heating_network=kwargs['check_heating_network']
         self.tsup_max=kwargs['tsup_max']
         self.heat_demand_min=kwargs['heat_demand_min']
         self.heating_load_min=kwargs['heating_load_min']
-        #print('++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++')
-        self.heating_lines_type=kwargs['heating_type_lines'].split(':')
-        if self.heating_lines_type:
-            self.heating_lines_type=self.heating_lines_type[0]
-        else:
-            self.signals.error.emit("No line type selected or available!")
-        self.heating_pipe_bundle=kwargs['pipe_bundle_heating'].split(':')
-        if self.heating_pipe_bundle:
-            self.heating_pipe_bundle=self.heating_pipe_bundle[0]
-        else:
-            self.signals.error.emit("No pipe bundle selected or available!")
-        #print(self.heating_lines_type)
-        self.heating_customer_template=kwargs['heating_template_customer'].split(':')
-        if self.heating_customer_template:
-            self.heating_customer_template=self.heating_customer_template[0]
-        else:
-            self.signals.error.emit("No customer template selected or available!")
+        self.heating_lines_type=selectedId(kwargs['heating_type_lines'])
+        self.heating_pipe_bundle=selectedId(kwargs['pipe_bundle_heating'])
+        self.heating_customer_template=selectedId(kwargs['heating_template_customer'])
         self.linearHeatDensity_min=kwargs['linearHeatDensity_min']
         self.check_heating_network_costs=kwargs['check_heating_network_costs']
         self.heat_loss=kwargs['heat_loss']
@@ -90,49 +92,29 @@ class WorkerPipeLaying(QRunnable):
         self.tsup_min=kwargs['tsup_min']
         self.cold_demand_min=kwargs['cold_demand_min']
         self.cooling_load_min=kwargs['cooling_load_min']
-        self.cooling_lines_type=kwargs['cooling_type_lines'].split(':')
-        if self.cooling_lines_type:
-            self.cooling_lines_type=self.cooling_lines_type[0]
-        else:
-            self.signals.error.emit("No line type selected or available!")
-        self.cooling_pipe_bundle=kwargs['pipe_bundle_cooling'].split(':')
-        if self.cooling_pipe_bundle:
-            self.cooling_pipe_bundle=self.cooling_pipe_bundle[0]
-        else:
-            self.signals.error.emit("No pipe bundle selected or available!")
-        #print(self.cooling_lines_type)
-        self.cooling_customer_template=kwargs['cooling_template_customer'].split(':')
-        if self.cooling_customer_template:
-            self.cooling_customer_template=self.cooling_customer_template[0]
-        else:
-            self.signals.error.emit("No customer template selected or available!")
-        self.cooling_customer_template=kwargs['cooling_template_customer']
+        self.cooling_lines_type=selectedId(kwargs['cooling_type_lines'])
+        self.cooling_pipe_bundle=selectedId(kwargs['pipe_bundle_cooling'])
+        self.cooling_customer_template=selectedId(kwargs['cooling_template_customer'])
         self.linearColdDensity_min=kwargs['linearColdDensity_min']
         self.check_cooling_network_costs=kwargs['check_cooling_network_costs']
         self.cold_loss=kwargs['cold_loss']
         self.cold_costs=kwargs['cold_costs']
         self.amortization_period_cold=kwargs['amortization_period_cold']
         
-        self.hc_lines_type=kwargs['hc_type_lines'].split(':')
-        if self.hc_lines_type:
-            self.hc_lines_type=self.hc_lines_type[0]
-        else:
-            self.signals.error.emit("No line type selected or available!")
-        self.hc_pipe_bundle=kwargs['pipe_bundle_hc'].split(':')
-        if self.hc_pipe_bundle:
-            self.hc_pipe_bundle=self.hc_pipe_bundle[0]
-        else:
-            self.signals.error.emit("No pipe bundle selected or available!")
-        #print(self.hc_lines_type)
-        self.hc_customer_template=kwargs['hc_template_customer'].split(':')
-        if self.hc_customer_template:
-            self.hc_customer_template=self.hc_customer_template[0]
-        else:
-            self.signals.error.emit("No customer template selected or available!")
+        self.hc_lines_type=selectedId(kwargs['hc_type_lines'])
+        self.hc_pipe_bundle=selectedId(kwargs['pipe_bundle_hc'])
+        self.hc_customer_template=selectedId(kwargs['hc_template_customer'])
         self.customer_connection_mode=kwargs['customer_connection_mode']
         self.keep_unconnected_customers=kwargs['keep_unconnected_customers']
         self.is_killed = False
         self.is_paused = False
+        # while the network is prepared (no pipes laid yet), kill cancels the running query
+        self.preparing = False
+        self.prepare_lock = threading.Lock()
+        self.progress_value = 0
+        self.mode_progress = (5,85)
+        self.mode = None
+        self.last_status = ''
         self.config=kwargs['config']
         self.plugin_dir=kwargs['plugin_dir']
         self.conn=""
@@ -146,12 +128,45 @@ class WorkerPipeLaying(QRunnable):
     
         self.password=auth_cfg.config("password")
         self.username=auth_cfg.config("username")
-        
+
+    def missingSelections(self):
+        """error messages for line types, pipe bundles and customer templates which are needed
+        for the selected networks but not selected/available"""
+        if not self.check_heating_network and not self.check_cooling_network:
+            return [tr_msg('Please select the heating network, the cooling network or both.')]
+        modes=[]
+        if self.check_heating_network:
+            modes.append(('heating',self.heating_lines_type,self.heating_pipe_bundle,self.heating_customer_template))
+        if self.check_cooling_network:
+            modes.append(('cooling',self.cooling_lines_type,self.cooling_pipe_bundle,self.cooling_customer_template))
+        if self.check_heating_network and self.check_cooling_network:
+            modes.append(('heating and cooling',self.hc_lines_type,self.hc_pipe_bundle,self.hc_customer_template))
+        messages=[]
+        for mode,lines_type,pipe_bundle,customer_template in modes:
+            if not lines_type:
+                messages.append("No line type selected or available ({} network)!".format(mode))
+            if not pipe_bundle:
+                messages.append("No pipe bundle selected or available ({} network)!".format(mode))
+            if not customer_template:
+                messages.append("No customer template selected or available ({} network)!".format(mode))
+        return messages
+
     @pyqtSlot()
     def run(self):
-        #print('start pipe laying')
+        dprint('start pipe laying')
         self.progress_value=1
         self.signals.progress.emit(self.progress_value)
+        missing=self.missingSelections()
+        if missing:
+            for message in missing:
+                self.signals.error.emit(message)
+            self.signals.progress.emit(0)
+            self.signals.finished.emit('error')
+            return
+        # the SQL of transformNetworksIntoHC contains the settings of all modes (also of the not generated networks)
+        for attr in ['heating_lines_type','heating_pipe_bundle','cooling_lines_type','cooling_pipe_bundle','hc_lines_type','hc_pipe_bundle']:
+            if not getattr(self,attr):
+                setattr(self,attr,'NULL')
         os.environ['PGPASSWORD'] = self.password
         try:
             self.conn = dbConnect(self.config,True)
@@ -163,26 +178,45 @@ class WorkerPipeLaying(QRunnable):
                     connectionModes.append('heating')
                 if self.check_cooling_network:
                     connectionModes.append('cooling')
-                #print(connectionModes)
+                dprint(connectionModes)
                 self.srid=loadProjectConfig(self.config,signals=self.signals)['srid']
+                self.status(tr_msg('Preparing the temporary tables'))
                 self.prepareDB_pipeLaying(self.config['versionName'])
-                for mode in connectionModes:
-                    self.prepareDB_pipeLaying_modeTables(self.config['versionName'])
-                    self.connectPlantsStreet(self.config['versionName'],mode)
-                    self.connectCustomersStreet(self.config['versionName'],mode)               
-                    self.generateTopology(self.config['versionName'])
-                    plants=self.getPlants(self.config['versionName'])
-                    self.networkHelp(self.config['versionName'],plants,mode)
-                    self.connectPlantsNetwork(self.config['versionName'],plants,mode)
+                self.setProgress(3)
+                pipes_laid=False
+                for i,mode in enumerate(connectionModes):
+                    # each network gets an equal share of 5-85%, finishing the topology 85-100%
+                    self.mode=mode if len(connectionModes)>1 else None
+                    self.mode_progress=(5+80*i/len(connectionModes),5+80*(i+1)/len(connectionModes))
+                    self.prepareNetwork(mode)
+                    if self.is_killed: #abort algorithm, but finish network topology with existing pipes
+                        break
                     self.connectCustomersNetwork(self.config['versionName'],mode,connectionModes)
+                    pipes_laid=True
+                    if self.is_killed:
+                        break
+                self.mode=None
+                if self.is_killed and not pipes_laid:
+                    # stopped while preparing the first network: no pipes to finish
+                    self.signals.progress.emit(0)
+                    self.status(tr_msg('Stopped before any pipe was laid'))
+                    self.signals.finished.emit('stopped')
+                    return
                 self.finishNetworkTopology(self.config['versionName'])
-        except:
+            else:
+                self.signals.progress.emit(0)
+                self.status(tr_msg('No connection to the database'))
+                self.signals.finished.emit('error')
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
                 MessageCritical
             )
+            self.signals.error.emit(tr_msg("Pipe laying failed (see message log 'Districts')!"))
             self.signals.progress.emit(0)
+            self.status(tr_msg("Failed (see message log 'Districts')"))
+            self.signals.finished.emit('error')
         finally:
             if self.cur:
                 self.cur.close()
@@ -190,37 +224,86 @@ class WorkerPipeLaying(QRunnable):
                 self.conn.close()  
                 
     def pauseResume(self):
-        if self.is_paused==False:
-            self.is_paused = True
+        self.is_paused = not self.is_paused
+        dprint(self.is_paused)
+        if self.is_paused:
+            self.signals.status.emit(tr_msg('Paused (press Pause/Resume again to continue)'))
         else:
-            self.is_paused = False
-        #print(self.is_paused)
-        
+            self.status(self.last_status)
+
+    def status(self,text):
+        """show text as the current step in the dialog (with the network if heating and cooling networks are laid)"""
+        self.last_status=text
+        if self.mode:
+            text=tr_msg('{} network: {}').format(tr_msg(self.mode.capitalize()),text)
+        self.signals.status.emit(text)
+
+    def setProgress(self,value):
+        """emit the progress (0-100) if it has increased"""
+        value=int(value)
+        if value>self.progress_value:
+            self.progress_value=value
+            self.signals.progress.emit(value)
+
+    def progressMode(self,fraction):
+        """progress within the network of the current mode, fraction 0-1 of mode_progress (start, end)"""
+        start,end=self.mode_progress
+        self.setProgress(start+(end-start)*min(fraction,1))
+
     def kill(self):
-        self.is_killed = True        
+        self.is_killed = True
+        self.signals.status.emit(tr_msg('Stopping: the network topology is finished with the pipes laid so far'))
+        with self.prepare_lock:
+            if self.preparing and self.conn:
+                self.conn.cancel()
+
+    def prepareNetwork(self,mode):
+        """Street connections, topology and shortest paths of mode; stops after the current step (or cancels its query) if killed."""
+        version=self.config['versionName']
+        # (status text, step, progress of the mode after the step); networkHelp reports its progress between 0.25 and 0.5
+        steps=[
+            (tr_msg('Copying the streets'), lambda: self.prepareDB_pipeLaying_modeTables(version), 0.02),
+            (tr_msg('Connecting the energy plants to the streets'), lambda: self.connectPlantsStreet(version,mode), 0.05),
+            (tr_msg('Connecting the customers to the streets'), lambda: self.connectCustomersStreet(version,mode), 0.12),
+            (tr_msg('Splitting the streets at their intersections'), lambda: self.generateTopology(version), 0.25),
+            (tr_msg('Searching the energy plants in the street network'), lambda: setattr(self,'plants',self.getPlants(version)), 0.25),
+            (tr_msg('Calculating the shortest ways of the customers to the energy plants'), lambda: self.networkHelp(version,self.plants,mode), 0.5),
+            (tr_msg('Connecting the energy plants'), lambda: self.connectPlantsNetwork(version,self.plants,mode), 0.52),
+        ]
+        with self.prepare_lock:
+            self.preparing = True
+        try:
+            for text,step,progress in steps:
+                if self.is_killed:
+                    return
+                self.status(text)
+                step()
+                self.progressMode(progress)
+        except psycopg2.extensions.QueryCanceledError:
+            if not self.is_killed:
+                raise
+        finally:
+            with self.prepare_lock:
+                self.preparing = False
 
     def updateTempCustomerTemplate(self):
         """ update templates of temp.customers"""
-        if not self.heating_customer_template=='keep type':
-            sql="""UPDATE temp.customers c SET template=a.template {} FROM (
-            SELECT {} AS template {},cc.cid FROM temp.lines l, temp.customer_connections cc, temp.lines_heating lh LEFT JOIN temp.lines_cooling lc ON lh.geom=lc.geom WHERE lc.geom IS NULL AND cc.lid=l.id AND l.geom=lh.geom
-    ) a WHERE a.cid=c.id; """.format(",template=a.template" if not self.heating_customer_template=='keep type' else "",self.heating_customer_template.split(':')[0],","+self.heating_customer_template.split(':')[0]+" AS template" if not self.heating_customer_template=='keep type' else "") # nosec B608
-            #print(sql)
-            self.cur.execute(sql)
-        if not self.cooling_customer_template=='keep type':
-            sql="""UPDATE temp.customers c SET template=a.template {} FROM (
-            SELECT {} AS template {},cc.cid FROM temp.lines l, temp.customer_connections cc, temp.lines_heating lh RIGHT JOIN temp.lines_cooling lc ON lh.geom=lc.geom WHERE lh.geom IS NULL AND cc.lid=l.id AND l.geom=lc.geom
-    ) a WHERE a.cid=c.id; """.format(",template=a.template" if not self.cooling_customer_template=='keep type' else "",self.cooling_customer_template.split(':')[0],","+self.cooling_customer_template.split(':')[0]+" AS template" if not self.cooling_customer_template=='keep type' else "") # nosec B608
-            #print(sql)
-            self.cur.execute(sql)
-        if not self.hc_customer_template=='keep type':
-            sql="""UPDATE temp.customers c SET template=a.template {} FROM (
-            SELECT {} AS template {},cc.cid FROM temp.lines l, temp.customer_connections cc, temp.lines_heating lh INNER JOIN temp.lines_cooling lc ON lh.geom=lc.geom WHERE cc.lid=l.id AND l.geom=lh.geom
-    ) a WHERE a.cid=c.id; """.format(",template=a.template" if not self.hc_customer_template=='keep type' else "",self.hc_customer_template.split(':')[0],","+self.hc_customer_template.split(':')[0]+" AS template" if not self.hc_customer_template=='keep type' else "") # nosec B608
-            #print(sql)
+        # customers connected to lines of the heating network only / cooling network only / both networks
+        for customer_template,lines_join in [
+                (self.heating_customer_template,"temp.lines_heating lh LEFT JOIN temp.lines_cooling lc ON lh.geom=lc.geom WHERE lc.geom IS NULL AND l.geom=lh.geom"),
+                (self.cooling_customer_template,"temp.lines_heating lh RIGHT JOIN temp.lines_cooling lc ON lh.geom=lc.geom WHERE lh.geom IS NULL AND l.geom=lc.geom"),
+                (self.hc_customer_template,"temp.lines_heating lh INNER JOIN temp.lines_cooling lc ON lh.geom=lc.geom WHERE l.geom=lh.geom")]:
+            if customer_template=='keep type':
+                continue
+            sql="""UPDATE temp.customers c SET template=a.template FROM (
+            SELECT {} AS template,cc.cid FROM temp.lines l, temp.customer_connections cc, {} AND cc.lid=l.id
+    ) a WHERE a.cid=c.id; """.format(int(customer_template.split(':')[0]),lines_join) # nosec B608
+            dprint(sql)
             self.cur.execute(sql)
     
     def finishNetworkTopology(self,version):
+        self.setProgress(85)
+        self.status(tr_msg('Building the network topology of the laid pipes'))
         self.transformNetworksIntoHC()
                 
         #redo topology because lines_heating and lines_cooling could have different topology --> missing points in streets_help_vertices_pgr
@@ -231,11 +314,11 @@ class WorkerPipeLaying(QRunnable):
 TRUNCATE temp.streets_help;
 INSERT INTO temp.streets_help (geom,length_m) SELECT ST_Force2D(geom),st_length(geom) FROM temp.lines;"""
             self.cur.execute(sql)    
-            #print(sql)                     
+            dprint(sql)                     
             #create network topology
-            sql="select pgr_createTopology('temp.streets_help',.001,'geom','id',clean:='true');"
-            self.cur.execute(sql)    
-            
+            createTopology(self.cur,'temp.streets_help',.001)
+        self.setProgress(87)
+
         self.insertNodes(version)
         if not self.keep_unconnected_customers:
             self.deleteUnconnectedCustomers(version)
@@ -244,18 +327,29 @@ INSERT INTO temp.streets_help (geom,length_m) SELECT ST_Force2D(geom),st_length(
         self.insertPlantConnections(version)
         self.updateJunctionConnections()
         self.updateTempCustomerTemplate()
+        self.setProgress(89)
+        self.status(tr_msg('Merging lines at junctions with two connections'))
         self.mergeLines()
+        self.status(tr_msg('Updating heights, submodels and line directions'))
         self.updateHeight(version)
+        updateJunctionHeights(self.cur,self.tolerance,self.network)
+        if self.calcJunctionZeta:
+            self.status(tr_msg('Calculating the zeta values of the junctions'))
+            updateJunctionZeta(self.cur,'temp',None,self.junctionZetaValues)
+        self.setProgress(95)
         if self.redraw_submodels_polygons:
             redrawSubnetworkIncludingLines('temp.lines',self.cur,self.config,self.srid)
         updateSubmodels(self.cur,self.config)
         uri = QgsDataSourceUri()
         uri.setConnection(self.config['host'], self.config['port'], self.config['projectName'], self.username, self.password)
-        #print(uri)
+        dprint(uri)
         checkLineDirectionPipeLaying(self.cur,version,self.tolerance,self.network)
-        showTempTables(uri,self.config,self.plugin_dir, self.signals,self.cur)
-        #print('finished pipe laying')
+        self.setProgress(97)
+        self.status(tr_msg('Loading the result layers'))
+        runInMainThread(showTempTables,uri,self.config,self.plugin_dir,self.signals,self.cur)
+        dprint('finished pipe laying')
         self.signals.progress.emit(100)
+        self.status(tr_msg('Stopped and finished with the pipes laid so far: please save or reject the results') if self.is_killed else tr_msg('Finished: please save or reject the results'))
         self.signals.finished.emit('finished')
         
     #dublicated code
@@ -267,12 +361,12 @@ INSERT INTO temp.streets_help (geom,length_m) SELECT ST_Force2D(geom),st_length(
     WHERE  table_schema = '{}'
     AND    table_name = 'terrain'
     ) AS exists;""".format(version) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         
         self.cur.execute(sql)
-        if self.cur.fetchone()['exists']==True:
-            #print('Height layer exists')
-            #print('Update point layers')
+        if self.cur.fetchone()['exists']:
+            dprint('Height layer exists')
+            dprint('Update point layers')
             for f in ['customers','energy_plants']:
                 #Update customer height
                 sql= """UPDATE temp.{} f set geom=ST_MakePoint(ST_X(geom),ST_Y(geom),a.height) FROM (
@@ -289,7 +383,7 @@ INSERT INTO temp.streets_help (geom,length_m) SELECT ST_Force2D(geom),st_length(
                 ORDER BY sub.id
     ) a
     WHERE f.id=a.id;""".format(f,version,f,version) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql)
             
             #Update network height
@@ -308,60 +402,48 @@ INSERT INTO temp.streets_help (geom,length_m) SELECT ST_Force2D(geom),st_length(
 )
 UPDATE temp.lines l SET geom=sub.geom
     FROM sub WHERE sub.id=l.id;""".format(self.srid,version,version) # nosec B608
-            #print(sql) 
+            dprint(sql) 
             self.cur.execute(sql) 
             
     def insertJunctionConnections(self):
         "insert node connections into table junction_connections   "
         sql="""INSERT INTO temp.junction_connections (jid,lid) SELECT j.id ,l.id FROM temp.junctions j,temp.lines l WHERE St_DWithIn(j.geom,l.geom,{});""".format(self.tolerance) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)
         
     def insertCustomerConnections(self):
         "insert customer connections into table customer_connections"
         sql="""INSERT INTO temp.customer_connections (cid,lid,c_seq) SELECT c.id, l.id, 1 FROM temp.customers c,temp.lines l WHERE St_DWithIn(c.geom,l.geom,{});""".format(self.tolerance) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)
         
     def insertPlantConnections(self,version):
         "insert energy_plant connections  into table energy_plant_connections"
         sql="""INSERT INTO temp.energy_plant_connections (epid,lid,ep_seq) SELECT ep.id,l.id, 1 FROM temp.energy_plants ep,temp.lines l WHERE St_DWithIn(ep.geom,l.geom,{});""".format(self.tolerance) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)
         
     def updateJunctionConnections(self):
         "UPDATE node connections: n_connections & conn_type"
-        #print("UPDATE node connections: n_connections & conn_type")
+        dprint("UPDATE node connections: n_connections & conn_type")
         sql="""UPDATE temp.junctions SET n_connections=jc.connections FROM (SELECT count(*) AS connections,jid FROM temp.junction_connections GROUP BY jid) jc WHERE jc.jid=id;"""
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)
         sql="""UPDATE temp.junctions SET type=4 WHERE n_connections=3;"""
         self.cur.execute(sql)
-    
-    def getAndCheckConnType(self,conn_types):
-        counter=0
-        conn_type=[]
-        for i in conn_types:
-            if counter==0:
-                conn_type=conn_types[i]
-            else:
-                for c_t in conn_type:
-                   if c_t not in conn_types[i]:
-                        conn_type.remove(c_t)
-            counter+=1
-        if conn_type:
-           return conn_type[0]
-        else:
-           return []
        
     def mergeLines(self):
         "merge lines and delete nodes with 2 connections"
-        #print("merge lines")
+        dprint("merge lines")
         i=10000000
         flag=True
-        while flag==True:
+        sql="SELECT count(*) AS n FROM temp.junctions WHERE n_connections=2;"
+        self.cur.execute(sql)
+        n_merge=max(self.cur.fetchone()['n'],1)
+        while flag:
+            self.setProgress(89+5*(i-10000000)/n_merge)
             sql="SELECT nc.jid, nc.lid FROM temp.junctions j, temp.junction_connections nc WHERE j.n_connections=2 AND j.id=nc.jid ORDER BY j.id LIMIT 2;"
-            #print(sql)
+            dprint(sql)
             self.cur.execute(sql) 
             junction_conn=self.cur.fetchall()
             if junction_conn:
@@ -369,7 +451,7 @@ UPDATE temp.lines l SET geom=sub.geom
                 jid=junction_conn[0]['jid']
                 lid1=junction_conn[0]['lid']
                 lid2=junction_conn[1]['lid']
-                #print(str(lid1)+";"+str(lid2))
+                dprint(str(lid1)+";"+str(lid2))
                 #snap line strings, because inaccurancies can occur in the topology
                 sql="""INSERT INTO temp.lines (id,type,geom,pipe_bundle_type_id,network)
     SELECT {},l1.type,
@@ -378,32 +460,32 @@ UPDATE temp.lines l SET geom=sub.geom
     FROM temp.lines l1, temp.lines l2
     WHERE l1.id={} and l2.id={}
     ORDER BY ST_Length((st_dump(st_split(l1.geom,l2.geom))).geom)DESC LIMIT 1;""".format(i,lid1,lid2)   # nosec B608                                            
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
                 sql="UPDATE temp.junction_connections SET lid="+str(i)+" WHERE lid IN ("+str(lid1)+","+str(lid2)+");" # nosec B608
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
                 sql="UPDATE temp.customer_connections SET lid="+str(i)+" WHERE lid IN ("+str(lid1)+","+str(lid2)+");" # nosec B608
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
                 sql="UPDATE temp.energy_plant_connections SET lid="+str(i)+" WHERE lid IN ("+str(lid1)+","+str(lid2)+");" # nosec B608
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
                 sql="DELETE FROM temp.lines WHERE id IN ("+str(lid1)+","+str(lid2)+");" # nosec B608
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
                 sql="DELETE FROM temp.junctions WHERE id="+str(jid)+";" # nosec B608
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
                 sql="DELETE FROM temp.junction_connections WHERE jid="+str(jid)+";" # nosec B608
-                #print(sql)
+                dprint(sql)
                 self.cur.execute(sql) 
             else:
                 flag=False
         
     def deleteUnconnectedCustomers(self,version):
         sql="""DELETE FROM temp.customers c WHERE id NOT IN (SELECT c.id FROM temp.customers c, temp.lines l WHERE St_DWithIn(c.geom,l.geom,{}));""".format(self.tolerance) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)
         
     def insertNodes(self,version):
@@ -417,12 +499,12 @@ UPDATE temp.lines l SET geom=sub.geom
                             SELECT v.id FROM temp.streets_help_vertices_pgr v JOIN temp.energy_plants ep ON St_DWithIn(v.the_geom,ep.geom,{}) 
                             )
                     GROUP BY v.id ORDER BY v.id;""".format(self.network,self.tolerance,self.tolerance,self.tolerance) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)        
         
     def getPlants(self,version):
         sql="""SELECT ep.id epid, st_v.id::integer AS v_ep FROM temp.energy_plants ep, temp.streets_help_vertices_pgr st_v WHERE ST_dwithin(ep.geom,st_v.the_geom,{}) AND {} = ANY(ep.network);""".format(self.tolerance,self.network) # nosec B608
-        #print(sql) 
+        dprint(sql) 
         self.cur.execute(sql)   
         return self.cur.fetchall()   
         
@@ -458,13 +540,13 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
         if mode=='cooling' and self.checkbox_tsup_min:
             plantConnConstr=plantConnConstr+f" AND ep.{self.tsup_min_col} <= " + self.tsup_min
         sql="""With sub AS(
-            	SELECT Min(ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(ep.geom)),ST_Force2D(ep.geom)))) AS min_dist FROM temp.streets_help st, temp.energy_plants ep WHERE {}=ANY(ep.network) GROUP BY ep.id
+                SELECT Min(ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(ep.geom)),ST_Force2D(ep.geom)))) AS min_dist FROM temp.streets_help st, temp.energy_plants ep WHERE {}=ANY(ep.network) GROUP BY ep.id
             )
             INSERT INTO temp.streets_help(geom) 
-            	SELECT ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(ep.geom)),ST_Force2D(ep.geom))
-            	FROM sub, temp.streets_help st, temp.energy_plants ep
-            	WHERE ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(ep.geom)),ST_Force2D(ep.geom)))=sub.min_dist {};""".format(self.network,plantConnConstr) # nosec B608
-        #print("""insert energy plant connections: {}""".format(sql));
+                SELECT ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(ep.geom)),ST_Force2D(ep.geom))
+                FROM sub, temp.streets_help st, temp.energy_plants ep
+                WHERE ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(ep.geom)),ST_Force2D(ep.geom)))=sub.min_dist {};""".format(self.network,plantConnConstr) # nosec B608
+        dprint("""insert energy plant connections: {}""".format(sql));
         self.cur.execute(sql);
 
     def customerConnConstr(self,mode):
@@ -490,83 +572,45 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
         #add customer connection restrictions
         customerConnConstr=self.customerConnConstr(mode)
         
-        if self.customer_connection_mode=='shortest-way-connection': 
-            #print('shortest-way-connection')
-            sql="""With sub AS(
-                    SELECT Min(ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))) AS min_dist FROM temp.streets_help st, temp.customers c WHERE {}=ANY(c.network)GROUP BY c.id 
-                )
-                INSERT INTO temp.streets_help(geom) 
-                    SELECT ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom))
-                    FROM sub, temp.streets_help st, temp.customers c
-                    WHERE ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))=sub.min_dist {};""".format(self.network,customerConnConstr) # nosec B608
-            #print("""insert customer connections: {}""".format(sql))
-            self.cur.execute(sql)
-        if self.customer_connection_mode=='loop-in-connection':  
-            sql="""SELECT count(id) AS numberofid FROM temp.customers;""";
-            #print("""insert customer connections: {}""".format(sql))
-            self.cur.execute(sql)
-            numberofid =self.cur.fetchone()['numberofid']
-            #print(numberofid)
-            for i in range(0,numberofid):
-                sql="""With sub AS(
-                        With sub AS(
-                            		SELECT c.id AS id, Max(heat_e_kwh / ST_Length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))) AS min_dist FROM temp.streets_help st, temp.customers c WHERE c.id NOT IN (SELECT c.id FROM temp.streets_help st,temp.customers c WHERE st_dwithin(c.geom,st.geom,{})) GROUP BY c.id ORDER BY min_dist DESC LIMIT 1
-                            	)
-                            	SELECT min(st_length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))) AS length,sub.id FROM temp.streets_help st, temp.customers c, sub WHERE c.id=sub.id GROUP BY sub.id
-                            )
-                            INSERT INTO temp.streets_help(geom) 
-                            	SELECT ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)) AS line
-                            		FROM sub, temp.customers c, temp.streets_help st
-                            		WHERE ST_length(ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)))=sub.length AND c.id=sub.id {};""".format(self.tolerance,customerConnConstr) # nosec B608
-                #print("""insert customer connections: {}""".format(sql))
-                self.cur.execute(sql)
-                
+        dprint('shortest-way-connection')
+        # the nearest street of each customer is searched with the spatial index; all streets with the minimal distance get a connection
+        sql="""With nearest AS(
+                SELECT c.id, (SELECT ST_Distance(st.geom,ST_Force2D(c.geom)) FROM temp.streets_help st ORDER BY st.geom <-> ST_Force2D(c.geom) LIMIT 1) AS dist
+                    FROM temp.customers c WHERE {}=ANY(c.network) {}
+            ), candidates AS(
+                SELECT c.id, ST_MakeLine(ST_ClosestPoint(st.geom,ST_Force2D(c.geom)),ST_Force2D(c.geom)) AS geom
+                    FROM nearest n, temp.customers c, temp.streets_help st
+                    WHERE c.id=n.id AND ST_DWithin(st.geom,ST_Force2D(c.geom),n.dist+0.001)
+            )
+            INSERT INTO temp.streets_help(geom)
+                SELECT geom FROM (SELECT geom, ST_Length(geom) AS length, min(ST_Length(geom)) OVER (PARTITION BY id) AS min_dist FROM candidates) a
+                WHERE length=min_dist;""".format(self.network,customerConnConstr) # nosec B608
+        dprint("""insert customer connections: {}""".format(sql))
+        self.cur.execute(sql)
+    
     def generateTopology(self,version):
-        sql="DROP SCHEMA IF EXISTS streets_help_topo CASCADE;"
-        self.cur.execute(sql)    
-        #print(sql)
-        sql="CREATE EXTENSION IF NOT EXISTS postgis_topology;"
-        self.cur.execute(sql)    
-        #print(sql)
-        sql="TRUNCATE topology.topology CASCADE;"
-        self.cur.execute(sql)    
-        #print(sql)
-        sql="""SELECT topology.CreateTopology('streets_help_topo', {});""".format(self.srid) # nosec B608
-        self.cur.execute(sql)    
-        #print(sql) 
+        # split the streets and connections at their intersections (formerly a PostGIS topology, which took most of the time)
         sql="ALTER TABLE temp.streets_help DROP COLUMN IF EXISTS topo_geom;"
-        self.cur.execute(sql)    
-        #print(sql) 
-        sql="SELECT topology.AddTopoGeometryColumn('streets_help_topo','temp','streets_help','topo_geom','LINESTRING');"
-        self.cur.execute(sql)    
-        #print(sql)
-        sql="UPDATE temp.streets_help SET topo_geom = topology.toTopoGeom(geom,'streets_help_topo',1,{});".format(self.tolerance) # nosec B608
-        self.cur.execute(sql)    
-        #print(sql)
-        sql="TRUNCATE temp.streets_help;"
-        #print(sql)
-        self.cur.execute(sql)    
-        sql="INSERT INTO temp.streets_help (geom) SELECT geom FROM streets_help_topo.edge_data;"
-        #print(sql)  
-        self.cur.execute(sql)    
+        self.cur.execute(sql)
+        nodeLines(self.cur,'temp.streets_help',self.tolerance)
+        self.progressMode(0.2)
+        # the bounding box condition uses the index of temp.streets_help (the streets of a version have no spatial index)
         sql="""WITH sub AS(
                 SELECT geom, costs_eur7m as costs FROM "{}".streets
             )
-            UPDATE temp.streets_help sh SET costs_eur7m=sub.costs FROM sub WHERE St_dWithin(ST_LineSubString(sh.geom,0.001,0.999),sub.geom,{});""".format(version,self.tolerance) # nosec B608
-        #print(sql)  
+            UPDATE temp.streets_help sh SET costs_eur7m=sub.costs FROM sub WHERE sh.geom && ST_Expand(sub.geom,{}) AND St_dWithin(ST_LineSubString(sh.geom,0.001,0.999),sub.geom,{});""".format(version,self.tolerance,self.tolerance) # nosec B608
+        dprint(sql)  
         self.cur.execute(sql)   
         #drop table streets_help_vertices_pgr       
         sql="DROP TABLE IF EXISTS temp.streets_help_vertices_pgr CASCADE;"
         self.cur.execute(sql)    
-        #print(sql)                     
+        dprint(sql)                     
         #create network topology
-        sql="select pgr_createTopology('temp.streets_help',.001,'geom','id',clean:='true');"
-        self.cur.execute(sql)    
-        #print(sql)   
+        createTopology(self.cur,'temp.streets_help',.001)
             
         sql="UPDATE temp.streets_help SET length_m=st_length(geom);"
         self.cur.execute(sql)    
-        #print(sql)   
+        dprint(sql)   
                
     def networkHelp(self,version,plants,mode):
         #reate table network_help-> contains all shortest path customer connections to the energy plant network (shortet way connections of the plants), which doesn`t depend on heating demand;
@@ -587,17 +631,15 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
                 )
                 WITH (
                     OIDS=FALSE
-                );
-                ALTER TABLE temp.network_help
-                    OWNER TO postgres;""".format(self.srid) # nosec B608
+                );""".format(self.srid) # nosec B608
         self.cur.execute(sql)    
-        #print(sql) 
+        dprint(sql) 
               
-        for plant in plants:
+        for plant_counter,plant in enumerate(plants):
             v_ep=plant['v_ep']
             epid=plant['epid']
             sql="""SELECT c.id AS cid,st_v.id::integer as v_c FROM temp.customers c, temp.streets_help_vertices_pgr st_v WHERE st_dwithin(c.geom,st_v.the_geom,{}) AND {}=ANY(c.network);""".format(self.tolerance,self.network) # nosec B608
-            #print(sql) 
+            dprint(sql) 
             self.cur.execute(sql)
             if mode=='heating':
                 if self.check_heating_network_costs:
@@ -609,21 +651,26 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
                     costs="""length_m*(costs_eur7m + {}*{}*{})""".format(self.cold_loss,self.cold_costs,self.amortization_period_cold) 
                 else:
                     costs='length_m'
-            for customer in self.cur.fetchall():
-                v_c=customer['v_c']
-                cid=customer['cid']
-                sql="""WITH sub As(
-                        SELECT seq, node, edge, cost
-                                    FROM pgr_dijkstra(
-                                        'SELECT id, source, target, {} as cost FROM temp.streets_help',
-                                        {},
-                                        {},
-                                        false
-                                    )
-                    )
-                    INSERT INTO temp.network_help (lid,cid,epid,geom ,pipe_length) SELECT st.id,{},{}, st.geom,st_length(geom) FROM sub,temp.streets_help st  WHERE sub.edge>0 AND st.id=sub.edge;""".format(costs,v_ep,v_c,cid,epid) # nosec B608
-                #print(sql) 
-                self.cur.execute(sql)  
+            customers=self.cur.fetchall()
+            # one Dijkstra from the plant to a batch of customers (the graph is built once per call), inserted in the order of the customers
+            batch_size=100
+            for start in range(0,len(customers),batch_size):
+                batch=customers[start:start+batch_size]
+                sql="""INSERT INTO temp.network_help (lid,cid,epid,geom,pipe_length)
+                    SELECT st.id,c.cid,{},st.geom,st_length(st.geom)
+                        FROM unnest(%s::integer[],%s::integer[]) WITH ORDINALITY AS c(cid,v_c,ord)
+                        JOIN pgr_dijkstra(
+                                'SELECT id, source, target, {} as cost FROM temp.streets_help',
+                                {},
+                                %s::integer[],
+                                false
+                            ) d ON d.end_vid=c.v_c
+                        JOIN temp.streets_help st ON st.id=d.edge
+                        WHERE d.edge>0
+                        ORDER BY c.ord,d.path_seq;""".format(epid,costs,v_ep) # nosec B608
+                v_cs=[customer['v_c'] for customer in batch]
+                self.cur.execute(sql,([customer['cid'] for customer in batch],v_cs,sorted(set(v_cs))))
+                self.progressMode(0.25+0.25*(plant_counter+(start+len(batch))/len(customers))/len(plants))
             
     def connectPlantsNetwork(self,version,plants,mode):
         "connect energy plants"
@@ -652,7 +699,7 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
                     INSERT INTO temp.lines_{} (id,type,geom)
                         SELECT st.id,{},ST_Force3D(st.geom)
                             FROM sub, temp.streets_help st WHERE st.id=sub.edge AND st.id NOT IN (SELECT id FROM temp.lines_{});""".format(sid_first,sid,mode,type,mode) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql)   
         
     def connectCustomersNetwork(self,version,mode,connectionModes):
@@ -662,7 +709,7 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
         look first if the connection of a single customer is enough; 
         otherwise look for combined connections;
         look only in the tree with most propability (highest heat density)"""
-        #print('Connect customers')
+        dprint('Connect customers')
         
         linearEnergyConstr=""
         energyConstr=1
@@ -691,30 +738,22 @@ CREATE TABLE temp.lines_cooling (LIKE "{}".lines INCLUDING ALL);""".format(versi
         flag=True
         sql="""SELECT count(*) AS count_customers FROM temp.customers;"""
         self.cur.execute(sql)  
-        customer_sum=self.cur.fetchone()['count_customers']
-        if len(connectionModes)==2 and mode=='heating':
-            progress_mode=2
-            customer_count=0
-        else:
-            progress_mode=1
-            customer_count=customer_sum
-            customer_sum *=2
-            
-        while flag==True:
+        customer_sum=max(self.cur.fetchone()['count_customers'],1)
+        customer_count=0
+        self.status(tr_msg('Laying the pipes to the customers with the highest linear energy density'))
+
+        while flag:
             flag=False
             #prove single connection
-            while flag==False:
-                while self.is_paused: #pause algorithm
+            while not flag:
+                while self.is_paused and not self.is_killed: #pause algorithm
                     time.sleep(0.1)
-                    if self.is_killed: #abort algorithm, but finish network topology with existing pipes
-                        #print('abort pipe laying')
-                        self.finishNetworkTopology(version,srid)
-                if self.is_killed: #abort algorithm, but finish network topology with existing pipes
-                    #print('abort pipe laying')
-                    self.finishNetworkTopology(version,srid)
-                    
+                if self.is_killed: #abort algorithm; run() finishes the network topology with existing pipes
+                    dprint('abort pipe laying')
+                    return
+
                 sql="""SELECT count(*) AS count_pipes FROM temp.lines_{};""".format(mode) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql)  
                 count_old=self.cur.fetchone()['count_pipes']
 
@@ -731,41 +770,41 @@ INSERT INTO temp.lines_{} (id,type,geom,pipe_bundle_type_id)
         FROM sub, temp.network_help nh
         WHERE nh.cid=sub.cid AND nh.lid NOT IN (SELECT id FROM temp.lines_{}) AND nh.epid=sub.epid {}
         GROUP BY nh.lid,nh.geom;""".format(energyConstr,mode,self.tolerance,customerConnConstr,mode,energyConstrGroupBy,mode,type,pipe_bundle_type_id,mode,linearEnergyConstr) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql) 
                 sql="""SELECT count(*) AS count_pipes FROM temp.lines_{};""".format(mode) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql)  
                 count=self.cur.fetchone()['count_pipes']
                 if count==count_old:
                     flag=True
-                    #print("""single connection not successful ; count={}""".format(count))
+                    dprint("""single connection not successful ; count={}""".format(count))
                 else:
                     customer_count += 1
-                    self.progress_value= int(customer_count / customer_sum / progress_mode * 100)
-                    self.signals.progress.emit(self.progress_value)
-                    #print("""single connection successful ; count={}""".format(count))
+                    self.progressMode(0.52+0.48*customer_count/customer_sum)
+                    self.status(tr_msg('Laying the pipes: {} customer connections laid').format(customer_count))
+                    dprint("""single connection successful ; count={}""".format(count))
                 count_old=count
             flag=False
             
             #look for combined connections with two or more customer
-            #print("look for combined connections with two or more customer")
+            dprint("look for combined connections with two or more customer")
             count=0
             #cid with the highest linear energy density per tree!!!
             #loop over connected trees
-            sql="""	SELECT nh.lid
+            sql="""    SELECT nh.lid
     FROM temp.network_help nh, temp.lines_{} l
     WHERE nh.lid NOT IN (SELECT id FROM temp.lines_{}) AND St_dWithIn(nh.geom,l.geom,{})
     GROUP BY nh.lid;""".format(mode,mode,self.tolerance) # nosec B608
-            #print(sql) 
+            dprint(sql) 
             self.cur.execute(sql)  
             trees=self.cur.fetchall()
             counter_tree=0
-            while counter_tree<len(trees) and flag==False and linearEnergyDensityMin>0 and (self.checkbox_linearHeatDensity_min or self.checkbox_linearColdDensity_min):
+            while counter_tree<len(trees) and not flag and linearEnergyDensityMin>0 and (self.checkbox_linearHeatDensity_min or self.checkbox_linearColdDensity_min):
                 tree=trees[counter_tree]
                 counter_tree += 1
                 lid=tree['lid']
-                #print(lid) 
+                dprint(lid) 
                 #Select customer with highest energy density from customers in tree
                 sql="""WITH sub AS(
     SELECT nh.cid FROM temp.network_help nh 
@@ -778,14 +817,14 @@ SELECT c.id AS cid, {} AS energy
     GROUP BY c.id,{},nh.epid
     ORDER BY {}/sum(st_length(nh.geom)) DESC
     LIMIT 1;""".format(lid,energyConstr,mode,lid,energyConstr,energyConstr) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql)  
                 
                 energy=0
                 length=0
                 customer=self.cur.fetchone()
                 cid=customer['cid']
-                #print("----------cid = "+str(cid));
+                dprint("----------cid = "+str(cid));
                 cids=str(cid)
                 energy=customer['energy']
                 #get combined customers ordered by energy density
@@ -805,12 +844,12 @@ SELECT sub.cid, {} AS energy, nh.epid
         nh.lid NOT IN (SELECT id FROM temp.lines_{})
     GROUP BY sub.cid,{}, nh.epid\
     ORDER BY {}/Sum(St_Length(nh.geom)) DESC;""".format(cid,mode,cid,mode,mode,self.tolerance,energyConstr,cid,mode,energyConstr,energyConstr) # nosec B608
-                #print(sql) 
+                dprint(sql) 
                 self.cur.execute(sql)  
                 customers=self.cur.fetchall()
                 counter_customers=0
                 # sum up energy and calculate total length of all customers
-                while counter_customers<len(customers) and flag==False:
+                while counter_customers<len(customers) and not flag:
                     customer=customers[counter_customers]
                     counter_customers += 1
                     cid=customer['cid']
@@ -826,22 +865,22 @@ SELECT sub.cid, {} AS energy, nh.epid
         GROUP BY nh.geom,nh.lid
 )
 SELECT sum(length) AS length FROM sub;""".format(cids,mode,epid) # nosec B608
-                    #print(sql) 
+                    dprint(sql) 
                     self.cur.execute(sql)  
                     length=self.cur.fetchone()['length']
-                    #print(energy)
-                    #print(length)
-                    #print(float(energy)/float(length))
-                    #print(f"cid:{cid} ;energy: {energy}; density: {str(float(energy)/float(length))}")
+                    dprint(energy)
+                    dprint(length)
+                    dprint(float(energy)/float(length))
+                    dprint(f"cid:{cid} ;energy: {energy}; density: {str(float(energy)/float(length))}")
                     if float(energy)/float(length) >= linearEnergyDensityMin:
                         flag=True
-                        #print("    flag combined="+str(flag)+" ; cid="+str(cid))
+                        dprint("    flag combined="+str(flag)+" ; cid="+str(cid))
                         sql="INSERT INTO temp.lines_"+mode+" (id,type,geom,pipe_bundle_type_id) SELECT nh.lid,"+type+", ST_Force3D(nh.geom),"+pipe_bundle_type_id+" FROM temp.network_help nh WHERE nh.epid="+str(epid)+" AND nh.cid IN ("+cids+") AND nh.lid NOT IN (SELECT id FROM temp.lines_"+mode+") GROUP BY nh.lid,nh.geom;"; # nosec B608
-                        #print(sql) 
+                        dprint(sql) 
                         self.cur.execute(sql) 
                         customer_count += 1
-                        self.progress_value= int(customer_count / customer_sum / progress_mode * 100)
-                        self.signals.progress.emit(self.progress_value)
+                        self.progressMode(0.52+0.48*customer_count/customer_sum)
+                        self.status(tr_msg('Laying the pipes: {} customer connections laid').format(customer_count))
                         
     def transformNetworksIntoHC(self):
         sql="""INSERT INTO temp.lines (geom, type,pipe_bundle_type_id,network)

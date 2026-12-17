@@ -1,13 +1,21 @@
+from .utility_functions.workers import closeConnectionOnFinish
 from qgis.PyQt.QtWidgets import  QTextEdit,QDialog, QTableWidgetItem,QButtonGroup,QComboBox,QPushButton,QHBoxLayout,QVBoxLayout,QLabel,QLineEdit, QProgressBar, QCheckBox, QRadioButton, QListWidget
-from qgis.PyQt import QtGui, QtCore
+from qgis.PyQt import QtGui, QtCore, QtWidgets, uic
 from qgis.core import QgsProject, QgsMessageLog, QgsVectorLayer, QgsWkbTypes
 
-from .utility_functions.db import *
-from .utility_functions.dialog import *
-from .utility_functions.layer_visualization import *
-from .utility_functions.translations import *
+import os
+import psycopg2
+from qgis.PyQt.QtWidgets import QTableWidget
+from qgis.utils import iface
+from .utility_functions.compat import MessageCritical, MessageInfo
+from .utility_functions.db import dbConnect, getDropDownItems
+from .utility_functions.dialog import get_item_flag
+from .utility_functions.layer_visualization import getDHCLayerNames, zoomToLayer
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import refreshMap
 
 import traceback
+from .utility_functions.debug_log import dprint, debug_enabled
 
 class ComboBox(QComboBox):
     popupAboutToBeShown = QtCore.pyqtSignal()
@@ -23,12 +31,13 @@ class PipeBundleEditor(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.mappedAttributes={}
         self.activeTable={'general':False,'construction':False }
         
-        #print(layer)
-        #print(layer_attributes)
+        dprint(layer)
+        dprint(layer_attributes)
         
         self.setWindowTitle(tr('@default','pipe_bundle_editor'))
         myBoldFont=QtGui.QFont('Arial', 12)
@@ -113,22 +122,22 @@ class PipeBundleEditor(QDialog):
         self.setLayout(layout_win)
     
     def constrTableTextChanged(self,s):
-        if self.activeTable['general']==True:
+        if self.activeTable['general']:
             table=self.tableWidget
         else:
             table=self.tableWidget_pipe
         table_index=table.currentRow()
         try:
-            #print(table_index)
+            dprint(table_index)
             seq_constr=table.item(table_index,0).text()
-            #print(seq_constr)
+            dprint(seq_constr)
             material=table.cellWidget(table_index, 1).currentText()
-            #print(material)
+            dprint(material)
             thickness=table.item(table_index,2).text()
-            #print(thickness)
+            dprint(thickness)
             self.mappedAttributes['layer_constr'][seq_constr]=[material, thickness]
-            #print(self.mappedAttributes)
-        except:
+            dprint(self.mappedAttributes)
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
@@ -136,7 +145,7 @@ class PipeBundleEditor(QDialog):
             )
         
     def setActiveTable(self,s):
-        #print(s)
+        dprint(s)
         if s=='general':
             self.activeTable['general']=True
             self.activeTable['pipe']=False
@@ -164,7 +173,7 @@ class PipeBundleEditor(QDialog):
 
     def updateSequences(self,sequences):
         """Updates the number of rows in Tabale self.tableWidget_pipe"""
-        #print(sequences)
+        dprint(sequences)
         if sequences.isdigit():
             self.tableWidget_pipe.setRowCount(0)
             for i in range(0,int(sequences)):
@@ -178,33 +187,33 @@ class PipeBundleEditor(QDialog):
                 self.tableWidget_pipe.setCellWidget(i,1,comboBox)
                 self.tableWidget_pipe.setItem(i,2,QTableWidgetItem(''))
         else:
-            self.iface.messageBar().pushMessage("Error", "Please enter an integer number!", level=MessageCritical)
+            self.iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter an integer number!"), level=MessageCritical)
 
 
     def mapAttributesDoubleClick(self,s):
-        #print(s.text())
-        if self.activeTable['general']==True:
+        if debug_enabled(): dprint(s.text())
+        if self.activeTable['general']:
             table=self.tableWidget
         else:
             table=self.tableWidget_pipe
         table_index=table.currentRow()
         if table_index!=-1:
-            if self.activeTable['general']==True:
+            if self.activeTable['general']:
                 if table_index not in [1,4]: 
                     self.mappedAttributes[table.item(table_index,2).text()]=self.mappedAttributes[table.item(table_index,2).text()]+'"'+s.text()+'"'
                     table.setItem(table_index,0,QTableWidgetItem(self.mappedAttributes[table.item(table_index,2).text()]))
                 else:
-                    iface.messageBar().pushMessage("Info", "This attribut cannot be mapped. Please enter an integer number.", level=MessageInfo)
+                    iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("This attribut cannot be mapped. Please enter an integer number."), level=MessageInfo)
             else:
                 seq_constr=table.item(table_index,0).text()
                 material=table.cellWidget(table_index, 1).currentText()
                 try:
                     self.mappedAttributes['layer_constr'][seq_constr]=[material, self.mappedAttributes['layer_constr'][seq_constr][1]+'"'+s.text()+'"']
-                except:
+                except Exception:
                     self.mappedAttributes['layer_constr'][seq_constr]=[material, '"'+s.text()+'"']
                 table.setItem(table_index,2,QTableWidgetItem(self.mappedAttributes['layer_constr'][seq_constr][1]))
         else:
-            iface.messageBar().pushMessage("Info", "No pipe bundle type attribute selected!", level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No pipe bundle type attribute selected!"), level=MessageInfo)
 
 class ImportNetworkTopologyFromLayer(QDialog):
     def __init__(self,config,plugin_dir):     
@@ -213,6 +222,7 @@ class ImportNetworkTopologyFromLayer(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor()
         self.mappedAttributes={}
         
@@ -318,7 +328,6 @@ def loadLayers(dlg,type):
     dlg.selectLayer.addItems(layers)
     
 def addExpressionToMappedAttributes(dlg,dropdown):
-    #print('---------------------')
     
     currentRow=dlg.tableWidget.currentRow()
     if currentRow!=-1:
@@ -328,7 +337,7 @@ def addExpressionToMappedAttributes(dlg,dropdown):
             expression=dlg.tableWidget.item(currentRow, 0).text()
         attribute=dlg.tableWidget.item(currentRow, 2).text()
         dlg.mappedAttributes[attribute]=expression
-        #print(dlg.mappedAttributes)
+        dprint(dlg.mappedAttributes)
 
 def setDHCLayerListAttributes(dlg,type):
     """Sets the layer attributes"""
@@ -340,7 +349,7 @@ def setDHCLayerListAttributes(dlg,type):
         else:
             layer_name='customers'
     layer=QgsProject.instance().mapLayersByName(tr('@default',layer_name))
-    #print(layer)
+    dprint(layer)
     if layer:
         layer=layer[0]
         attributes=layer.fields()
@@ -352,18 +361,18 @@ def setDHCLayerListAttributes(dlg,type):
     
 def disconnectAttributes(dlg):
     """Disconnect the attributes from layer to layer"""
-    #print("Disconnect the attributes from layer to layer")
+    dprint("Disconnect the attributes from layer to layer")
     row=dlg.tableWidget.currentRow()
     if row!=-1:
-        #print(row)
+        dprint(row)
         attribute=dlg.tableWidget.item(row,2).text()
-        #print(attribute)
+        dprint(attribute)
         dlg.mappedAttributes[attribute]=''
         dlg.tableWidget.removeRow(row)
 
 def mapAttributes(dlg):
     """Map the attributes from layer to layer"""
-    #print("Map the attributes from layer to layer")
+    dprint("Map the attributes from layer to layer")
     currentLayerAttribute=dlg.listWidget_layerAttributes.currentItem()
     currentLayer_attribute=dlg.listWidget_attributes.currentItem()
     if currentLayerAttribute:
@@ -374,7 +383,7 @@ def mapAttributes(dlg):
     if currentLayer_attribute:
         currentLayer_attribute=currentLayer_attribute.text()
     else:
-        iface.messageBar().pushMessage("Info", "No layer field selected!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("No layer field selected!"), level=MessageInfo)
         return False
     rowPosition = dlg.tableWidget.rowCount()
     
@@ -389,8 +398,8 @@ def mapAttributes(dlg):
         item.setFlags(get_item_flag("ItemIsSelectable") | get_item_flag("ItemIsEnabled"))
         dlg.tableWidget.setItem(rowPosition,2,item)
     else:            
-        iface.messageBar().pushMessage("Info", "Layer field already mapped!", level=MessageInfo)  
-    #print(dlg.mappedAttributes)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Layer field already mapped!"), level=MessageInfo)  
+    dprint(dlg.mappedAttributes)
                
 class ImportPointLayer(QDialog):
     def __init__(self,config,plugin_dir):     
@@ -399,6 +408,7 @@ class ImportPointLayer(QDialog):
         self.plugin_dir=plugin_dir
         self.config=config
         self.conn=dbConnect(self.config,True)
+        closeConnectionOnFinish(self)
         self.cur=self.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
         self.mappedAttributes={}
 
@@ -503,6 +513,36 @@ class ImportPointLayer(QDialog):
         layout_win.addLayout(layout_buttons)
         
         self.setLayout(layout_win)
+
+class ImportOSMDlg(QtWidgets.QDialog):
+    def __init__(self):
+        super().__init__()
+
+        # Load UI
+        ui_path = os.path.join(os.path.dirname(__file__), "import_osm_dialog.ui")
+        uic.loadUi(ui_path, self)
+        self.progress.setValue(0)
+        self.info_import_osm.setOpenExternalLinks(True)
+        self.info_import_osm.setReadOnly(True)
+
+        
+    def update_progress(self,progress):
+        self.progress.setValue(progress)
+
+    def update_finished(self,feature,main_dlg):
+        dprint(feature)
+        refreshMap()
+        for layer_name in feature.split(' and '):
+            zoomToLayer(tr('@default',layer_name))
+            
+            if layer_name=='streets':
+                layer = QgsProject.instance().mapLayersByName(tr('@default','streets'))
+                if layer:
+                    node = QgsProject.instance().layerTreeRoot().findLayer(layer[0].id())
+                    if node:
+                        node.setItemVisibilityChecked(True)
+        main_dlg.statusMessage.setText(tr_msg('Import {} completed!').format(tr_msg(feature)))
+        self.process_running=False    
         
 class ImportGeoDataDlg(QDialog):
     def __init__(self,title='',default_path=''):        
@@ -544,8 +584,8 @@ class ImportGeoDataDlg(QDialog):
     def update_progress(self,progress):
         self.progress.setValue(progress)
 
-    def update_finished(self,feature,main_dlg):
-        #print(feature)
+    def update_finished(self,feature,main_dlg,message=None):
+        dprint(feature)
         refreshMap()
         if feature in ('customers','streets'):
             zoomToLayer(tr('@default',feature))
@@ -556,6 +596,6 @@ class ImportGeoDataDlg(QDialog):
                 node = QgsProject.instance().layerTreeRoot().findLayer(layer[0].id())
                 if node:
                     node.setItemVisibilityChecked(True)
-        main_dlg.statusMessage.setText('Import {} completed!'.format(feature))
+        main_dlg.statusMessage.setText(message or tr_msg('Import {} completed!').format(tr_msg(feature)))
         self.process_running=False
  

@@ -7,28 +7,63 @@ from qgis.core import (
     QgsLayoutTableColumn,
     QgsLayoutFrame,
     QgsLayoutSize,
-    QgsLayoutPoint,
     QgsUnitTypes,
     QgsTextFormat,
     QgsLayoutItemPicture
 )
 
-from .files import *
-from .translations import *
-from .topology import *
-from .show_on_map import *
-from .db import *
+from qgis.utils import iface
+from .compat import MessageCritical
+from .db import getNetworks, getPipeInfo
+from .files import PLANT_KPI_SIGN, districtsModelerTempDir, loadKpiConvention, loadModellingSettings, loadProjectConfig, loadSimulatedOutputs
+from .network_economics import evaluateVersion
+from .version_kpis import networkKpis
+from .show_on_map import renderMapPlot, showOnMapMemoryLayer
+from .energy_use import CARRIER_LABELS
+from .translations import tr, tr_msg
 
 import tempfile
 import os 
 import math 
 import traceback
+from datetime import datetime
+from .debug_log import dprint, debug_enabled
+
+
+def textFormat(font, color=None):
+    """QgsTextFormat with the family, style and point size of font (setFont/setFontColor are deprecated since QGIS 3.40)."""
+    text_format = QgsTextFormat()
+    text_format.setFont(font)
+    # the size of the QFont is ignored by QgsTextFormat
+    text_format.setSize(font.pointSizeF())
+    text_format.setSizeUnit(Qgis.RenderUnit.Points)
+    text_format.setColor(color if color is not None else QColor("black"))
+    return text_format
+
+
+def setLegendFontSizes(legend):
+    """Point sizes of the layer, group and title texts of a layout legend."""
+    for style_type, size in ((QgsLegendStyle.SymbolLabel, 8), (QgsLegendStyle.Group, 9), (QgsLegendStyle.Title, 10)):
+        style = legend.style(style_type)
+        text_format = style.textFormat()
+        text_format.setSize(size)
+        text_format.setSizeUnit(Qgis.RenderUnit.Points)
+        style.setTextFormat(text_format)
+        legend.setStyle(style_type, style)
+
+
+def styleScaleBar(scale):
+    """Arial 15 black text and black boxes of a scale bar."""
+    scale.setTextFormat(textFormat(QFont("Arial", 15)))
+    fill = scale.fillSymbol().clone()
+    fill.setColor(QColor("Black"))
+    scale.setFillSymbol(fill)
 
 
 def getKPIUnit(name):
     if name.startswith("tsup") or name.startswith("tret"):
         return '°C'
-    elif name.startswith("qsup") or name.startswith("qamb"):
+    elif name.startswith("qsup") or name.startswith("qamb") or name.startswith("qcoll"):
         if "spec" in name:
             return 'kWh/m2 ERA'
         elif "linedensity" in name:
@@ -44,8 +79,190 @@ def getKPIUnit(name):
     else:
         return ''
     
+def fillScenarioCombo(cur,combo):
+    """economic scenarios of the project (name, data = id); none in projects without the scenario tables"""
+    combo.clear()
+    # a failing query would abort the transaction of the shared cursor
+    cur.execute("SELECT to_regclass('public.economic_scenarios') IS NOT NULL AS ok;")
+    if not cur.fetchone()['ok']:
+        return
+    cur.execute("SELECT id, name FROM public.economic_scenarios ORDER BY id;")
+    for row in cur.fetchall():
+        combo.addItem(row['name'],row['id'])
+    # the project's active scenario (economic-scenario-ui D2)
+    from .economic_data import activeScenario
+    index=combo.findData(activeScenario(cur))
+    if index>=0:
+        combo.setCurrentIndex(index)
+
+
+def _money(value):
+    return '{:,.0f} €'.format(value).replace(',',"'")
+
+
+
+
+def energyRows(basis,npv=None):
+    """rows of the energy basis (plant-energy-costs D7): the basis of the NPV, energy and costs per plant and carrier,
+    the customers per carrier, carriers without a price"""
+    if not basis:
+        return [[tr_msg('Basis of the net present value'),tr_msg('price curves of the pipe losses (no energy-use results)')]]
+    boundary=tr_msg('whole system') if basis['boundary']=='system' else tr_msg('network operator')
+    if basis.get('fallback'):
+        # a counted carrier without a price: the pipe losses are priced with the curves (cost-sensitivity D10)
+        rows=[[tr_msg('Basis of the net present value'),tr_msg('price curves of the pipe losses: no price for {} in the scenario; the energy use below for information').format(
+            ', '.join(tr_msg(CARRIER_LABELS.get(c,c)) for c in basis['fallback']))]]
+    else:
+        rows=[[tr_msg('Basis of the net present value'),tr_msg('energy use of the plants and customers (system boundary: {})').format(boundary)]]
+    customers={}
+    for feature,fid,carrier,kwh,eur in basis['costs']['features']:
+        if feature=='customer':
+            k0,e0=customers.get(carrier,(0.0,0.0))
+            customers[carrier]=(k0+kwh,e0+eur)
+        else:
+            owner=tr_msg('Ground collector line') if feature=='collector' else tr_msg('Plant')
+            rows.append(['{} {}: {}'.format(owner,fid,tr_msg(CARRIER_LABELS.get(carrier,carrier))),'{:,.0f} kWh, {}'.format(kwh,_money(eur)).replace(',',"'")])
+    for carrier,(kwh,eur) in sorted(customers.items()):
+        label='{}: {}'.format(tr_msg('Customers'),tr_msg(CARRIER_LABELS.get(carrier,carrier)))
+        if basis['boundary']!='system':
+            label+=' ({})'.format(tr_msg('information'))
+        rows.append([label,'{:,.0f} kWh, {}'.format(kwh,_money(eur)).replace(',',"'")])
+    delivered=basis['costs'].get('delivered') or {}
+    total=delivered.get('heat',0.0)+delivered.get('cold',0.0)
+    if total:
+        rows.append([tr_msg('Delivered to the customers per year'),'{:,.0f} kWh {}, {:,.0f} kWh {}'.format(
+            delivered.get('heat',0.0),tr_msg('heat'),delivered.get('cold',0.0),tr_msg('cold')).replace(',',"'")])
+        if npv is not None:
+            rows.append([tr_msg('NPV per MWh delivered per year'),_money(npv/(total/1000))])
+    if basis['costs']['no_price']:
+        rows.append([tr_msg('Carriers in use without a price (valued with 0)'),', '.join(tr_msg(CARRIER_LABELS.get(c,c)) for c in basis['costs']['no_price'])])
+    return rows
+
+
+def plantKpiNotes(kpis,plant_kpi_sign):
+    """notes under the KPI table when it holds plant supply KPIs: the sign convention, and a warning for a build
+    from before the convention (its plant heat is in Qsup_cold_ep)"""
+    names={name for d in kpis for name in d}
+    if not names & {'qsup_heat_ep','qsup_cold_ep','qsup_ep'}:
+        return []
+    notes=[tr_msg('Energy plants: heat fed into the network counts as heating, heat taken out of the network as cooling.')]
+    if plant_kpi_sign<PLANT_KPI_SIGN:
+        notes.append(tr_msg('The plant KPIs of this version were simulated with the old sign convention (heat fed into the network as negative cooling); build and simulate the network again.'))
+    return notes
+
+def collectorRows(kpis):
+    """[label, value] rows of the Ground collectors section from version_kpis.collectorKpis"""
+    reasons={'a full-year run is needed': tr_msg('a full-year run is needed'),'no collector results': tr_msg('no collector results')}
+    def text(entry):
+        if entry['value'] is None:
+            return '– ({})'.format(reasons.get(entry['reason'],entry['reason']))
+        return '{:,} {}'.format(entry['value'],entry['unit']).replace(',',"'")
+    rows=[]
+    for key in sorted(kpis,key=lambda k: (k=='total',k)):
+        k=kpis[key]
+        rows.append([tr_msg('Total') if key=='total' else key,tr_msg('{} lines').format(k['lines'])])
+        for name,label in (('trench_length','Trench length'),('loop_length','Loop length'),('heat_extracted','Heat extracted'),
+                           ('heat_per_trench_m','Heat extracted per trench meter'),('t_out_min','Lowest outlet temperature'),
+                           ('ice_fraction_max','Largest ice fraction')):
+            rows.append(['    '+tr_msg(label),text(k[name])])
+    return rows
+
+
+def economicsRows(evaluation):
+    """[label, value] rows of the Economics section from evaluateVersion"""
+    scenario=(evaluation.get('scenario') or {}).get('scenario') or {}
+    rows=[[tr_msg('Scenario'),'{}{}'.format(scenario.get('name',''),' – '+tr_msg('example values in use') if evaluation.get('example') or scenario.get('example') else '')]]
+    if evaluation.get('missing'):
+        return rows+[[tr_msg('Results needed'),', '.join(tr_msg(name) for name in evaluation['missing'])]]
+    if 'short' in evaluation:
+        return rows+[[tr_msg('Results needed'),tr_msg('the results cover {:.0f} days; results covering a full year are needed').format(evaluation['short'])]]
+    items=evaluation['items']
+    pipes=sum(i['cost'] for key,i in items.items() if key[0]=='pipe')
+    trench=sum(i['cost'] for key,i in items.items() if key[0]=='trench')
+    energy,costs,npv=evaluation['energy'],evaluation['costs'],evaluation['npv']
+    split=npv['split']
+    rows+=[[tr_msg('Investment pipes'),_money(pipes)],
+           [tr_msg('Investment trench'),_money(trench)]]
+    for key,item in sorted(items.items()):
+        if key[0]=='collector':
+            rows.append([tr_msg('Investment ground collector {} ({:,.0f} m trench, {:,.0f} m loop)').format(item['name'],item['length'],item['loop_m']).replace(',',"'"),
+                         _money(item['cost'])])
+    # the equipment of plants and substations per entry of the component list (component-costs D8)
+    from .economic_data import COMPONENT_LABELS
+    from .component_costs import componentNotes
+    for c in evaluation.get('components') or []:
+        if c['investment']:
+            rows.append([tr_msg('Investment {} ({}, {} features)').format(tr_msg(COMPONENT_LABELS.get(c['type'],c['type'])),c['name'],c['features']),
+                         _money(c['investment'])])
+    for kind,name,detail in componentNotes(evaluation.get('components') or []):
+        text={'no_size':tr_msg('{} features without size'),'no_costs':tr_msg('type {} without costs'),'outside':tr_msg('{} sizes outside the validity range')}[kind]
+        rows.append([tr_msg('Component {}').format(name),text.format(detail if kind!='no_costs' else tr_msg(COMPONENT_LABELS.get(detail,detail)))])
+    rows+=[[tr_msg('Investment pumps ({:.1f} kW peak)').format(evaluation['pump_kw']),_money(evaluation['pump_item']['cost'])],
+           [tr_msg('Pump energy per year'),'{:,.0f} kWh, {}'.format(energy['pump_kwh'],_money(costs['pump_energy'])).replace(',',"'")],
+           [tr_msg('Heat losses per year'),'{:,.0f} kWh, {}'.format(energy['heat_kwh'],_money(costs['heat_losses'])).replace(',',"'")],
+           [tr_msg('Cold losses per year'),'{:,.0f} kWh, {}'.format(energy['cold_kwh'],_money(costs['cold_losses'])).replace(',',"'")],
+           [tr_msg('Period, interest'),'{} a, {} %'.format(scenario.get('period_a'),scenario.get('interest_pct'))]]
+    rows+=energyRows(evaluation.get('energy_basis'),npv['npv'])
+    if evaluation.get('periods'):
+        periods=evaluation['periods']
+        rows.append([tr_msg('Representative periods'),tr_msg('weeks from {}; {:.0%} of the year more than 1 K away; run {}').format(
+            ', '.join(periods['weeks']),periods.get('coverage') or 0,periods.get('run_time',''))])
+    for key,label in (('investment','NPV investment and replacements'),('pump_energy','NPV pump energy'),('heat_losses','NPV heat losses'),
+                      ('cold_losses','NPV cold losses'),('plant_energy','NPV energy of the plants'),('customer_energy','NPV energy of the customers'),
+                      ('maintenance','NPV maintenance'),('residual','NPV residual value')):
+        if split.get(key) or key not in ('plant_energy','customer_energy'):
+            rows.append([tr_msg(label),_money(split.get(key,0.0))])
+    rows+=[[tr_msg('Net present value'),_money(npv['npv'])],[tr_msg('Annuity'),_money(npv['annuity'])+'/a']]
+    if evaluation['no_costs']:
+        rows.append([tr_msg('Pipes in use without costs'),', '.join(evaluation['no_costs'])])
+    if evaluation.get('no_trench'):
+        default=scenario.get('default_surface') or 'paved'
+        rows.append([tr_msg('Surfaces without trench costs (valued as {})').format(tr_msg(default)),', '.join(tr_msg(s) for s in evaluation['no_trench'])])
+    if evaluation['loss_check']:
+        lids=sorted(evaluation['loss_check'])
+        rows.append([tr_msg('Lines whose calculated heat loss deviates more than 15 % from the simulated one'),
+                     ', '.join(str(lid) for lid in lids[:20])+(' …' if len(lids)>20 else '')])
+    return rows
+
+
+def addTablePage(layout,title,rows,font_header,font_table,font_table_label):
+    """a new page with a title and a two-column text table; returns the page number"""
+    page=QgsLayoutItemPage(layout)
+    page.setPageSize('A4',QgsLayoutItemPage.Orientation.Portrait)
+    layout.pageCollection().addPage(page)
+    current_page=layout.pageCollection().pageCount()
+    label=QgsLayoutItemLabel(layout)
+    label.setText(title)
+    label.setTextFormat(textFormat(font_header))
+    label.attemptMove(QgsLayoutPoint(20,15,QgsUnitTypes.LayoutMillimeters),page=current_page-1)
+    label.attemptResize(QgsLayoutSize(170,15),True)
+    layout.addLayoutItem(label)
+    table=QgsLayoutItemTextTable(layout)
+    layout.addMultiFrame(table)
+    cols=[]
+    for heading,width in (('',95),('',75)):
+        col=QgsLayoutTableColumn()
+        col.setHeading(heading)
+        col.setWidth(width)
+        cols.append(col)
+    table.setColumns(cols)
+    table.setGridStrokeWidth(0.000001)
+    table.setGridColor(QColor("White"))
+    table.setContentTextFormat(textFormat(font_table))
+    table.setHeaderTextFormat(textFormat(font_table_label))
+    table.setContents(rows)
+    frame=QgsLayoutFrame(layout,table)
+    frame.setId("table economics")
+    layout.addLayoutItem(frame)
+    table.addFrame(frame)
+    table.refreshAttributes()
+    frame.attemptResize(QgsLayoutSize(170,max(10,table.totalHeight()+1.5),QgsUnitTypes.LayoutMillimeters))
+    frame.attemptMove(QgsLayoutPoint(20,35,QgsUnitTypes.LayoutMillimeters),page=current_page-1)
+    return current_page
+
+
 def networkReport(dlg,plugin_dir,cur,config,main_dlg):
-    #print('---------Network report--------')
+    dprint('---------Network report--------')
     # Get current project
     project = QgsProject.instance()
     manager = project.layoutManager()    
@@ -83,15 +300,14 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     # Add header project label
     label_project = QgsLayoutItemLabel(layout)
     label_project.setText(tr("@default","project")+": ")
-    label_project.setFont(font_header_label)
+    label_project.setTextFormat(textFormat(font_header_label))
     label_project.adjustSizeToText()
     label_project.attemptMove(QgsLayoutPoint(20, 10, QgsUnitTypes.LayoutMillimeters))
     label_project.attemptResize(QgsLayoutSize(140, 15), True)
 
     project_ = QgsLayoutItemLabel(layout)
     project_.setText(config['projectName'])
-    project_.setFont(font_header)
-    project_.setFontColor(QColor("gray"))
+    project_.setTextFormat(textFormat(font_header, QColor("gray")))
     project_.adjustSizeToText()
     project_.attemptMove(QgsLayoutPoint(60, 10, QgsUnitTypes.LayoutMillimeters))
     project_.attemptResize(QgsLayoutSize(140, 15), True)
@@ -100,15 +316,14 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     # Add header project label
     label_version = QgsLayoutItemLabel(layout)
     label_version.setText(tr("@default","version")+": ")
-    label_version.setFont(font_header_label)
+    label_version.setTextFormat(textFormat(font_header_label))
     label_version.adjustSizeToText()
     label_version.attemptMove(QgsLayoutPoint(20, 18, QgsUnitTypes.LayoutMillimeters))
     label_version.attemptResize(QgsLayoutSize(140, 15), True)
 
     version = QgsLayoutItemLabel(layout)
     version.setText(config['versionName'])
-    version.setFont(font_header)
-    version.setFontColor(QColor("gray"))
+    version.setTextFormat(textFormat(font_header, QColor("gray")))
     version.adjustSizeToText()
     version.attemptMove(QgsLayoutPoint(60, 18, QgsUnitTypes.LayoutMillimeters))
     version.attemptResize(QgsLayoutSize(140, 15), True)
@@ -140,7 +355,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     feats = []
     for substation_feature in feature_layer.getFeatures():
         feats.append(substation_feature)
-    #print(feats)
+    dprint(feats)
     #memory layer for customers
     layer_customer_mem = QgsVectorLayer("Point?crs=epsg:"+str(srid), tr("@default",'customer'), "memory")
     data_pr = layer_customer_mem.dataProvider()
@@ -162,7 +377,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     osm_layers = project.mapLayersByName('OpenStreetMap')
     if osm_layers:
         layer_osm = osm_layers[0]
-        #print("OSM layer already exists")
+        dprint("OSM layer already exists")
         osm_existed=True
     else:
         # Add OSM XYZ Tile layer
@@ -171,17 +386,17 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
         layer_osm = QgsRasterLayer(url, "OpenStreetMap", "wms")  # "wms" works for XYZ in QGIS 3.40
         if not layer_osm.isValid():
             pass
-            #print("Failed to load OSM layer")
+            dprint("Failed to load OSM layer")
         else:
             project.addMapLayer(layer_osm)
-            #print("OSM layer added")
+            dprint("OSM layer added")
     
     
     feature_layer = project.mapLayersByName(tr('@default','energy_plants'))[0]
     feats = []
     for feature in feature_layer.getFeatures():
         feats.append(feature)
-    #print(feats)
+    dprint(feats)
     #memory layer for energy plants
     layer_ep_mem = QgsVectorLayer("Point?crs=epsg:"+str(srid), tr("@default",'energy_plant'), "memory")
     data_pr = layer_ep_mem.dataProvider()
@@ -195,7 +410,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     feats = []
     for feature in feature_layer.getFeatures():
         feats.append(feature)
-    #print(feats)
+    dprint(feats)
 
     #memory layer for lines
     layer_network_mem = QgsVectorLayer("LineString?crs=epsg:"+str(srid), tr("@default",'line'), "memory")
@@ -243,26 +458,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     legend.setLinkedMap(map)
     layout.addLayoutItem(legend)
     
-    # Set layer font size
-    style = legend.style(QgsLegendStyle.SymbolLabel)
-    font = style.font()
-    font.setPointSize(8)
-    style.setFont(font)
-    legend.setStyle(QgsLegendStyle.SymbolLabel, style)
-
-    # Set group font size
-    style = legend.style(QgsLegendStyle.Group)
-    font = style.font()
-    font.setPointSize(9)
-    style.setFont(font)
-    legend.setStyle(QgsLegendStyle.Group, style)
-
-    # Set title font size
-    style = legend.style(QgsLegendStyle.Title)
-    font = style.font()
-    font.setPointSize(10)
-    style.setFont(font)
-    legend.setStyle(QgsLegendStyle.Title, style)
+    setLegendFontSizes(legend)
     
     legend.setSymbolWidth(5)   # mm
     legend.setSymbolHeight(1)  # mm
@@ -277,10 +473,8 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     #Add scale bar    
     scale=QgsLayoutItemScaleBar(layout)
     scale.setStyle('Single Box')
-    scale.setFont(QFont("Arial",15))
-    scale.setFontColor(QColor("Black"))
     scale.setBackgroundEnabled(True)
-    scale.setFillColor(QColor("Black"))
+    styleScaleBar(scale)
     scale.applyDefaultSize(QgsUnitTypes.DistanceMeters)
     scale.setMapUnitsPerScaleBarUnit(1)
     scale.setNumberOfSegments(2)
@@ -307,7 +501,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     frame_networks={}
 
     for network in networks:
-        #print(network)    
+        dprint(network)    
         # Create a new page
         new_page = QgsLayoutItemPage(layout)
 
@@ -320,7 +514,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
         # Add title network
         label_networks[network] = QgsLayoutItemLabel(layout)
         label_networks[network].setText(tr("@default","network")+': '+network)
-        label_networks[network].setFont(font_header_label)
+        label_networks[network].setTextFormat(textFormat(font_header_label))
         label_networks[network].adjustSizeToText()
         label_networks[network].attemptMove(
             QgsLayoutPoint(20, y_layout),
@@ -332,54 +526,12 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     
         #------------kpi table--------------
         if dlg.checkBox_kpi.isChecked():
-            #print('------------kpi table--------------')
+            dprint('------------kpi table--------------')
 
             # --- 1. prepare data ---
-            sql="""SELECT * FROM "{}".kpi_{};""".format(config['versionName'],network) # nosec B608
             try:
-                cur.execute(sql)
-                kpi_table=cur.fetchone()
-            
-                kpis=[{i:float(kpi_table[i])} for i in kpi_table if kpi_table[i] is not None and i!='id']
-                #print(kpis)
-                simulatedOutputs=loadSimulatedOutputs(config)
-                if simulatedOutputs['qsup_heat_spec_c_kpi'] and kpi_table['qsup_heat_c'] is not None:
-                    value = float(kpi_table['qsup_heat_c'])/getBuildingsEra(cur,config)
-                    kpis.append({'qsup_heat_spec_c':value})
-                if simulatedOutputs['qsup_cold_spec_c_kpi'] and kpi_table['qsup_cold_c'] is not None:
-                    value = float(kpi_table['qsup_cold_c'])/getBuildingsEra(cur,config)
-                    kpis.append({'qsup_cold_spec_c':value})
-                if simulatedOutputs['qsup_spec_c_kpi'] and kpi_table['qsup_c'] is not None:
-                    value = float(kpi_table['qsup_c'])/getBuildingsEra(cur,config)
-                    kpis.append({'qsup_spec_c':value})
-
-                if simulatedOutputs['qsup_heat_density_c_kpi'] and kpi_table['qsup_heat_c'] is not None:
-                    value = float(kpi_table['qsup_heat_c'])/network_extent.width()/network_extent.height()
-                    kpis.append({'qsup_heat_density_c':value})
-                if simulatedOutputs['qsup_cold_density_c_kpi'] and kpi_table['qsup_cold_c'] is not None:
-                    value = float(kpi_table['qsup_cold_c'])/network_extent.width()/network_extent.height()
-                    kpis.append({'qsup_cold_density_c':value})
-                if simulatedOutputs['qsup_density_c_kpi'] and kpi_table['qsup_c'] is not None:
-                    value = float(kpi_table['qsup_c'])/network_extent.width()/network_extent.height()
-                    kpis.append({'qsup_density_c':value})
-
-                if simulatedOutputs['qsup_heat_linedensity_c_kpi'] and kpi_table['qsup_heat_c'] is not None:
-                    value = float(kpi_table['qsup_heat_c'])/getNetworkLength(cur,config)
-                    kpis.append({'qsup_heat_linedensity_c':value})
-                if simulatedOutputs['qsup_cold_linedensity_c_kpi'] and kpi_table['qsup_cold_c'] is not None:
-                    value = float(kpi_table['qsup_cold_c'])/getNetworkLength(cur,config)
-                    kpis.append({'qsup_cold_linedensity_c':value})
-                if simulatedOutputs['qsup_linedensity_c_kpi'] and kpi_table['qsup_c'] is not None:
-                    value = float(kpi_table['qsup_c'])/getNetworkLength(cur,config)
-                    kpis.append({'qsup_linedensity_c':value})
-
-                if simulatedOutputs['eff_width']:
-                    value = network_extent.width()*network_extent.height()/getNetworkLength(cur,config)
-                    kpis.append({'eff_width':value})
-                
-                if simulatedOutputs['volume_kpi']:
-                    value = getNetworkVolume(cur,config)
-                    kpis.append({'volume':value})
+                kpis=networkKpis(cur,config,network,loadSimulatedOutputs(config),network_extent.width()*network_extent.height())
+                dprint(kpis)
 
                 num_entries = len(kpis)
 
@@ -393,7 +545,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
                     for i in range(rows_needed):
                         row = []
                         # left block
-                        #print(kpis[i])
+                        if debug_enabled(): dprint(kpis[i])
                         (name_l, val_l), = kpis[i].items()         
                         row.extend([tr("@default",name_l), "{:.3g}".format(val_l),getKPIUnit(name_l)])
                         
@@ -408,7 +560,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
                 else:
                     # 2-column layout
                     table_data = [[tr("@default",key), "{:.3g}".format(value),getKPIUnit(key)] for d in kpis for key, value in d.items()]
-                #print(table_data)
+                dprint(table_data)
 
                 # --- 2. initalize table  ---
                 table = QgsLayoutItemTextTable(layout)
@@ -457,7 +609,16 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
                 frame.attemptMove(QgsLayoutPoint(20, y_layout, QgsUnitTypes.LayoutMillimeters),page=current_page - 1)
                 y_layout +=table.totalHeight() + 5
 
-            except:
+                for note in plantKpiNotes(kpis,loadKpiConvention(config)):
+                    label_note=QgsLayoutItemLabel(layout)
+                    label_note.setText(note)
+                    label_note.setTextFormat(textFormat(font_table))
+                    label_note.attemptMove(QgsLayoutPoint(20, y_layout, QgsUnitTypes.LayoutMillimeters),page=current_page - 1)
+                    label_note.attemptResize(QgsLayoutSize(170, 10, QgsUnitTypes.LayoutMillimeters),True)
+                    layout.addLayoutItem(label_note)
+                    y_layout+=10
+
+            except Exception:
                 QgsMessageLog.logMessage(
                     traceback.format_exc(),
                     "Districts",
@@ -468,7 +629,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
         if dlg.checkBox_pipeTable.isChecked():
         
             pipe_info=getPipeInfo(cur,config,networks=[network])
-            #print(pipe_info)
+            dprint(pipe_info)
             table_data=[[i['name'],"{:.3g}".format(i['innerpipediameter']),"{:.3g}".format(i['length']),"{:.3g}".format(i['costs']) if i['costs'] is not None else ''] for i in pipe_info]
             table_data.append(['∑','',"{:.3g}".format(sum([i['length'] for i in pipe_info])),"{:.3g}".format(sum([i['costs'] for i in pipe_info if i['costs'] is not None]))])    
 
@@ -520,6 +681,20 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
             frame_networks[network].attemptResize(QgsLayoutSize(width, max(10, table_networks[network] .totalHeight() + 1.5), QgsUnitTypes.LayoutMillimeters))
             frame_networks[network].attemptMove(QgsLayoutPoint(20, y_layout, QgsUnitTypes.LayoutMillimeters),page=current_page - 1)
             
+    if getattr(dlg,'checkBox_economics',None) is not None and dlg.checkBox_economics.isChecked():
+        try:
+            evaluation=evaluateVersion(cur,config,dlg.combo_scenario.currentData(),loadModellingSettings(plugin_dir,config),
+                profile_dir=os.path.join(config['pathProjects']+config['projectName'],'prices'))
+            current_page=addTablePage(layout,tr_msg('Economics'),economicsRows(evaluation),font_header_label,font_table,font_table_label)
+        except Exception:
+            QgsMessageLog.logMessage(traceback.format_exc(),"Districts",MessageCritical)
+            iface.messageBar().pushMessage(tr_msg("Error"),tr_msg('The economic evaluation failed (see the message log Districts).'),level=MessageCritical)
+
+    from .version_kpis import collectorKpis
+    collectors=collectorKpis(cur,config)
+    if collectors:
+        current_page=addTablePage(layout,tr_msg('Ground collectors'),collectorRows(collectors),font_header_label,font_table,font_table_label)
+
     #plot images
     map_layers=[]
     if dlg.data:
@@ -536,7 +711,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
         # Add title
         label_map_plots = QgsLayoutItemLabel(layout)
         label_map_plots.setText(tr("@default","map_plots"))
-        label_map_plots.setFont(font_header_label)
+        label_map_plots.setTextFormat(textFormat(font_header_label))
         label_map_plots.adjustSizeToText()
         label_map_plots.attemptMove(QgsLayoutPoint(20,y_layout - 10, QgsUnitTypes.LayoutMillimeters),page=current_page - 1)
         label_map_plots.attemptResize(QgsLayoutSize(140, 15), True)
@@ -563,7 +738,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
                 pass
             else:
                 page_image_counter+=1
-            #print(plot)
+            dprint(plot)
             plot_layer=showOnMapMemoryLayer(plot['data'],config,plugin_dir,plot['feature'],plot['name'])
             renderMapPlot(plot_layer,plot['data'],cur,config,first_time_var=plot['first_time_var'],color_classes=plot['color_classes'],colormode=plot['colormode'],
                 colorramp=plot['colorramp'],feature=plot['feature'],varRotation=plot['varRotation'],size_symbolMin=plot['size_symbolMin'],size_symbolMax=plot['size_symbolMax'],
@@ -573,9 +748,9 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
             if plot_layer.isEditable():
                 try:
                     plot_layer.commitChanges()
-                    #print("Committed pending edits.")
+                    dprint("Committed pending edits.")
                 except Exception as e:
-                    #print("Commit error:", e)
+                    dprint("Commit error:", e)
                     plot_layer.rollBack()
 
             map_layers=[plot_layer]
@@ -589,7 +764,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
                 map_layers.append(layer_customer_mem)
                 map_layers.append(layer_network_mem)
             map_layers.append(layer_osm)
-            #print(map_layers)
+            dprint(map_layers)
                 
 
             # ------------map-------------
@@ -625,26 +800,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
             legends[counter].setLinkedMap(maps[counter])
             layout.addLayoutItem(legends[counter])
             
-            # Set layer font size
-            style = legends[counter].style(QgsLegendStyle.SymbolLabel)
-            font = style.font()
-            font.setPointSize(8)
-            style.setFont(font)
-            legends[counter].setStyle(QgsLegendStyle.SymbolLabel, style)
-
-            # Set group font size
-            style = legends[counter].style(QgsLegendStyle.Group)
-            font = style.font()
-            font.setPointSize(9)
-            style.setFont(font)
-            legends[counter].setStyle(QgsLegendStyle.Group, style)
-
-            # Set title font size
-            style = legends[counter].style(QgsLegendStyle.Title)
-            font = style.font()
-            font.setPointSize(10)
-            style.setFont(font)
-            legends[counter].setStyle(QgsLegendStyle.Title, style)
+            setLegendFontSizes(legends[counter])
             
             legends[counter].setSymbolWidth(5)   # mm
             legends[counter].setSymbolHeight(1)  # mm
@@ -658,10 +814,8 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
             #Add scale bar    
             scales[counter]=QgsLayoutItemScaleBar(layout)
             scales[counter].setStyle('Single Box')
-            scales[counter].setFont(QFont("Arial",15))
-            scales[counter].setFontColor(QColor("Black"))
             scales[counter].setBackgroundEnabled(True)
-            scales[counter].setFillColor(QColor("Black"))
+            styleScaleBar(scales[counter])
             scales[counter].applyDefaultSize(QgsUnitTypes.DistanceMeters)
             scales[counter].setMapUnitsPerScaleBarUnit(1)
             scales[counter].setNumberOfSegments(2)
@@ -680,15 +834,16 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
             north[counter].attemptResize(QgsLayoutSize(*[150,150], QgsUnitTypes.LayoutPixels))
             layout.addLayoutItem(north[counter])
 
-            #print(map_layers)
+            dprint(map_layers)
             maps[counter].setLayers(map_layers)
     
     #pdf
     export_path=districtsModelerTempDir()
-    #print(export_path)
+    dprint(export_path)
     if os.path.exists(export_path):
-        export_path+='network_report.pdf'
-        #print(export_path)
+        # one file per run: an open PDF viewer locks the file, and an earlier report stays readable
+        export_path+='network_report_{}_{}_{}.pdf'.format(config['projectName'],config['versionName'],datetime.now().strftime('%Y%m%d_%H%M%S'))
+        dprint(export_path)
         export = QgsLayoutExporter(layout)
         export.exportToPdf(export_path, QgsLayoutExporter.PdfExportSettings())
 
@@ -704,7 +859,7 @@ def networkReport(dlg,plugin_dir,cur,config,main_dlg):
     if not osm_existed:
         try:
             project.removeMapLayer(layer_osm)
-        except:
+        except Exception:
             QgsMessageLog.logMessage(
                 traceback.format_exc(),
                 "Districts",
@@ -716,7 +871,7 @@ def setupCustomerDataSheet(config,plugin_dir,projectConfig):
     """Setup of the customer data sheet (RMB project) including button which generates a print layout and exports a pdf"""
     
     feature_layer=QgsProject.instance().mapLayersByName(tr('@default','customers'))[0] 
-    #print(feature_layer)
+    dprint(feature_layer)
     
     action_text="""from qgis.PyQt.QtGui import QFont, QColor, QPolygonF
 from qgis.PyQt.QtCore import QPointF, Qt
@@ -739,6 +894,7 @@ from districts.utility_functions.plots import *
 from districts.utility_functions.db import *
 from districts.utility_functions.files import *
 from districts.utility_functions.translations import *
+from districts.utility_functions.reports import textFormat, styleScaleBar
 
 
 import subprocess
@@ -750,15 +906,12 @@ from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
 
 # Get current project
 project = QgsProject.instance()
-plugin_dir = QgsApplication.qgisSettingsDirPath() + "python\\plugins\\districts"
+plugin_dir = os.path.join(QgsApplication.qgisSettingsDirPath(), "python", "plugins", "districts")
 manager = project.layoutManager()       
 projectName="{}"
 versionName="{}"
 srid={}
 config={}
-
-conn=dbConnect(config,True)
-cur=conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
 
 # Remove existing layout with the same name
 layouts_list = manager.printLayouts()
@@ -789,15 +942,14 @@ font_table = QFont("Arial", 10)
 # Add header project label
 label_project = QgsLayoutItemLabel(layout)
 label_project.setText(tr('@default',"project")+': ')
-label_project.setFont(font_header_label)
+label_project.setTextFormat(textFormat(font_header_label))
 label_project.adjustSizeToText()
 label_project.attemptMove(QgsLayoutPoint(20, 10, QgsUnitTypes.LayoutMillimeters))
 label_project.attemptResize(QgsLayoutSize(140, 15), True)
 
 project_ = QgsLayoutItemLabel(layout)
 project_.setText(projectName)
-project_.setFont(font_header)
-project_.setFontColor(QColor("gray"))
+project_.setTextFormat(textFormat(font_header, QColor("gray")))
 project_.adjustSizeToText()
 project_.attemptMove(QgsLayoutPoint(60, 10, QgsUnitTypes.LayoutMillimeters))
 project_.attemptResize(QgsLayoutSize(140, 15), True)
@@ -806,15 +958,14 @@ project_.attemptResize(QgsLayoutSize(140, 15), True)
 # Add header project label
 label_version = QgsLayoutItemLabel(layout)
 label_version.setText("Version: ")
-label_version.setFont(font_header_label)
+label_version.setTextFormat(textFormat(font_header_label))
 label_version.adjustSizeToText()
 label_version.attemptMove(QgsLayoutPoint(20, 18, QgsUnitTypes.LayoutMillimeters))
 label_version.attemptResize(QgsLayoutSize(140, 15), True)
 
 version = QgsLayoutItemLabel(layout)
 version.setText(versionName)
-version.setFont(font_header)
-version.setFontColor(QColor("gray"))
+version.setTextFormat(textFormat(font_header, QColor("gray")))
 version.adjustSizeToText()
 version.attemptMove(QgsLayoutPoint(60, 18, QgsUnitTypes.LayoutMillimeters))
 version.attemptResize(QgsLayoutSize(140, 15), True)
@@ -844,14 +995,10 @@ layout.addLayoutItem(layoutItemPolygon)
 # --------------map layers-------------------
 #load buildings layer
 buildings_layer=QgsProject.instance().mapLayersByName(tr('@default','buildings'))[0]
-#print('---buildings----')
-#print([% $x %])
-#print(QgsGeometry.fromWkt( 'POINT( [% $x %] [% $y %])' ))
 feats = []
 for building_feature in buildings_layer.getFeatures():
     if QgsGeometry.fromWkt( 'POINT( [% $x %] [% $y %])' ).within(building_feature.geometry()):
         feats.append(building_feature)
-#print(feats)
 
 layer_buildings_mem = QgsVectorLayer("Polygon?crs=epsg:"+str(srid), tr('@default',"buildings"), "memory")
 layer_buildings_data = layer_buildings_mem.dataProvider()
@@ -881,7 +1028,6 @@ feats = []
 for substation_feature in feature_layer.getFeatures():
     if QgsGeometry.fromWkt( 'POINT( [% $x %] [% $y %])' ).within(substation_feature.geometry()):
         feats.append(substation_feature)
-#print(feats)
 #Memory Layer erstellen und befüllen
 layer_customer_mem = QgsVectorLayer("Point?crs=epsg:"+str(srid), "substation", "memory")
 data_pr = layer_customer_mem.dataProvider()
@@ -903,7 +1049,6 @@ osm_layers = project.mapLayersByName('OpenStreetMap')
 if osm_layers:
     layer_osm = osm_layers[0]
     osm_existed=True
-    #print("OSM layer already exists")
 else:
     # Add OSM XYZ Tile layer
     osm_existed=False
@@ -911,14 +1056,19 @@ else:
     layer_osm = QgsRasterLayer(url, "OpenStreetMap", "wms")  # "wms" works for XYZ in QGIS 3.40
     if not layer_osm.isValid():
         pass
-        #print("Failed to load OSM layer")
     else:
         project.addMapLayer(layer_osm)
-        #print("OSM layer added")
 
-layer_network = project.mapLayersByName(tr('@default','lines'))[0]
-layer_ep = project.mapLayersByName(tr('@default','energy_plants'))[0]
-  
+def first_layer(name):
+    layers = project.mapLayersByName(name)
+    return layers[0] if layers else None
+
+# a layer removed from the map (or an OSM layer that could not be loaded) is left out of map and legend
+layer_network = first_layer(tr('@default','lines'))
+layer_ep = first_layer(tr('@default','energy_plants'))
+map_layers = [l for l in (layer_customer_mem, layer_ep, layer_network, layer_buildings_mem, layer_osm)
+              if l is not None and l.isValid() and project.mapLayer(l.id())]
+
 # ------------map-------------
 #Map
 map=QgsLayoutItemMap(layout)
@@ -938,11 +1088,8 @@ layout.addLayoutItem(map)
 
 # legend
 root = QgsLayerTree()
-root.addLayer(layer_customer_mem)
-root.addLayer(layer_ep)
-root.addLayer(layer_network)
-root.addLayer(layer_buildings_mem)
-root.addLayer(layer_osm)
+for map_layer in map_layers:
+    root.addLayer(map_layer)
 
 # Legenden-Objekt erstellen und hinzufügen (wie bisher)
 legend = QgsLayoutItemLegend(layout)
@@ -958,10 +1105,8 @@ legend.attemptMove(QgsLayoutPoint(138, 35, QgsUnitTypes.LayoutMillimeters))
 #Add scale bar    
 scale=QgsLayoutItemScaleBar(layout)
 scale.setStyle('Single Box')
-scale.setFont(QFont("Arial",15))
-scale.setFontColor(QColor("Black"))
 scale.setBackgroundEnabled(True)
-scale.setFillColor(QColor("Black"))
+styleScaleBar(scale)
 scale.applyDefaultSize(QgsUnitTypes.DistanceMeters)
 scale.setMapUnitsPerScaleBarUnit(1)
 scale.setNumberOfSegments(2)
@@ -980,12 +1125,11 @@ north.attemptMove(QgsLayoutPoint(25, 35, QgsUnitTypes.LayoutMillimeters))
 north.attemptResize(QgsLayoutSize(*[150,150], QgsUnitTypes.LayoutPixels))
 layout.addLayoutItem(north)
 
-map.setLayers([layer_customer_mem,layer_ep,layer_network,layer_buildings_mem,layer_osm])
+map.setLayers(map_layers)
   
 #title.setText(str(round([% $x %],1)) + " , " + str(round([% $y %],1)) + " SRID: 4326")  # Replace SRID if needed
 
 #------------attribute table--------------
-#print('------------attribute table--------------')
 # --- 1. DATEN VORBEREITEN ---
 layer = layer_customer_mem
 fields = layer.fields()
@@ -1087,12 +1231,16 @@ layout.setSelectedItem(frame)
 layout.refresh()
 
 #----simulation_results diagram-----------
-#print([%id%])
+# DB connection only for the plots: closed again, otherwise it stays open in the action namespace of QGIS
+conn=dbConnect(config,True)
 try:
+    cur=conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
     filenames=matplotlibPowerPlots(plugin_dir,config,cur,[%id%],feature_type='customer',show_plot=False,save_plot=True)
 except:
     filenames=[]
-#print(filenames)
+finally:
+    if conn:
+        conn.close()
 if filenames:
     # Polygon example
     polygon = QPolygonF()
@@ -1105,7 +1253,7 @@ if filenames:
     # Add title simulation results
     label_simulation_results = QgsLayoutItemLabel(layout)
     label_simulation_results.setText(tr('@default',"simulation_results"))
-    label_simulation_results.setFont(font_header_label)
+    label_simulation_results.setTextFormat(textFormat(font_header_label))
     label_simulation_results.adjustSizeToText()
     label_simulation_results.attemptMove(QgsLayoutPoint(20, needed_table_height+157, QgsUnitTypes.LayoutMillimeters))
     label_simulation_results.attemptResize(QgsLayoutSize(140, 15), True)
@@ -1113,41 +1261,46 @@ if filenames:
 
 layoutItemPolygon = QgsLayoutItemPolygon(polygon, layout)
 layout.addLayoutItem(layoutItemPolygon)
-picture_height=0
+max_picture_width=170  # content width between the 20mm and 190mm margins
+page_height=297
+page_margin=20
+current_page=0
+current_y=needed_table_height+165
 for filename in filenames:
-    #Create a layout picture item
-    picture = QgsLayoutItemPicture(layout)
-    # Set the image file path
-    picture.setPicturePath(filename+'.svg')
-    svg_width_mm, svg_height_mm = get_svg_size(filename+'.svg')
-    picture.attemptMove(QgsLayoutPoint(20, needed_table_height+165+picture_height))  # position in mm
+    if os.path.exists(filename):
+        #Create a layout picture item
+        picture = QgsLayoutItemPicture(layout)
+        # Set the image file path
+        picture.setPicturePath(filename)
+        svg_width_mm, svg_height_mm = get_svg_size(filename)
 
-    # Set size from SVG
-    if svg_width_mm and svg_height_mm:
-        scale = 0.8
-        if needed_table_height+165+picture_height+svg_height_mm * scale >297:
-        # Create a new page
+        # Scale SVG to the content width, keeping its aspect ratio
+        if svg_width_mm and svg_height_mm:
+            picture_width = max_picture_width
+            picture_height = svg_height_mm * picture_width / svg_width_mm
+        else:
+            # fallback size
+            picture_width = 80
+            picture_height = 50
+
+        if current_y+picture_height > page_height-page_margin:
+            # Create a new page and continue at its top
             new_page = QgsLayoutItemPage(layout)
-
-            # Optional: set size and orientation (default is A4 Portrait)
             new_page.setPageSize('A4', QgsLayoutItemPage.Orientation.Portrait)
             layout.pageCollection().addPage(new_page)
-        picture.attemptResize(QgsLayoutSize(svg_width_mm*scale, svg_height_mm*scale))
-        picture_height+=svg_height_mm * scale+5
-    else:
-        # fallback size
-        picture.attemptResize(QgsLayoutSize(80, 50))
-        picture_height+=55
-    #Set position and size (optional)
+            current_page += 1
+            current_y = page_margin
 
-    #Add picture to layout
-    layout.addLayoutItem(picture)
+        picture.attemptResize(QgsLayoutSize(picture_width, picture_height))
+        picture.attemptMove(QgsLayoutPoint(20, current_y), page=current_page)  # position in mm
+        current_y += picture_height+5
+
+        #Add picture to layout
+        layout.addLayoutItem(picture)
 
 export_path=districtsModelerTempDir()
-#print(export_path)
 if os.path.exists(export_path):
     export_path+='customer_'+str([%id%])+'_report.pdf'
-    #print(export_path)
     export = QgsLayoutExporter(layout)
     export.exportToPdf(export_path, QgsLayoutExporter.PdfExportSettings())
 
@@ -1162,7 +1315,7 @@ if not osm_existed:
 iface.mapCanvas().refresh()
 """.format(config['projectName'],config['versionName'],projectConfig['srid'],config) # nosec B608
 
-    #print(action_text)
+    dprint(action_text)
 
     helpAction = QgsAction(Qgis.AttributeActionType.GenericPython, tr('@default','customer_data_sheet'), action_text, None, capture=False, shortTitle=tr('@default','customer_data_sheet'), actionScopes={'Feature'})
     feature_layer.actions().addAction(helpAction)
@@ -1170,7 +1323,7 @@ iface.mapCanvas().refresh()
     form_config = feature_layer.editFormConfig()
 
     rootContainer = form_config.invisibleRootContainer()
-    #print(rootContainer)
+    dprint(rootContainer)
     editorAction = QgsAttributeEditorAction(helpAction, rootContainer)
     rootContainer.addChildElement(editorAction)
 

@@ -3,13 +3,14 @@ from qgis.PyQt.QtCore import QSettings
 from qgis.PyQt import QtCore
 from qgis.utils import iface
 
-from .translations import *
-from .compat import *
+from .compat import MessageCritical, MessageInfo
+from .translations import tr, tr_msg
 
 from datetime import datetime 
 from scipy.interpolate import interp1d
 import numpy as np
 import shutil
+import zipfile
 import time
 import os
 import ast
@@ -19,15 +20,16 @@ import ntpath
 import traceback
 
 
-import ast
 import operator as op
+from .debug_log import dprint
+from .ida_layout import DISTRICTS_VERSION, districtsVersion
 
 def checkSpecialCharacters(s):
     if re.search(r'[^a-zA-Z0-9\s()_]', s):
-        #print("Contains special characters")
+        dprint("Contains special characters")
         return True
     else:
-        #print("No special characters")
+        dprint("No special characters")
         return False
     
 operators = {
@@ -134,11 +136,11 @@ def checkToolPaths(config):
     if os.path.exists(os.path.join(config['pathDistricts'],'bin','districts.exe')):
         pathCheck['pathDistricts']=True
     else:
-        iface.messageBar().pushMessage("Info", "Please update your IDA Districts path!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please update your IDA Districts path!"), level=MessageInfo)
     if os.path.exists(config['pathProjects']):
         pathCheck['pathProjects']=True
     else:
-        iface.messageBar().pushMessage("Info", "Please update your project path!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please update your project path!"), level=MessageInfo)
 
     return pathCheck
     
@@ -166,12 +168,17 @@ def standardizePath(path: str, create_if_not_exists: bool = False,trailingBackSl
         
     return standardized
     
+POSTGRESQL_TOOLS = ('psql.exe', 'pg_dump.exe')
+
+def missingPostgresqlTools(pathPostgresql: str) -> list:
+    """the PostgreSQL client programs the plugin starts (projects, version copies) that are not in <pathPostgresql>\\bin"""
+    return [tool for tool in POSTGRESQL_TOOLS if not os.path.isfile(os.path.join(pathPostgresql or '', 'bin', tool))]
+
 def getIDAVersion(config):
     return config['ida_version']
     
 def getIDADistrictsVersion(config):
-    version=config['ida_districts_version'].split('.')
-    return version[0]+'.'+''.join(version[1:4])
+    return districtsVersion(config['ida_districts_version'])
     
 def getDistrictsModelerVersion(config):
     return config['districts_modeler_version']
@@ -205,8 +212,8 @@ def load_plugin_settings():
         "pathProjects": settings.value("pathProjects","C:\\projects\\"),
         "pathDistricts": settings.value("pathDistricts","C:\\Program Files (x86)\\IDA Districts\\"),
         "pathPostgresql": settings.value("pathPostgresql","C:\\Program Files\\PostgreSQL\\18\\"),
-        "districts_api_delay": settings.value("districts_api_delay","10"),
         "debug": settings.value("debug",False, type=bool),
+        "debug_console": settings.value("debug_console",False, type=bool),
         "autosave": settings.value("autosave", True, type=bool),
         "autosave_dt": settings.value("autosave_dt", "120"),
         "exportInvokedFeatures": settings.value("exportInvokedFeatures", False, type=bool),
@@ -215,27 +222,42 @@ def load_plugin_settings():
         #db
         "host": settings.value("host", "localhost"),
         "port": settings.value("port", "5432"),
-        "autosave": settings.value("autosave", False, type=bool),
         "auth_id": settings.value("auth_id", ""),
+        # API key of the AI assistant in the QGIS authentication database (OpenSpec ai-chat-panel D2)
+        "ai_auth_id": settings.value("ai_auth_id", ""),
         #project
         "projectName": settings.value("projectName",""),
         "versionName": settings.value("versionName",""),        
         "lastVersionName": settings.value("lastVersionName",""),      
         #versions
         "ida_version": '5.21801',
-        "ida_districts_version": '1.0.0.0',
+        "ida_districts_version": DISTRICTS_VERSION,
         "districts_modeler_version": '1.0.2.0'
     }
 
     settings.endGroup()
-    #print(config)
+    dprint(config)
     return config
     
+def long_path(path):
+    """path in the form Windows accepts beyond 260 characters (QGIS is not long-path aware); unchanged elsewhere."""
+    if os.name != 'nt' or path.startswith('\\\\?\\'):
+        return path
+    # the prefix switches off Windows' own normalisation: '/', '.' and a trailing '\' would be taken literally
+    path = os.path.abspath(path)
+    if path.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + path[2:]
+    return '\\\\?\\' + path
+
 def rmtree_long_path(dir):
+    dir=long_path(dir)
     if os.path.exists(dir) and os.path.isdir(dir):
-        if os.name == 'nt':
-            dir='\\\\?\\'+dir
         shutil.rmtree(dir)
+
+def extract_zip_long_path(filename, target_dir):
+    """Extract a zip archive; nested template folders of an exported project exceed 260 characters in the temp folder."""
+    with zipfile.ZipFile(filename, 'r') as zip_ref:
+        zip_ref.extractall(long_path(target_dir))
 
 def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_extensions=None, exclude_folders=None):
     # Set defaults
@@ -250,13 +272,18 @@ def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_exte
     exclude_extensions = [ext.lower() for ext in exclude_extensions]
     exclude_folders = [folder.lower() for folder in exclude_folders]
 
+    # os.walk skips a folder it cannot list without an error: a too long path would drop its files silently
+    src = long_path(src)
+    dst = long_path(dst)
+
     for root, dirs, files in os.walk(src):
         # Remove excluded directories from traversal
         dirs[:] = [d for d in dirs if d.lower() not in exclude_folders]
 
         # Compute destination directory path
         relative_dir = os.path.relpath(root, src)
-        destination_dir = os.path.join(dst, relative_dir)
+        # a long path takes the '.' of the top folder literally
+        destination_dir = dst if relative_dir == os.curdir else os.path.join(dst, relative_dir)
 
         try:
             # Ensure directory exists (this is what enables empty folder copying)
@@ -277,13 +304,6 @@ def copy_tree_filter_extensions_and_folders(src, dst, signals=None, exclude_exte
             destination_file_path = os.path.join(destination_dir, file)
 
             try:
-                # Windows long path handling
-                if os.name == 'nt':
-                    if not destination_file_path.startswith('\\\\?\\'):
-                        destination_file_path = '\\\\?\\' + os.path.abspath(destination_file_path)
-                    if not full_file_path.startswith('\\\\?\\'):
-                        full_file_path = '\\\\?\\' + os.path.abspath(full_file_path)
-
                 shutil.copy2(full_file_path, destination_file_path)
 
             except Exception as e:
@@ -308,7 +328,7 @@ def isNumber(input):
             return True
         else:
             return False
-    except:
+    except Exception:
         return False
         
 def interpolateTimeData(dt,file_data):
@@ -372,14 +392,14 @@ def isInt(str):
     try:
         int(str)
         return True
-    except:
+    except Exception:
         return False
 
 def isFloat(str):
     try:
         float(str)
         return True
-    except:
+    except Exception:
         return False 
 
 def strToDict(s: str) -> dict:
@@ -405,7 +425,7 @@ def strToDict(s: str) -> dict:
             return result
         else:
             return {}
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -418,7 +438,7 @@ def strToDict(s: str) -> dict:
         result = json.loads(s_clean)
         if isinstance(result, dict):
             return result
-    except:
+    except Exception:
         QgsMessageLog.logMessage(
             traceback.format_exc(),
             "Districts",
@@ -464,12 +484,12 @@ def checkString(my_string):
 
     #checking empty string
     if len(my_string)==0:
-        iface.messageBar().pushMessage("Error", "Please enter a name!", level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a name!"), level=MessageCritical)
         return False
 
     #start with a character
     if not my_string[0].isalpha():
-        iface.messageBar().pushMessage("Error", "Please start with an alphabetic character!", level=MessageCritical)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please start with an alphabetic character!"), level=MessageCritical)
         return False
         
     ok=True
@@ -489,7 +509,7 @@ def checkString(my_string):
         ok = False
         
     if not ok:
-        iface.messageBar().pushMessage("Info", "Please don`t use upper cases, white spaces or special characters in your name!", level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please don`t use upper cases, white spaces or special characters in your name!"), level=MessageInfo)
     
     return ok
     
@@ -499,11 +519,12 @@ def refreshMap():
     
 def zoomToLayer(layerName):
     """Zoom extends to layer with layerName"""
-    vLayer = QgsProject.instance().mapLayersByName(tr('@default',layerName))[0]
-    canvas = iface.mapCanvas()
-    extent = vLayer.extent()
-    canvas.setExtent(extent)
-    refreshMap()
+    vLayer = QgsProject.instance().mapLayersByName(tr('@default',layerName))
+    if vLayer:
+        canvas = iface.mapCanvas()
+        extent = vLayer[0].extent()
+        canvas.setExtent(extent)
+        refreshMap()
     
 def checkStringSize(str,limit):
     """check if the string size is within the limit """
@@ -572,7 +593,7 @@ def is_number(s):
     try:
         float(s)
         return True
-    except:
+    except Exception:
         return False
         
 def is_date(date):
@@ -583,7 +604,7 @@ def is_date(date):
             return True
         else:
             return False
-    except:
+    except Exception:
         return False
     
             

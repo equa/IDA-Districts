@@ -2,60 +2,64 @@ from qgis.utils import iface
 from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.core import QgsField, QgsProject, Qgis, QgsMessageLog
 from qgis.PyQt.QtCore import QVariant
-from .utility_functions.dialog import *
-from .utility_functions.topology import *
-from .utility_functions.db import *
-from .utility_functions.utility import *
+import psycopg2
+from .utility_functions.compat import MessageCritical, MessageInfo, MessageWarning
+from .utility_functions.db import getMaxIdSchema
+from .utility_functions.dialog import closeDialog
+from .utility_functions.topology import getLayerAttributesName
+from .utility_functions.translations import tr, tr_msg
+from .utility_functions.utility import isFloat, isInt, safe_eval, strToDict
 import math
 import copy
 import ast
 import traceback
+from .utility_functions.debug_log import dprint, debug_enabled
 
 
 def checkInputBundleEditorInput(mappedAttributesValues):
     #check input data pipe
     if not mappedAttributesValues['Pipe inner diameter, m']:
-        iface.messageBar().pushMessage("Error", "Please enter a pipe diameter!", level=MessageWarning)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a pipe diameter!"), level=MessageWarning)
         return False
     else:
         if not isFloat(mappedAttributesValues['Pipe inner diameter, m']):
-            iface.messageBar().pushMessage("Error", "Pipe diameter is not a number!", level=MessageWarning)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Pipe diameter is not a number!"), level=MessageWarning)
             return False
     if not mappedAttributesValues['Roughness, m']:
-        iface.messageBar().pushMessage("Error", "Please enter a pipe roughness factor!", level=MessageWarning)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a pipe roughness factor!"), level=MessageWarning)
         return False
     else:
         if not isFloat(mappedAttributesValues['Roughness, m']):
-            iface.messageBar().pushMessage("Error", "Pipe roughness is not a number!", level=MessageWarning)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Pipe roughness is not a number!"), level=MessageWarning)
             return False
     
     #check input pipe bundle
     if not mappedAttributesValues['Number of parallel pipes']:
-        iface.messageBar().pushMessage("Error", "Please enter a number of parallel pipes!", level=MessageWarning)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a number of parallel pipes!"), level=MessageWarning)
         return False
     else:
         if not isInt(mappedAttributesValues['Number of parallel pipes']):
-            iface.messageBar().pushMessage("Error", "Number of parallel pipes is not an integer number!", level=MessageWarning)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Number of parallel pipes is not an integer number!"), level=MessageWarning)
             return False
     if not mappedAttributesValues['Horizontal distance, m']:
-        iface.messageBar().pushMessage("Error", "Please enter a distance between pipes!", level=MessageWarning)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a distance between pipes!"), level=MessageWarning)
         return False
     else:
         if not isFloat(mappedAttributesValues['Horizontal distance, m']):
-            iface.messageBar().pushMessage("Error", "Distance between pipes is not a number!", level=MessageWarning)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Distance between pipes is not a number!"), level=MessageWarning)
             return False
     if not mappedAttributesValues['Depth, m']:
-        iface.messageBar().pushMessage("Error", "Please enter a depth below ground!", level=MessageWarning)
+        iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a depth below ground!"), level=MessageWarning)
         return False
     else:
         if not isFloat(mappedAttributesValues['Depth, m']):
-            iface.messageBar().pushMessage("Error", "Depth below ground is not a number!", level=MessageWarning)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Depth below ground is not a number!"), level=MessageWarning)
             return False   
     
     return True
         
 def generatePipebundleTyps(dlg_importNetworkTopologyFromLayer,dlg,layer,main):
-    #print(dlg.mappedAttributes)
+    dprint(dlg.mappedAttributes)
     sql=""
     main.cur=main.conn.cursor(cursor_factory = psycopg2.extras.RealDictCursor)
     pipes_dict={} #{str([innder diameter, roughness, {sequence: [material, thickness]}]): pipe_id}
@@ -77,11 +81,11 @@ SELECT  p.id::text, p.innerpipediameter::text, p.piperoughnessfactor::text, sub.
     FROM sub, pipes p
     WHERE sub.pipe_construction_id=p.pipe_construction_id
     ORDER BY p.id, sub.sequence DESC;"""
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         constr_layers=main.cur.fetchall()
         for constr_layer in constr_layers:
-            #print(constr_layer)
+            dprint(constr_layer)
             constr={constr_layer['sequence']:[constr_layer['constr'],constr_layer['thickness']]}|constr #add to begining of dict
             if constr_layer['sequence']==1:
                 pipes.append([constr_layer['innerpipediameter'],constr_layer['piperoughnessfactor'],constr])
@@ -93,35 +97,36 @@ SELECT  p.id::text, p.innerpipediameter::text, p.piperoughnessfactor::text, sub.
     FROM pipe_layers pl, materials m 
     WHERE m.id=pl.materialid
     ORDER BY pl.pipe_construction_id, pl.sequence DESC;"""
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         constr_layers=main.cur.fetchall()
 
         constr={}
         for constr_layer in constr_layers:
-            #print(constr_layer)
+            dprint(constr_layer)
             constr={constr_layer['sequence']:[constr_layer['name'],constr_layer['thickness']]}|constr #add to begining of dict
             if constr_layer['sequence']==1:
                 pipe_constrs.append(constr)
                 pipe_constrs_dict[str(constr)]= str(constr_layer['pipe_construction_id']) 
                 constr={}
-        #print(pipe_constrs)
-        #print(pipe_constrs_dict)
+        dprint(pipe_constrs)
+        dprint(pipe_constrs_dict)
         
         #get all pipe bundle types from DB
         sql="""SELECT sequence, pipe_id::text, x, y, ambient::text, pipe_bundle_type_id::text FROM bundle_pipes ORDER BY pipe_bundle_type_id, sequence DESC;"""
-        #print(sql)
+        dprint(sql)
         main.cur.execute(sql)
         exclude=False
         pipe_counter=0
         coord_list=[]
+        y_old=pipe_id_old=ambient_old=None
         for bundle_pipe in main.cur.fetchall():
-            #print(bundle_pipe)
+            dprint(bundle_pipe)
             coord_list.append([bundle_pipe['x'],bundle_pipe['y']])
             if pipe_counter!=0 and (y_old!=bundle_pipe['y'] or pipe_id_old!=bundle_pipe['pipe_id'] or ambient_old!=bundle_pipe['ambient']):
                 exclude=True
             if bundle_pipe['sequence']==1:
-                if exclude==False:
+                if not exclude:
                     #check if distance is constant between pipes
                     dist_old=-1
                     for coord in coord_list:
@@ -133,7 +138,7 @@ SELECT  p.id::text, p.innerpipediameter::text, p.piperoughnessfactor::text, sub.
                         if dist_old!=-1 and dist_old!=dist:
                             exclude=True
                         dist_old=dist
-                    if exclude==False:
+                    if not exclude:
                         pipe_bundles.append([bundle_pipe['pipe_id'],str(pipe_counter+1),str(dist_old),str(bundle_pipe['y']),bundle_pipe['ambient']])
                         pipe_bundles_dict[str([bundle_pipe['pipe_id'],str(pipe_counter+1),str(dist_old),str(bundle_pipe['y']),bundle_pipe['ambient']])]=bundle_pipe['pipe_bundle_type_id']
                     else:
@@ -159,10 +164,10 @@ TRUNCATE pipe_layers CASCADE;\n"""
     
     #Add field to layer if checkbox is checked
     if dlg.addPipeBundleTypeField.isChecked():
-        #print('add field to layer')
+        dprint('add field to layer')
         field_name=dlg.newFieldName.text()
         if field_name:
-            #print(field_name)
+            dprint(field_name)
             layer.startEditing()
             if field_name not in getLayerAttributesName(layer=layer):
                 layer.dataProvider().addAttributes( [ QgsField(field_name, QVariant.Int)])
@@ -170,7 +175,7 @@ TRUNCATE pipe_layers CASCADE;\n"""
                 layer.updateFields()                   
             bundle_idx=layer.fields().indexFromName(field_name)
         else:
-            iface.messageBar().pushMessage("Error", "Please enter a field name!", level=MessageWarning)
+            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Please enter a field name!"), level=MessageWarning)
             return False
     
     #loop over all features in layer
@@ -186,7 +191,7 @@ TRUNCATE pipe_layers CASCADE;\n"""
     for index,feature in enumerate(layer.getFeatures()):
         main.dlg.update_progress(int(index/feature_count))
         mappedAttributesValues=copy.deepcopy(dlg.mappedAttributes) #make a copy in order to lose reference
-        #print(feature)
+        dprint(feature)
         attributes=getLayerAttributesDict(feature,layer=layer)
         for mappedAttribute in dlg.mappedAttributes:
             if dlg.mappedAttributes[mappedAttribute]:              
@@ -202,7 +207,7 @@ TRUNCATE pipe_layers CASCADE;\n"""
                         for layer_constr in mappedAttributesValues['layer_constr']:
                             try:
                                 mappedAttributesValues['layer_constr'][layer_constr][1]=str(safe_eval(mappedAttributesValues['layer_constr'][layer_constr][1]))
-                            except:
+                            except Exception:
                                 QgsMessageLog.logMessage(
                                     traceback.format_exc(),
                                     "Districts",
@@ -215,7 +220,7 @@ TRUNCATE pipe_layers CASCADE;\n"""
                                 mappedAttributesValues[mappedAttribute]=dict[mappedAttributesValues[mappedAttribute].split('}')[1].strip()[1:-1].replace('"','').replace("'",'')]
                             else:
                                 mappedAttributesValues[mappedAttribute]=str(safe_eval(mappedAttributesValues[mappedAttribute]))
-                        except:
+                        except Exception:
                             QgsMessageLog.logMessage(
                                 traceback.format_exc(),
                                 "Districts",
@@ -227,18 +232,18 @@ TRUNCATE pipe_layers CASCADE;\n"""
             
         constr={}
         for seq in range(0,dlg.tableWidget_pipe.rowCount()):
-            #print(seq)
+            dprint(seq)
             constr[int(dlg.tableWidget_pipe.item(seq,0).text())]=[mappedAttributesValues['layer_constr'][str(seq+1)][0],mappedAttributesValues['layer_constr'][str(seq+1)][1]]
         feature_pipe=[mappedAttributesValues[dlg.pipe_bundle_type_attributes[0]],mappedAttributesValues[dlg.pipe_bundle_type_attributes[6]],constr]
             
         if constr not in pipe_constrs:
-            #print('**********Add pipe construction*********')
-            #print(constr)
+            dprint('**********Add pipe construction*********')
+            dprint(constr)
             constr_max_id+=1
             #add to pipe layers
             for seq in constr:
                 if not constr[seq][1]:
-                    iface.messageBar().pushMessage("Warning", "Please enter a construction layer thickness!", level=MessageWarning)
+                    iface.messageBar().pushMessage(tr_msg("Warning"), tr_msg("Please enter a construction layer thickness!"), level=MessageWarning)
                     return False
                 layer_max_id+=1
                 sql+="""INSERT INTO pipe_layers (id,pipe_construction_id,materialid,thickness,sequence) VALUES ({},{},{},{},{});\n""".format(# nosec B608
@@ -252,7 +257,7 @@ TRUNCATE pipe_layers CASCADE;\n"""
                 constr_max_id,str(constr).replace("'",'')) # nosec B608
              
         if feature_pipe not in pipes:
-            #print('**********Add pipe*********')
+            dprint('**********Add pipe*********')
             pipes_max_id+=1
             pipes.append(feature_pipe)
             pipes_dict[str(feature_pipe)]=str(pipes_max_id)
@@ -261,14 +266,14 @@ TRUNCATE pipe_layers CASCADE;\n"""
                 str(feature_pipe).replace("'",''),mappedAttributesValues[dlg.pipe_bundle_type_attributes[0]],mappedAttributesValues[dlg.pipe_bundle_type_attributes[6]],pipe_constrs_dict[str(constr)]) # nosec B608
             
 
-        #print(pipes_dict)
+        dprint(pipes_dict)
         feature_bundle=[pipes_dict[str(feature_pipe)],mappedAttributesValues[dlg.pipe_bundle_type_attributes[4]],mappedAttributesValues[dlg.pipe_bundle_type_attributes[2]],mappedAttributesValues[dlg.pipe_bundle_type_attributes[3]],mappedAttributesValues[dlg.pipe_bundle_type_attributes[5]]]
         
-        #print(feature_bundle)
-        #print(pipe_bundles)
+        dprint(feature_bundle)
+        dprint(pipe_bundles)
            
         if feature_bundle not in pipe_bundles:
-            #print('*****--*****Add bundle*****---****')
+            dprint('*****--*****Add bundle*****---****')
             pipe_bundles.append(feature_bundle)
             pipe_bundles_max_id+=1
             pipe_bundles_dict[str(feature_bundle)]=str(pipe_bundles_max_id)
@@ -283,18 +288,18 @@ TRUNCATE pipe_layers CASCADE;\n"""
                 sql+="""INSERT INTO bundle_pipes (id,pipe_bundle_type_id,sequence,pipe_id,x,y,ambient) VALUES ({},{},{},{},{},{},{});\n""".format( # nosec B608
                     bundle_pipes_max_id,pipe_bundles_max_id,seq,str(feature_bundle[0]),x,feature_bundle[3],feature_bundle[4]) # nosec B608
         if dlg.addPipeBundleTypeField.isChecked():
-            #print(pipe_bundles_dict)
-            #print(feature.id())
-            #print(pipe_bundles_dict[str(feature_bundle)])
-            #print(bundle_idx)
+            dprint(pipe_bundles_dict)
+            if debug_enabled(): dprint(feature.id())
+            if debug_enabled(): dprint(pipe_bundles_dict[str(feature_bundle)])
+            dprint(bundle_idx)
             layer.changeAttributeValue(feature.id(), bundle_idx, pipe_bundles_dict[str(feature_bundle)])
     if dlg_importNetworkTopologyFromLayer:
         dlg_importNetworkTopologyFromLayer.listWidget_layerAttributes.addItem(field_name)
     
-    #print(sql)
+    dprint(sql)
     main.cur.execute(sql)    
     layer.commitChanges()
-    main.dlg.statusMessage.setText('Pipe bundle types are added to the DB!')
+    main.dlg.statusMessage.setText(tr_msg('Pipe bundle types are added to the DB!'))
          
          
 def getDHCLayerNameByType(type,dlg):
@@ -315,10 +320,10 @@ def setLayerListAttributes(signal,list,dlg):
     layer=QgsProject.instance().mapLayersByName(tr('@default',signal))
     if layer:
         layer=layer[0]
-        #print(layer)
+        dprint(layer)
         attributes=layer.fields()
         attributes=[str(i.name()) for i in attributes]
-        #print(attributes)
+        dprint(attributes)
         list.addItems(attributes)
     
 def getImportLayer(dlg):
@@ -340,12 +345,12 @@ def getLayerAttributesDict(feature,layer=False,layerName=False):
         
 def importLayerToDb(type,dlg,main):
     """Import the mapped layer into lines"""
-    #print(type)
+    dprint(type)
     main.dlg.update_progress(0)
     layer_name=getDHCLayerNameByType(type,dlg)
-    #print(dlg.mappedAttributes)
+    dprint(dlg.mappedAttributes)
     layer=QgsProject.instance().mapLayersByName(dlg.selectLayer.currentText())
-    #print(layer)
+    dprint(layer)
     
     if main.conn:
         if main.config['versionName']:
@@ -355,15 +360,15 @@ def importLayerToDb(type,dlg,main):
                 layer=layer[0]
                 try:
                     layer_srid=layer.crs().authid().split(':')[1]            
-                    #print(layer_srid)
-                except:
-                    iface.messageBar().pushMessage("Info", "Please set a valid layer srid!", level=MessageWarning)
+                    dprint(layer_srid)
+                except Exception:
+                    iface.messageBar().pushMessage(tr_msg("Info"), tr_msg("Please set a valid layer srid!"), level=MessageWarning)
                     return False
 
                 generateId=False
                 #attribute names
                 attributes= [i for i in dlg.mappedAttributes if dlg.mappedAttributes[i]]
-                #print(attributes)
+                dprint(attributes)
                 
                 if dlg.rbtn_truncate.isChecked():
                     ids=[]
@@ -375,22 +380,22 @@ def importLayerToDb(type,dlg,main):
                     ids=[i['id'] for i in main.cur.fetchall()]
                 
                 #check if id is mapped
-                if not 'id' in attributes:
+                if 'id' not in attributes:
                     dlg_question = QMessageBox(dlg)
-                    dlg_question.setWindowTitle('Identifier is missing!')
-                    dlg_question.setText("""The id is not mapped in "{}". Do you want to use a serial id instead?""".format(layer_name))
+                    dlg_question.setWindowTitle(tr_msg('Identifier is missing!'))
+                    dlg_question.setText(tr_msg('The id is not mapped in "{}". Do you want to use a serial id instead?').format(layer_name))
                     dlg_question.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
                     dlg_question.setIcon(QMessageBox.Icon.Question)
                     button = dlg_question.exec()
 
                     if button == QMessageBox.StandardButton.Yes:
-                        #print("Use serial id")
+                        dprint("Use serial id")
                         if dlg.rbtn_truncate.isChecked():
                             generateId=1
                         else:
                             generateId=getMaxIdSchema(main.cur,layer_name,main.config['versionName'])+1
                     else:
-                        #print("Cancel!")
+                        dprint("Cancel!")
                         return False
                         
                 sql=""
@@ -405,15 +410,15 @@ def importLayerToDb(type,dlg,main):
                                 if attribute in dlg.mappedAttributes[mappedAttribute]:
                                     mappedAttributesValues[mappedAttribute]=mappedAttributesValues[mappedAttribute].replace('"'+attribute+'"',str(attributes[attribute]))
                     values=[]
-                    #print(attributes)
+                    dprint(attributes)
                     attributes=[attribute for attribute in mappedAttributesValues if mappedAttributesValues[attribute]]
-                    #print(attributes)
-                    #print(mappedAttributesValues)
+                    dprint(attributes)
+                    dprint(mappedAttributesValues)
                     for attribute in attributes:
-                        #print(attribute)
+                        dprint(attribute)
                         try:
                             values.append(str(safe_eval(mappedAttributesValues[attribute])))
-                        except:
+                        except Exception:
                             QgsMessageLog.logMessage(
                                 traceback.format_exc(),
                                 "Districts",
@@ -429,20 +434,20 @@ def importLayerToDb(type,dlg,main):
                         sql+="""INSERT INTO "{}".{} ({}) VALUES ({});\n""".format(main.config['versionName'],layer_name,','.join(attributes+['geom','id']),','.join(values)) # nosec B608
                     else:
                         if values[attributes.index('id')] in ids:
-                            iface.messageBar().pushMessage("Error", "Id: {} occurs twice in layer: {}!".format(str(values[attributes.index('id')]),layer), level=MessageWarning)
+                            iface.messageBar().pushMessage(tr_msg("Error"), tr_msg("Id: {} occurs twice in layer: {}!").format(str(values[attributes.index('id')]),layer), level=MessageWarning)
                             return False
                         else:
                             ids.append(values[attributes.index('id')])
                         sql+="""INSERT INTO "{}".{} ({}) VALUES ({});\n""".format(main.config['versionName'],layer_name,','.join(attributes+['geom']),','.join(values)) # nosec B608
                     i+=1
-                #print(sql)
+                dprint(sql)
                 main.cur.execute(sql)
                 main.dlg.update_progress(100)
-                main.dlg.statusMessage.setText(f'Import {type} layer compleded!')
+                main.dlg.statusMessage.setText(tr_msg('Import {} layer completed!').format(type))
                 closeDialog(dlg)
             else:
-                iface.messageBar().pushMessage("Info", tr('@default','no_layer_selected'), level=MessageInfo)
+                iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_layer_selected'), level=MessageInfo)
         else:
-            iface.messageBar().pushMessage("Info", tr('@default','no_version_loaded'), level=MessageInfo)
+            iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
     else:
-        iface.messageBar().pushMessage("Info", tr('@default','no_db_connection'), level=MessageInfo)
+        iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)

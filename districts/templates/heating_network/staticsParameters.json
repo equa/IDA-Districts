@@ -1,0 +1,18 @@
+{
+  "design_temperature_c": {
+    "value": 70,
+    "source": "template heating_network: highest supply set point of its plant templates (TBoilerSet 70 degC), rounded up to 5 K"
+  },
+  "laying_method": {
+    "value": 0,
+    "source": "template heating_network: cold laying, the design temperature is at most cold_laying_max_single_c"
+  },
+  "fatigue_operation": {
+    "value": 1,
+    "source": "template heating_network: constant supply set point; EN 13941-1:2019+A1:2021 6.7.2, Table 14 Note 1"
+  },
+  "tee_type": {
+    "value": 2,
+    "source": "to be confirmed: template heating_network, drawn collar as the prefabricated T-piece; EN 13941-1:2019+A1:2021 Table C.4"
+  }
+}
