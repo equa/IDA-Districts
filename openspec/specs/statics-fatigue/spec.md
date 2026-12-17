@@ -4,7 +4,7 @@
 Fatigue check B1 of rigid steel pipes after EN 13941-1:2019+A1:2021 (6.7, 7.2.3): load cycles from the simulated temperatures by rainflow count with Table 14 as the floor, the stress range of the cycle cooling -> reheat with the pressure range, S-N curves 1 and 2 and Miner's sum with γ_fat of the project class, results per element and per pipe. Created by archiving change statics-fatigue.
 ## Requirements
 ### Requirement: Load cycles
-The calculation SHALL give every steel pipe and carrier a number of equivalent full cycles N₀ at ΔT_ref = 110 K for the service life `fatigue_service_life_a` (EN 13941-1 6.7.2, eq. 70, m = 4). Where simulated temperatures exist (`line_s_temp$<seq>`, also `<table>_period<k>`), each segment's series SHALL be counted by rainflow (ASTM E1049, half cycles of the residue as 0.5) and N₀ per year = Σ nᵢ·(ΔTᵢ/110)⁴, scaled from the simulated hours to 8760 h; in a period run each week SHALL be counted on its own and weighted by the sum of its hours' weights (`periods.json`) divided by its hours. The segment with the largest N₀ SHALL govern the pipe; a twin pipe SHALL take the larger N₀ of its carriers. N₀ SHALL NOT be lower than Table 14 for the line type (`transmission_pipe` transmission, `service_pipe` house connection, every other type distribution): the lower end where a count exists, the upper end without simulation results; for a service life between 30 and 50 years the columns SHALL be interpolated linearly, below 30 years the 30-year column and above 50 years the 50-year column scaled with the years SHALL apply. The source of N₀ (simulation, Table 14 lower end, Table 14 upper end) SHALL be kept.
+The calculation SHALL give every steel pipe and carrier a number of equivalent full cycles N₀ at ΔT_ref = 110 K for the service life `fatigue_service_life_a` (EN 13941-1 6.7.2, eq. 70, m = 4). Where simulated temperatures exist (`line_s_temp$<seq>`, also `<table>_period<k>`), each segment's series SHALL be counted by rainflow (ASTM E1049, half cycles of the residue as 0.5) and N₀ per year = Σ nᵢ·(ΔTᵢ/110)⁴, scaled from the simulated hours to 8760 h; in a period run each week SHALL be counted on its own and weighted by the sum of its hours' weights (`periods.json`) divided by its hours. The segment with the largest N₀ SHALL govern the pipe; a twin pipe SHALL take the larger N₀ of its carriers. N₀ SHALL NOT be lower than Table 14 for the line type of the pipe's section (`transmission_pipe` transmission, `service_pipe` and `customer_pipe` house connection, every other type and no type distribution): the lower end where a count exists; without simulation results the upper end when `fatigue_operation` is 0 (unknown or fluctuating) and the lower end when it is 1 (continuous or low temperature, Table 14 Note 1). For a service life between 30 and 50 years the columns SHALL be interpolated linearly, below 30 years the 30-year column and above 50 years the 50-year column scaled with the years SHALL apply. The source of N₀ (simulation, Table 14 lower end, Table 14 upper end) SHALL be kept.
 
 #### Scenario: Rainflow count of a known series
 - **WHEN** the series −2, 1, −3, 5, −1, 3, −4, 4, −2 is counted
@@ -21,6 +21,18 @@ The calculation SHALL give every steel pipe and carrier a number of equivalent f
 #### Scenario: Period run
 - **WHEN** a period run has three weeks whose hours carry the weights 2000, 3000 and 3760
 - **THEN** each week's count is multiplied by its weight sum divided by 168 and the three are added for the year
+
+#### Scenario: Line type read from the model
+- **WHEN** a version has one section of type `customer_pipe`, one of `transmission_pipe` and one of `distribution_pipe`, no simulation results, `fatigue_operation` 0 and a service life of 30 years
+- **THEN** N₀ of their pipes is 2500, 250 and 500
+
+#### Scenario: Continuous operation without results
+- **WHEN** `fatigue_operation` is 1, no simulated temperatures exist and the service life is 30 years
+- **THEN** N₀ of a house connection is 1000, of a distribution pipe 250 and of a transmission pipe 100, each with the source "Table 14 lower end"
+
+#### Scenario: Operation with results
+- **WHEN** a distribution pipe's count gives 320 cycles and `fatigue_operation` is changed from 0 to 1
+- **THEN** N₀ is 320 with the source "simulation" in both cases
 
 ### Requirement: Fatigue stress range
 For each element and carrier of the two characteristic runs (lower and upper friction, action and material factors 1.0, EN 13941-1 7.2.3.1) the calculation SHALL take Δσ_a and Δσ_t, with the Annex C factors, between the end of the cooling and the end of the reheat, and the Tresca range max(|Δσ_a|, |Δσ_t|, |Δσ_a − Δσ_t|) over the fibres. The thermal range SHALL be scaled to 110 K by 110/ΔT_model, ΔT_model being the carrier's temperature difference between the two states. The hoop range of the pressure (simulated maximum minus minimum of |p|, without results the design pressure) with i_ap, and its axial part in a restrained pipe, SHALL be added in phase with the sign that gives the larger range, unscaled. The thermal part, the pressure part and ΔT_model SHALL be stored.
