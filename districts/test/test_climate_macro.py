@@ -137,6 +137,72 @@ def test_project_and_template_macros_written(tmp_path, monkeypatch):
     assert not (project / 'energy_plant_templates' / '3_gone').exists()
 
 
+def test_header_names_the_districts_version(tmp_path):
+    from districts.utility_functions import ida_layout
+    assert ida_layout.districtsVersion() == '1.1'
+    assert [ida_layout.districtsVersion(v) for v in ('1.0.0.0', '1.1.2.0', '2.0.0.1')] == ['1.0', '1.12', '2.001']
+    cm.writeClimateMacro(str(tmp_path), _climate(BROMMA), SETTINGS)
+    assert ':APP (DISTRICTS :VER 1.1))' in _objects(str(tmp_path))[0]
+
+
+def _installation(tmp_path):
+    climate = tmp_path / 'IDA Districts 1.1' / 'climate'
+    climate.mkdir(parents=True)
+    (climate / 'BROMMA.PRN').write_text('0 1 80 140 3 0 0\n', encoding='utf-8')
+    return str(tmp_path / 'IDA Districts 1.1') + os.sep
+
+
+def test_climate_file_of_the_installation(tmp_path):
+    ida = _installation(tmp_path)
+    installed = os.path.join(ida, 'climate', 'BROMMA.PRN')
+    # the path the IDA samples hold, the IDA prefix and the placeholder of the table default
+    for stored in ('C:\\Program Files (x86)\\No such IDA\\climate\\BROMMA.PRN', 'C:/No such IDA/climate/bromma.prn',
+                   'clim:BROMMA.PRN', '$districts_path$climate\\BROMMA.PRN', '$districts_path$\\climate\\BROMMA.PRN'):
+        assert os.path.normcase(cm.installedClimateFile(stored, ida)) == os.path.normcase(installed), stored
+    # a file that exists, a file outside a climate folder, a file the installation does not have, no installation
+    own = tmp_path / 'climate' / 'own.prn'
+    own.parent.mkdir()
+    own.write_text('x', encoding='utf-8')
+    for kept in (str(own), 'C:\\No such folder\\BROMMA.PRN', 'C:\\No such IDA\\climate\\ZURICH.PRN', 'clim:', '', None):
+        assert cm.installedClimateFile(kept, ida) is None, kept
+    assert cm.installedClimateFile('clim:BROMMA.PRN', '') is None
+
+
+class _ClimateTable:
+    """the version's climate table for useInstalledClimateFile"""
+
+    def __init__(self, file_name, columns=('id', 'name', 'file_name')):
+        self.file_name, self.columns, self.rows, self.updates = file_name, columns, [], []
+
+    def execute(self, sql, args=None):
+        if 'information_schema' in sql:
+            self.rows = [{'column_name': c, 'data_type': 'text', 'column_default': None} for c in self.columns]
+        elif sql.startswith('UPDATE'):
+            self.updates.append(args)
+            self.file_name = args[0]
+        else:
+            self.rows = [{'file_name': self.file_name}]
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+
+def test_version_load_takes_the_installed_climate_file(tmp_path):
+    from districts import upgrade
+    ida = _installation(tmp_path)
+    config = {'versionName': 'base1', 'pathDistricts': ida}
+    stored = 'C:\\Program Files (x86)\\No such IDA\\climate\\BROMMA.PRN'
+    cur = _ClimateTable(stored)
+    path = upgrade.useInstalledClimateFile(cur, config)
+    assert os.path.isfile(path) and cur.updates == [(path, stored)]
+    # a second load changes nothing; neither does a version without the table
+    assert upgrade.useInstalledClimateFile(cur, config) is None and len(cur.updates) == 1
+    assert upgrade.useInstalledClimateFile(_ClimateTable(stored, columns=()), config) is None
+
+
 def test_every_parent_defines_the_shading_data():
     """the macro's schedule reads the schedule data "Shading" from its parent document"""
     for module in ('invoke_network.py', 'supervisory_control.py', os.path.join('utility_functions', 'templateFiles.py')):

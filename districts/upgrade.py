@@ -1,7 +1,11 @@
 #upgrade functions in order to use "old" projects within newer versions of the Districts Modeler
 
+from qgis.core import QgsMessageLog
+
 from .utility_functions.db import getDBColumnInfo, ensureMaterialMechanicalColumns, ensurePipeSeriesTables, ensurePipeTwinColumns
 from .ai.access import ensureAiSettingsTable
+from .utility_functions.climate_macro import installedClimateFile
+from .utility_functions.compat import MessageInfo
 from .utility_functions.debug_log import dprint
 from .utility_functions.economic_data import dropBundleCostColumns, ensureEconomicTables, ensurePipeCostColumns
 from .utility_functions.feature_boundaries import ensureBoundaryColumns
@@ -34,7 +38,22 @@ def upgradeVersionDB(cur,config):
     upgradeProjectDB(cur)
     #loops and mean fluid temperature of the start state per collector line (empty = the resource's default)
     ensureLineColumns(cur,config['versionName'])
+    useInstalledClimateFile(cur,config)
     dprint('--upgrade finished--')
+
+def useInstalledClimateFile(cur,config):
+    """The version's climate file taken from the climate folder of the IDA Districts installation of this PC when the
+    stored path names the climate folder of another installation directory (the IDA samples hold the default one).
+    Returns the new path, None when the row stays."""
+    if 'file_name' not in getDBColumnInfo(cur,config['versionName'],'climate'):
+        return None
+    cur.execute('SELECT file_name FROM "{}".climate LIMIT 1;'.format(config['versionName'])) # nosec B608
+    row=cur.fetchone()
+    path=installedClimateFile(row['file_name'],config.get('pathDistricts')) if row else None
+    if path:
+        cur.execute('UPDATE "{}".climate SET file_name = %s WHERE file_name = %s;'.format(config['versionName']),(path,row['file_name'])) # nosec B608
+        QgsMessageLog.logMessage('climate file of version {}: {} -> {}'.format(config['versionName'],row['file_name'],path),"Districts",MessageInfo)
+    return path
 
 #upgrade project DB table structure (schema public)
 def upgradeProjectDB(cur):

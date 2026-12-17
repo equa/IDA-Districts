@@ -22,6 +22,7 @@ import traceback
 
 import operator as op
 from .debug_log import dprint
+from .ida_layout import DISTRICTS_VERSION, districtsVersion
 
 def checkSpecialCharacters(s):
     if re.search(r'[^a-zA-Z0-9\s()_]', s):
@@ -177,8 +178,7 @@ def getIDAVersion(config):
     return config['ida_version']
     
 def getIDADistrictsVersion(config):
-    version=config['ida_districts_version'].split('.')
-    return version[0]+'.'+''.join(version[1:4])
+    return districtsVersion(config['ida_districts_version'])
     
 def getDistrictsModelerVersion(config):
     return config['districts_modeler_version']
@@ -231,7 +231,7 @@ def load_plugin_settings():
         "lastVersionName": settings.value("lastVersionName",""),      
         #versions
         "ida_version": '5.21801',
-        "ida_districts_version": '1.0.0.0',
+        "ida_districts_version": DISTRICTS_VERSION,
         "districts_modeler_version": '1.0.2.0'
     }
 

@@ -138,6 +138,12 @@ say what each git command does before you run it.
   into the project's `climate\climate` and every template folder at each network build, the climate dialog and before
   a template opens; networks and the supervisory model copy the project's macro. No climate macro files are shipped;
   names read elsewhere (`climate_processor`, `vel`, `ISolar`, `TGround`, `TDuct`, `IGlob`, `albedo`) must stay.
+  A stored climate path that names the climate folder of another IDA installation directory (the IDA samples hold the
+  default one) is replaced at every version load (`upgrade.useInstalledClimateFile`, `installedClimateFile`) by the
+  file of `<pathDistricts>\climate`, only when the stored file is missing and the installed one exists.
+- IDA Districts version of the built files: `ida_layout.DISTRICTS_VERSION` (1.1), written as `:APP (DISTRICTS :VER
+  1.1)` through `getIDADistrictsVersion` / `districtsVersion`; the shipped template files keep the version they were
+  saved with.
 - Plant supply KPIs (change result-ui-fixes): the plant sensor `Qsup_ep` in `outputs.py` has the gain -1 of the heat
   balance (IDA: heat into the network positive), so `Qsup_heat_ep` is heat fed in and `Qsup_cold_ep` heat taken out;
   `versions/<version>/kpi_convention.json` (`writeKpiConvention`/`loadKpiConvention`, files.py) marks the build, and

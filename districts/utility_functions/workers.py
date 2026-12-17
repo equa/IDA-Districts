@@ -465,6 +465,7 @@ CREATE EXTENSION IF NOT EXISTS postgis_topology WITH SCHEMA topology;"""
                     filedata=readFileToString(self.plugin_dir+"\\DB_versionTablesDefault.txt")
                     filedata = filedata.replace("$srid$", self.projectConfig['srid'])
                     filedata = filedata.replace("$plugins_path$", self.plugin_dir)
+                    filedata = filedata.replace("$districts_path$", self.config['pathDistricts'])
                     for version in self.versionNames:
                         newdata = filedata.replace("$versionName$", self.config['versionName'])   
                         dprint(newdata)
