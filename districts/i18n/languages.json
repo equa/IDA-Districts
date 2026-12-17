@@ -1,5 +1,6 @@
 {
   "en": {"name": "English", "status": "source", "reviewer": null, "date": null},
   "de": {"name": "Deutsch", "status": "reviewed", "reviewer": "EQUA", "date": null},
-  "sv": {"name": "Svenska", "status": "draft", "reviewer": null, "date": null}
+  "sv": {"name": "Svenska", "status": "draft", "reviewer": null, "date": null},
+  "uk": {"name": "Українська", "status": "draft", "reviewer": null, "date": null}
 }

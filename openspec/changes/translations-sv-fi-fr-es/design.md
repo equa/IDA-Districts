@@ -88,6 +88,15 @@ English and the German, with the glossary in the prompt, by scripts in the sessi
 `.ts` with `xml.etree` (no hand edits of the XML); `lrelease` compiles each file. Entries keep `type="unfinished"`
 like the German, so the files can be compared with `districts_de.ts`.
 
+**D8 – Ukrainian.** Added on its own between the batches, as in D1 and D7 (`districts_uk.ts`, `uk_UA`, the entries
+of `districts_sv.ts`): the glossary gets a column UK and a style row (*ви*, infinitive buttons, orthography of
+2019, apostrophe U+2019). Ukrainian has three plural forms and the texts have no plural handling (`{}` filled by
+`format`), so a text with a number is phrased to fit any number ("Видалено труб: {}"). Units stay Latin as in the
+source, since the reports and the IDA files use them. It does not wait for the Swedish review: its terms are
+independent of the Swedish ones; a later change of an English term reaches it through the glossary like the
+other languages.
+*Alternative:* Qt plural forms (`%n`) – would need every message with a count rewritten in the sources.
+
 ## Risks / Trade-offs
 
 - [Wrong or unusual technical terms] → glossary from the standards and QGIS (D4), the Swedish review before three

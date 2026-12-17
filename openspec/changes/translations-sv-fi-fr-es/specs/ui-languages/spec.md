@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: User interface languages
-The plugin SHALL provide its user interface in English, German, Swedish, Finnish, French and Spanish: the `tr_msg` messages, the texts of the `@default` keys and the dialog texts. The language SHALL be chosen by the first two letters of QGIS's locale setting (`locale/userLocale`); regional variants SHALL use the file of their language. `i18n/languages.json` SHALL list every language with a status `source`, `reviewed` or `draft`, and for a reviewed language its reviewer and date.
+The plugin SHALL provide its user interface in English, German, Swedish, Finnish, French, Spanish and Ukrainian: the `tr_msg` messages, the texts of the `@default` keys and the dialog texts. The language SHALL be chosen by the first two letters of QGIS's locale setting (`locale/userLocale`); regional variants SHALL use the file of their language. `i18n/languages.json` SHALL list every language with a status `source`, `reviewed` or `draft`, and for a reviewed language its reviewer and date.
 
 #### Scenario: Swedish QGIS
 - **WHEN** QGIS runs with the locale `sv_SE` and the plugin loads
 - **THEN** the message "Simulation finished" is shown in Swedish and the dialogs show Swedish labels
+
+#### Scenario: Ukrainian QGIS
+- **WHEN** QGIS runs with the locale `uk_UA` and the plugin loads
+- **THEN** the message "Simulation finished" is shown in Ukrainian and the dialogs show Ukrainian labels
 
 #### Scenario: Regional variant
 - **WHEN** QGIS runs with the locale `fr_CH`

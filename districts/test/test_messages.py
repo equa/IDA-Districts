@@ -24,6 +24,7 @@ SAMPLES = {
     'fi': {'Simulation finished': 'Simulointi valmis', 'Error': 'Virhe'},
     'fr': {'Simulation finished': 'Simulation terminée', 'Error': 'Erreur'},
     'es': {'Simulation finished': 'Simulación finalizada', 'Error': 'Error'},
+    'uk': {'Simulation finished': 'Симуляцію завершено', 'Error': 'Помилка'},
 }
 
 VOID_TAGS = {'br', 'hr', 'img', 'meta', 'input', 'col', 'area', 'base', 'link', 'wbr'}

@@ -19,6 +19,8 @@ wording exists only in `districts_en.qm`, which is loaded for English only.
 - The message tests are strict for every language of `languages.json`: a `tr_msg` text, an entry of
   `districts_en.ts` or a placeholder missing in one language fails. **BREAKING** for development: a change that
   adds a user text adds it in six files (de, en where needed, sv, fi, fr, es).
+- Ukrainian (`i18n/districts_uk.ts` and `.qm`, `uk_UA`) as a fifth language, a draft like the others. It was
+  asked for while batch 2 waited for the Swedish review and is delivered on its own, with its glossary column.
 - Delivered in two batches of this change: infrastructure, glossary and Swedish first; after the Swedish review
   and the glossary corrections, Finnish, French and Spanish.
 

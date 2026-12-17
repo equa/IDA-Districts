@@ -30,6 +30,7 @@ def names(files):
 def test_language_code():
     assert languageCode('sv_SE') == 'sv'
     assert languageCode('fr_CH') == 'fr'
+    assert languageCode('uk_UA') == 'uk'
     assert languageCode('') == 'en'
     assert languageCode(None) == 'en'
 

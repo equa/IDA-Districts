@@ -45,3 +45,13 @@
 
 - [ ] 7.1 Local: from districts/, the QGIS Python runs `-m pytest -m "not ida"` and it passes, including test_static_mypy.py, test_messages.py and test_ui_languages.py
 - [ ] 7.2 CI: commit, push to dev, watch the plugin-tests run (`gh run watch`) until both QGIS jobs pass
+
+## 8. Ukrainian (on its own, before batch 2)
+
+- [x] 8.1 `i18n/glossary.md`: column UK in both term tables, style row and review points for Ukrainian (D8)
+- [x] 8.2 `districts_uk.ts` (`uk_UA`) written as in 4.2 from the entries of `districts_sv.ts`, compiled, added to `languages.json` as `draft`
+- [x] 8.3 `test_messages.py`: sample texts for `uk`; the tests of section 3 pass for Ukrainian
+- [x] 8.4 README languages table, `openspec/config.yaml` translation rule names `uk`
+- [ ] 8.5 Visual check of the main tabs and the long info texts in Ukrainian (QGIS locale `uk`); cut texts shortened in the translation
+- [ ] 8.6 CI: commit, push to dev, watch the plugin-tests run until both QGIS jobs pass
+- [ ] 8.7 Ukrainian review by a native speaker: corrections applied to the glossary and to every affected entry; `uk` set to `reviewed` with reviewer and date

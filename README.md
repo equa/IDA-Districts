@@ -178,6 +178,7 @@ language lacks, and every language without a translation, are shown in English.
 | English | source | | |
 | Deutsch | reviewed | EQUA | |
 | Svenska | draft | | |
+| Українська | draft | | |
 
 A draft is a translation that a native speaker has not reviewed yet; the plugin says so once when it starts in that
 language. Please report wrong or unclear texts to districts.support@equa.se or on the wiki page
