@@ -1,6 +1,7 @@
 # coding=utf-8
 """Style of the lines by the inner pipe diameter (stylePipeDiameter) and by the difference to the parent version,
-on a memory layer with a fake DB cursor (no DB needed)."""
+on a memory layer with a fake DB cursor (no DB needed). The partners in the parent version are matched by geometry
+(version_comparison.parentDiameterSql, tested with the DB in test_version_comparison.py); the fake returns them."""
 import pytest
 from qgis.core import (
     QgsExpression, QgsExpressionContext, QgsExpressionContextUtils, QgsFeature, QgsProject, QgsVectorLayer,
@@ -12,7 +13,7 @@ from districts.utility_functions.translations import tr
 
 # pipe_bundle_type_id -> inner diameter [m] (sequence 1), bundle 3 has no pipe in sequence 1
 BUNDLES = {1: 0.05, 2: 0.08}
-# line id -> (pipe bundle of the version, inner diameter in the parent version)
+# line id -> (pipe bundle of the version, inner diameter of its partner line in the parent version)
 LINES = {1: (1, 0.05), 2: (2, 0.05), 3: (1, 0.0703), 4: (1, None), 5: (None, 0.05), 6: (3, 0.05), 7: (2, 0.0703)}
 EXPECTED = {1: 0, 2: 300, 3: -203, 4: 'no_parent', 5: 'no_pipe', 6: 'no_pipe', 7: 97}
 
@@ -24,7 +25,7 @@ class FakeCursor:
 
     def fetchall(self):
         if '.lines' in self.sql:
-            assert '"parent1".lines' in self.sql
+            assert '"parent1".lines' in self.sql and '"child1".lines' in self.sql and 'ST_DWithin' in self.sql
             return [{'id': i, 'd': d} for i, (_, d) in LINES.items() if d is not None]
         return [{'pipe_bundle_type_id': b, 'd': d} for b, d in BUNDLES.items()]
 
@@ -78,7 +79,7 @@ def test_diameter(lines_layer):
 
 
 def test_difference_to_parent_version(lines_layer):
-    assert stylePipeDiameter(FakeCursor(), show_labels=True, ramp_name='RdBu', invert_ramp=True, compare_version='parent1')
+    assert stylePipeDiameter(FakeCursor(), show_labels=True, ramp_name='RdBu', invert_ramp=True, compare_version='parent1', version='child1')
     renderer = lines_layer.renderer()
     values = evaluate(lines_layer, renderer.classAttribute())
     assert values == EXPECTED
@@ -104,6 +105,6 @@ def test_difference_to_parent_version(lines_layer):
 def test_parent_version_without_pipes(lines_layer, monkeypatch):
     for i in list(LINES):
         monkeypatch.setitem(LINES, i, (LINES[i][0], None))
-    assert stylePipeDiameter(FakeCursor(), compare_version='parent1')
+    assert stylePipeDiameter(FakeCursor(), compare_version='parent1', version='child1')
     values = evaluate(lines_layer, lines_layer.renderer().classAttribute())
     assert set(values.values()) == {'no_parent', 'no_pipe'}

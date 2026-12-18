@@ -1155,6 +1155,21 @@ class Districts:
         self.dlg_staticsResults=StaticsResultsDialog(self)
         self.dlg_staticsResults.show()
 
+    def showCompareVersions(self):
+        """Opens the comparison of the loaded version with its ancestors (OpenSpec change version-comparison)."""
+        if not self.conn:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_db_connection'), level=MessageInfo)
+            return
+        if not self.config['versionName']:
+            self.iface.messageBar().pushMessage(tr_msg("Info"), tr('@default','no_version_loaded'), level=MessageInfo)
+            return
+        from .version_comparison_dialog import VersionComparisonDialog
+        previous=getattr(self,'dlg_compareVersions',None)
+        if previous is not None:
+            previous.close()
+        self.dlg_compareVersions=VersionComparisonDialog(self)
+        self.dlg_compareVersions.show()
+
     def showPipePotential(self):
         """Opens the pipe potential dialog of the loaded version (OpenSpec change pipe-potential)."""
         if not self.conn:
@@ -1893,6 +1908,7 @@ class Districts:
             self.dlg.btn_statics_model.clicked.connect(lambda: self.buildStaticsModel())
             self.dlg.btn_statics_calculate.clicked.connect(lambda: self.calculateStatics())
             self.dlg.btn_statics_results.clicked.connect(lambda: self.showStaticsResults())
+            self.dlg.btn_compareVersions.clicked.connect(lambda: self.showCompareVersions())
             self.dlg.btn_economic_scenarios.clicked.connect(lambda: self.manageEconomicScenarios())
             self.dlg.btn_manageCustomerTemplates.clicked.connect(lambda: self.manageTemplates('customer'))
             self.dlg.btn_manageEnergyPlantTemplates.clicked.connect(lambda: self.manageTemplates('energy_plant'))

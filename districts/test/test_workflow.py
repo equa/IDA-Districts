@@ -936,15 +936,16 @@ class TestWorkflow:
         assert isinstance(layer.renderer(), QgsCategorizedSymbolRenderer)
         assert all(c.label().startswith('d_i') for c in layer.renderer().categories()[:-1])
 
-        # parent version: the lines of the version, one line without pipe bundle
+        # parent version: the lines of the version under other ids (matched by geometry), one line without pipe bundle
         parent = version + '_parent'
         plugin.cur.execute('SELECT id, id_base FROM public.versionhandling WHERE name = %s;', (version,))
         row = plugin.cur.fetchone()
         plugin.cur.execute('SELECT min(id) AS id FROM "{}".lines;'.format(version))  # nosec B608
         lid = plugin.cur.fetchone()['id']
         try:
-            plugin.cur.execute('CREATE SCHEMA "{p}"; CREATE TABLE "{p}".lines AS SELECT id, pipe_bundle_type_id FROM "{v}".lines;'.format(p=parent, v=version))  # nosec B608
-            plugin.cur.execute('UPDATE "{}".lines SET pipe_bundle_type_id = NULL WHERE id = {};'.format(parent, lid))  # nosec B608
+            plugin.cur.execute('CREATE SCHEMA "{p}"; CREATE TABLE "{p}".lines AS SELECT id + 100000 AS id, geom, network, pipe_bundle_type_id '
+                               'FROM "{v}".lines;'.format(p=parent, v=version))  # nosec B608
+            plugin.cur.execute('UPDATE "{}".lines SET pipe_bundle_type_id = NULL WHERE id = {};'.format(parent, lid + 100000))  # nosec B608
             plugin.cur.execute("INSERT INTO public.versionhandling (name, id_base, description) VALUES (%s, 0, '') RETURNING id;", (parent,))
             plugin.cur.execute('UPDATE public.versionhandling SET id_base = %s WHERE id = %s;', (plugin.cur.fetchone()['id'], row['id']))
 

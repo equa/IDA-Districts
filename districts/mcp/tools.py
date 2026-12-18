@@ -904,3 +904,16 @@ def versionKpisTool(ctx, args):
 def compareVersionsTool(ctx, args):
     from ..utility_functions.version_kpis import compareVersions
     return compareVersions(kpisOf(ctx, args['a'], args.get('scenario_id')), kpisOf(ctx, args['b'], args.get('scenario_id')))
+
+
+@tool('compare_version_chain', 'A version compared with its ancestors back to ancestor (default: its parent version), lines by geometry (ids '
+      'change when the topology is rebuilt): per version the network length, the trench, customers and plants added and removed, the '
+      'connected load added, the results basis, the heat delivered and the NPV with the scenario and the loaded version\'s NPV inputs, each '
+      'version as its own network. Takes several seconds per version.',
+      dict(VERSION, ancestor={'type': 'string', 'description': 'oldest version of the comparison (default: the parent version)'}, **SCENARIO))
+def compareVersionChainTool(ctx, args):
+    from ..utility_functions import version_comparison as vc
+    from ..version_comparison_dialog import npvInputs
+    config = ctx.config(args.get('version'))
+    with ctx.cursor(config) as cur:
+        return vc.chainComparison(cur, config, ctx.plugin.plugin_dir, args.get('ancestor'), args.get('scenario_id'), npvInputs)

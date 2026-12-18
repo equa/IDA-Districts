@@ -3815,6 +3815,10 @@ li.checked::marker { content: "\2612"; }
             <translation type="unfinished">Результати розрахунку на міцність (бета): шари результатів на карті (обвідна або один крок навантаження), найбільш навантажені труби, зауваження та компенсаційні подушки</translation>
         </message>
         <message>
+            <source>tooltip_compare_versions</source>
+            <translation type="unfinished">Порівняти версії: розширення мережі, нові, видалені й змінені споживачі та енергоджерела, різниці результатів і NPV завантаженої версії та її батьківських версій</translation>
+        </message>
+        <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
             <source>pipe_potential</source>
             <translation type="unfinished">Потенціал трубопроводів</translation>
@@ -14367,6 +14371,366 @@ Run it here, or on a copy (a new child version {}_ai&lt;k&gt;, loaded in its pla
         <message>
             <source>Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.</source>
             <translation>Бета-функція: розрахунок труб на міцність ще перевіряється. Перевірте результати незалежно, перш ніж використовувати їх для проєктування.</translation>
+        </message>
+        <message>
+            <source>the result table is not in both versions</source>
+            <translation>таблиці результатів немає в обох версіях</translation>
+        </message>
+        <message>
+            <source>Compare versions</source>
+            <translation>Порівняти версії</translation>
+        </message>
+        <message>
+            <source>Compare back to</source>
+            <translation>Порівнювати до</translation>
+        </message>
+        <message>
+            <source>A line piece within this distance of a line of an older version (same network) counts as already there.</source>
+            <translation>Ділянка трубопроводу на цій відстані від трубопроводу старішої версії (та сама мережа) вважається вже наявною.</translation>
+        </message>
+        <message>
+            <source>A customer or plant within this distance of one of an older version counts as the same.</source>
+            <translation>Споживач або енергоджерело на цій відстані від об’єкта старішої версії вважається тим самим.</translation>
+        </message>
+        <message>
+            <source>Match tolerance</source>
+            <translation>Допуск зіставлення</translation>
+        </message>
+        <message>
+            <source>Compares the versions and replaces the layer group &quot;Version comparison&quot;; nothing is written to the database.</source>
+            <translation>Порівнює версії та замінює групу шарів &quot;Version comparison&quot;; у базу даних нічого не записується.</translation>
+        </message>
+        <message>
+            <source>Map</source>
+            <translation>Карта</translation>
+        </message>
+        <message>
+            <source>HTML report of the last comparison: the versions, the tolerances, the table and the new, removed and changed elements</source>
+            <translation>HTML-звіт останнього порівняння: версії, допуски, таблиця та нові, видалені й змінені елементи</translation>
+        </message>
+        <message>
+            <source>The version the changed elements and the result differences of the loaded version refer to.</source>
+            <translation>Версія, до якої належать змінені елементи та різниці результатів завантаженої версії.</translation>
+        </message>
+        <message>
+            <source>Changes and results against</source>
+            <translation>Зміни та результати відносно</translation>
+        </message>
+        <message>
+            <source>Pipe sequence for Δd</source>
+            <translation>Послідовність труби для Δd</translation>
+        </message>
+        <message>
+            <source>Result quantity</source>
+            <translation>Величина результату</translation>
+        </message>
+        <message>
+            <source>Statistic over the simulated time</source>
+            <translation>Статистика за змодельований час</translation>
+        </message>
+        <message>
+            <source>Update changes and results</source>
+            <translation>Оновити зміни та результати</translation>
+        </message>
+        <message>
+            <source>Recomputes only the changed elements and the result differences, not the comparison of the lines.</source>
+            <translation>Перераховує лише змінені елементи та різниці результатів, а не порівняння трубопроводів.</translation>
+        </message>
+        <message>
+            <source>Generation</source>
+            <translation>Покоління</translation>
+        </message>
+        <message>
+            <source>Network length (m)</source>
+            <translation>Довжина мережі (m)</translation>
+        </message>
+        <message>
+            <source>Trench added (m)</source>
+            <translation>Додано траншеї (m)</translation>
+        </message>
+        <message>
+            <source>Trench removed (m)</source>
+            <translation>Видалено траншеї (m)</translation>
+        </message>
+        <message>
+            <source>Customers added</source>
+            <translation>Додано споживачів</translation>
+        </message>
+        <message>
+            <source>Customers removed</source>
+            <translation>Видалено споживачів</translation>
+        </message>
+        <message>
+            <source>Plants added</source>
+            <translation>Додано енергоджерел</translation>
+        </message>
+        <message>
+            <source>Plants removed</source>
+            <translation>Видалено енергоджерел</translation>
+        </message>
+        <message>
+            <source>Connected load added (kW)</source>
+            <translation>Додано приєднане навантаження (kW)</translation>
+        </message>
+        <message>
+            <source>Heat delivered (MWh)</source>
+            <translation>Поставлена теплота (MWh)</translation>
+        </message>
+        <message>
+            <source>Net present value (€)</source>
+            <translation>Чиста приведена вартість (€)</translation>
+        </message>
+        <message>
+            <source>(none)</source>
+            <translation>(немає)</translation>
+        </message>
+        <message>
+            <source>Comparing ...</source>
+            <translation>Порівняння ...</translation>
+        </message>
+        <message>
+            <source>Extension by version</source>
+            <translation>Розширення за версіями</translation>
+        </message>
+        <message>
+            <source>Removed lines</source>
+            <translation>Видалені трубопроводи</translation>
+        </message>
+        <message>
+            <source>Removed customers and plants</source>
+            <translation>Видалені споживачі та енергоджерела</translation>
+        </message>
+        <message>
+            <source>full year</source>
+            <translation>повний рік</translation>
+        </message>
+        <message>
+            <source>representative periods</source>
+            <translation>репрезентативні періоди</translation>
+        </message>
+        <message>
+            <source>simulated period</source>
+            <translation>змодельований період</translation>
+        </message>
+        <message>
+            <source>no results</source>
+            <translation>немає результатів</translation>
+        </message>
+        <message>
+            <source>the results cover different simulated periods {}</source>
+            <translation>результати охоплюють різні змодельовані періоди {}</translation>
+        </message>
+        <message>
+            <source>different representative periods</source>
+            <translation>різні репрезентативні періоди</translation>
+        </message>
+        <message>
+            <source>not simulated</source>
+            <translation>не змодельовано</translation>
+        </message>
+        <message>
+            <source>results too short</source>
+            <translation>результати закороткі</translation>
+        </message>
+        <message>
+            <source>no economic scenario</source>
+            <translation>немає економічного сценарію</translation>
+        </message>
+        <message>
+            <source>Lines (m)</source>
+            <translation>Трубопроводи (m)</translation>
+        </message>
+        <message>
+            <source>Customers and plants (m)</source>
+            <translation>Споживачі та енергоджерела (m)</translation>
+        </message>
+        <message>
+            <source>Customers and plants</source>
+            <translation>Споживачі та енергоджерела</translation>
+        </message>
+        <message>
+            <source>Removed</source>
+            <translation>Видалені</translation>
+        </message>
+        <message>
+            <source>Changed</source>
+            <translation>Змінені</translation>
+        </message>
+        <message>
+            <source>Result differences</source>
+            <translation>Різниці результатів</translation>
+        </message>
+        <message>
+            <source>Minimum</source>
+            <translation>Мінімум</translation>
+        </message>
+        <message>
+            <source>Mean</source>
+            <translation>Середнє</translation>
+        </message>
+        <message>
+            <source>Maximum</source>
+            <translation>Максимум</translation>
+        </message>
+        <message>
+            <source>Sum over time (value × h)</source>
+            <translation>Сума за час (значення × h)</translation>
+        </message>
+        <message>
+            <source>Customers by version</source>
+            <translation>Споживачі за версіями</translation>
+        </message>
+        <message>
+            <source>Plants by version</source>
+            <translation>Енергоджерела за версіями</translation>
+        </message>
+        <message>
+            <source>Version comparison</source>
+            <translation>Порівняння версій</translation>
+        </message>
+        <message>
+            <source>Compared {} versions: {}</source>
+            <translation>Порівняно версій: {}; {}</translation>
+        </message>
+        <message>
+            <source>Changes and results of {} against {}.</source>
+            <translation>Зміни та результати {} відносно {}.</translation>
+        </message>
+        <message>
+            <source>Changed pipes against {}</source>
+            <translation>Змінені труби відносно {}</translation>
+        </message>
+        <message>
+            <source>Changed customers and plants against {}</source>
+            <translation>Змінені споживачі та енергоджерела відносно {}</translation>
+        </message>
+        <message>
+            <source>other template</source>
+            <translation>інший шаблон</translation>
+        </message>
+        <message>
+            <source>other load</source>
+            <translation>інше навантаження</translation>
+        </message>
+        <message>
+            <source>other template and load</source>
+            <translation>інший шаблон і навантаження</translation>
+        </message>
+        <message>
+            <source>new or without partner</source>
+            <translation>новий або без відповідника</translation>
+        </message>
+        <message>
+            <source>Net present value with the active economic scenario {} and the inputs of the Version NPV of {}, each version as its own network.</source>
+            <translation>Чиста приведена вартість з активним економічним сценарієм {} і вхідними даними NPV версії {}, кожна версія як окрема мережа.</translation>
+        </message>
+        <message>
+            <source>The version {} has no parent version to compare with.</source>
+            <translation>Версія {} не має батьківської версії для порівняння.</translation>
+        </message>
+        <message>
+            <source>No result differences: {}</source>
+            <translation>Немає різниць результатів: {}</translation>
+        </message>
+        <message>
+            <source>removed in {}</source>
+            <translation>видалено в {}</translation>
+        </message>
+        <message>
+            <source>Δ {} against {}</source>
+            <translation>Δ {} відносно {}</translation>
+        </message>
+        <message>
+            <source>Comparing: {}</source>
+            <translation>Порівняння: {}</translation>
+        </message>
+        <message>
+            <source>Result differences of {} ({}).</source>
+            <translation>Різниці результатів {} ({}).</translation>
+        </message>
+        <message>
+            <source>Net present value of {} ...</source>
+            <translation>Чиста приведена вартість {} ...</translation>
+        </message>
+        <message>
+            <source>New customers and plants</source>
+            <translation>Нові споживачі та енергоджерела</translation>
+        </message>
+        <message>
+            <source>Removed elements</source>
+            <translation>Видалені елементи</translation>
+        </message>
+        <message>
+            <source>other pipe</source>
+            <translation>інша труба</translation>
+        </message>
+        <message>
+            <source>The version has not been compared yet; run the comparison first.</source>
+            <translation>Версію ще не порівняно; спочатку виконайте порівняння.</translation>
+        </message>
+        <message>
+            <source>Match tolerance lines (m)</source>
+            <translation>Допуск зіставлення трубопроводів (m)</translation>
+        </message>
+        <message>
+            <source>Match tolerance customers and plants (m)</source>
+            <translation>Допуск зіставлення споживачів та енергоджерел (m)</translation>
+        </message>
+        <message>
+            <source>Version comparison – report</source>
+            <translation>Порівняння версій – звіт</translation>
+        </message>
+        <message>
+            <source>Id</source>
+            <translation>Id</translation>
+        </message>
+        <message>
+            <source>Removed in</source>
+            <translation>Видалено в</translation>
+        </message>
+        <message>
+            <source>Id in the older version</source>
+            <translation>Id у старішій версії</translation>
+        </message>
+        <message>
+            <source>Changed elements against {}</source>
+            <translation>Змінені елементи відносно {}</translation>
+        </message>
+        <message>
+            <source>Δd_i (mm)</source>
+            <translation>Δd_i (mm)</translation>
+        </message>
+        <message>
+            <source>Lines are compared by geometry, not by id: a piece of a line counts as already there when a line of the same network of the older version runs along it within the tolerance. The net present value of every version is computed with the active economic scenario and the same inputs, each version as its own network.</source>
+            <translation>Трубопроводи порівнюються за геометрією, а не за id: ділянка трубопроводу вважається вже наявною, якщо трубопровід тієї самої мережі старішої версії проходить уздовж неї в межах допуску. Чиста приведена вартість кожної версії обчислюється з активним економічним сценарієм і тими самими вхідними даними, кожна версія як окрема мережа.</translation>
+        </message>
+        <message>
+            <source>Result differences against {}</source>
+            <translation>Різниці результатів відносно {}</translation>
+        </message>
+        <message>
+            <source>Result table</source>
+            <translation>Таблиця результатів</translation>
+        </message>
+        <message>
+            <source>Statistic</source>
+            <translation>Статистика</translation>
+        </message>
+        <message>
+            <source>Elements compared</source>
+            <translation>Порівняно елементів</translation>
+        </message>
+        <message>
+            <source>Smallest Δ</source>
+            <translation>Найменше Δ</translation>
+        </message>
+        <message>
+            <source>Largest Δ</source>
+            <translation>Найбільше Δ</translation>
+        </message>
+        <message>
+            <source>Mean Δ</source>
+            <translation>Середнє Δ</translation>
         </message>
     </context>
 </TS>

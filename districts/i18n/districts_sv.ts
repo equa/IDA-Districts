@@ -3815,6 +3815,10 @@ li.checked::marker { content: "\2612"; }
             <translation type="unfinished">Hållfasthetsresultat (beta): resultatlagren på kartan (envelopp eller ett laststeg), de sämsta rören, anmärkningarna och expansionsdynorna</translation>
         </message>
         <message>
+            <source>tooltip_compare_versions</source>
+            <translation type="unfinished">Jämför versioner: nätutbyggnaden, nya, borttagna och ändrade kunder och produktionsanläggningar, resultatskillnader och nettonuvärdet för den inlästa versionen och dess överordnade versioner</translation>
+        </message>
+        <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
             <source>pipe_potential</source>
             <translation type="unfinished">Ledningspotential</translation>
@@ -14367,6 +14371,366 @@ Vill du köra det här eller på en kopia (en ny underversion {}_ai&lt;k&gt;, so
         <message>
             <source>Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.</source>
             <translation>Betafunktion: hållfasthetsberäkningen valideras fortfarande. Kontrollera resultaten oberoende innan du använder dem för en dimensionering.</translation>
+        </message>
+        <message>
+            <source>the result table is not in both versions</source>
+            <translation>resultattabellen finns inte i båda versionerna</translation>
+        </message>
+        <message>
+            <source>Compare versions</source>
+            <translation>Jämför versioner</translation>
+        </message>
+        <message>
+            <source>Compare back to</source>
+            <translation>Jämför tillbaka till</translation>
+        </message>
+        <message>
+            <source>A line piece within this distance of a line of an older version (same network) counts as already there.</source>
+            <translation>En ledningsdel inom detta avstånd från en ledning i en äldre version (samma nät) räknas som redan befintlig.</translation>
+        </message>
+        <message>
+            <source>A customer or plant within this distance of one of an older version counts as the same.</source>
+            <translation>En kund eller produktionsanläggning inom detta avstånd från en i en äldre version räknas som samma.</translation>
+        </message>
+        <message>
+            <source>Match tolerance</source>
+            <translation>Matchningstolerans</translation>
+        </message>
+        <message>
+            <source>Compares the versions and replaces the layer group &quot;Version comparison&quot;; nothing is written to the database.</source>
+            <translation>Jämför versionerna och ersätter lagergruppen &quot;Version comparison&quot;; inget skrivs till databasen.</translation>
+        </message>
+        <message>
+            <source>Map</source>
+            <translation>Karta</translation>
+        </message>
+        <message>
+            <source>HTML report of the last comparison: the versions, the tolerances, the table and the new, removed and changed elements</source>
+            <translation>HTML-rapport över den senaste jämförelsen: versionerna, toleranserna, tabellen och de nya, borttagna och ändrade elementen</translation>
+        </message>
+        <message>
+            <source>The version the changed elements and the result differences of the loaded version refer to.</source>
+            <translation>Den version som de ändrade elementen och resultatskillnaderna i den inlästa versionen avser.</translation>
+        </message>
+        <message>
+            <source>Changes and results against</source>
+            <translation>Ändringar och resultat mot</translation>
+        </message>
+        <message>
+            <source>Pipe sequence for Δd</source>
+            <translation>Rörsekvens för Δd</translation>
+        </message>
+        <message>
+            <source>Result quantity</source>
+            <translation>Resultatstorhet</translation>
+        </message>
+        <message>
+            <source>Statistic over the simulated time</source>
+            <translation>Statistik över den simulerade tiden</translation>
+        </message>
+        <message>
+            <source>Update changes and results</source>
+            <translation>Uppdatera ändringar och resultat</translation>
+        </message>
+        <message>
+            <source>Recomputes only the changed elements and the result differences, not the comparison of the lines.</source>
+            <translation>Beräknar endast de ändrade elementen och resultatskillnaderna på nytt, inte jämförelsen av ledningarna.</translation>
+        </message>
+        <message>
+            <source>Generation</source>
+            <translation>Generation</translation>
+        </message>
+        <message>
+            <source>Network length (m)</source>
+            <translation>Nätlängd (m)</translation>
+        </message>
+        <message>
+            <source>Trench added (m)</source>
+            <translation>Ledningsgrav tillagd (m)</translation>
+        </message>
+        <message>
+            <source>Trench removed (m)</source>
+            <translation>Ledningsgrav borttagen (m)</translation>
+        </message>
+        <message>
+            <source>Customers added</source>
+            <translation>Kunder tillagda</translation>
+        </message>
+        <message>
+            <source>Customers removed</source>
+            <translation>Kunder borttagna</translation>
+        </message>
+        <message>
+            <source>Plants added</source>
+            <translation>Produktionsanläggningar tillagda</translation>
+        </message>
+        <message>
+            <source>Plants removed</source>
+            <translation>Produktionsanläggningar borttagna</translation>
+        </message>
+        <message>
+            <source>Connected load added (kW)</source>
+            <translation>Ansluten effekt tillagd (kW)</translation>
+        </message>
+        <message>
+            <source>Heat delivered (MWh)</source>
+            <translation>Levererad värme (MWh)</translation>
+        </message>
+        <message>
+            <source>Net present value (€)</source>
+            <translation>Nettonuvärde (€)</translation>
+        </message>
+        <message>
+            <source>(none)</source>
+            <translation>(ingen)</translation>
+        </message>
+        <message>
+            <source>Comparing ...</source>
+            <translation>Jämför ...</translation>
+        </message>
+        <message>
+            <source>Extension by version</source>
+            <translation>Utbyggnad per version</translation>
+        </message>
+        <message>
+            <source>Removed lines</source>
+            <translation>Borttagna ledningar</translation>
+        </message>
+        <message>
+            <source>Removed customers and plants</source>
+            <translation>Borttagna kunder och produktionsanläggningar</translation>
+        </message>
+        <message>
+            <source>full year</source>
+            <translation>helt år</translation>
+        </message>
+        <message>
+            <source>representative periods</source>
+            <translation>representativa perioder</translation>
+        </message>
+        <message>
+            <source>simulated period</source>
+            <translation>simulerad period</translation>
+        </message>
+        <message>
+            <source>no results</source>
+            <translation>inga resultat</translation>
+        </message>
+        <message>
+            <source>the results cover different simulated periods {}</source>
+            <translation>resultaten täcker olika simulerade perioder {}</translation>
+        </message>
+        <message>
+            <source>different representative periods</source>
+            <translation>olika representativa perioder</translation>
+        </message>
+        <message>
+            <source>not simulated</source>
+            <translation>inte simulerad</translation>
+        </message>
+        <message>
+            <source>results too short</source>
+            <translation>resultaten för korta</translation>
+        </message>
+        <message>
+            <source>no economic scenario</source>
+            <translation>inget ekonomiskt scenario</translation>
+        </message>
+        <message>
+            <source>Lines (m)</source>
+            <translation>Ledningar (m)</translation>
+        </message>
+        <message>
+            <source>Customers and plants (m)</source>
+            <translation>Kunder och produktionsanläggningar (m)</translation>
+        </message>
+        <message>
+            <source>Customers and plants</source>
+            <translation>Kunder och produktionsanläggningar</translation>
+        </message>
+        <message>
+            <source>Removed</source>
+            <translation>Borttagna</translation>
+        </message>
+        <message>
+            <source>Changed</source>
+            <translation>Ändrade</translation>
+        </message>
+        <message>
+            <source>Result differences</source>
+            <translation>Resultatskillnader</translation>
+        </message>
+        <message>
+            <source>Minimum</source>
+            <translation>Minimum</translation>
+        </message>
+        <message>
+            <source>Mean</source>
+            <translation>Medelvärde</translation>
+        </message>
+        <message>
+            <source>Maximum</source>
+            <translation>Maximum</translation>
+        </message>
+        <message>
+            <source>Sum over time (value × h)</source>
+            <translation>Summa över tiden (värde × h)</translation>
+        </message>
+        <message>
+            <source>Customers by version</source>
+            <translation>Kunder per version</translation>
+        </message>
+        <message>
+            <source>Plants by version</source>
+            <translation>Produktionsanläggningar per version</translation>
+        </message>
+        <message>
+            <source>Version comparison</source>
+            <translation>Versionsjämförelse</translation>
+        </message>
+        <message>
+            <source>Compared {} versions: {}</source>
+            <translation>{} versioner jämförda: {}</translation>
+        </message>
+        <message>
+            <source>Changes and results of {} against {}.</source>
+            <translation>Ändringar och resultat för {} mot {}.</translation>
+        </message>
+        <message>
+            <source>Changed pipes against {}</source>
+            <translation>Ändrade rör mot {}</translation>
+        </message>
+        <message>
+            <source>Changed customers and plants against {}</source>
+            <translation>Ändrade kunder och produktionsanläggningar mot {}</translation>
+        </message>
+        <message>
+            <source>other template</source>
+            <translation>annan mall</translation>
+        </message>
+        <message>
+            <source>other load</source>
+            <translation>annan last</translation>
+        </message>
+        <message>
+            <source>other template and load</source>
+            <translation>annan mall och last</translation>
+        </message>
+        <message>
+            <source>new or without partner</source>
+            <translation>ny eller utan motsvarighet</translation>
+        </message>
+        <message>
+            <source>Net present value with the active economic scenario {} and the inputs of the Version NPV of {}, each version as its own network.</source>
+            <translation>Nettonuvärde med det aktiva ekonomiska scenariot {} och indata för versionens NPV i {}, varje version som eget nät.</translation>
+        </message>
+        <message>
+            <source>The version {} has no parent version to compare with.</source>
+            <translation>Versionen {} har ingen överordnad version att jämföra med.</translation>
+        </message>
+        <message>
+            <source>No result differences: {}</source>
+            <translation>Inga resultatskillnader: {}</translation>
+        </message>
+        <message>
+            <source>removed in {}</source>
+            <translation>borttagen i {}</translation>
+        </message>
+        <message>
+            <source>Δ {} against {}</source>
+            <translation>Δ {} mot {}</translation>
+        </message>
+        <message>
+            <source>Comparing: {}</source>
+            <translation>Jämför: {}</translation>
+        </message>
+        <message>
+            <source>Result differences of {} ({}).</source>
+            <translation>Resultatskillnader för {} ({}).</translation>
+        </message>
+        <message>
+            <source>Net present value of {} ...</source>
+            <translation>Nettonuvärde för {} ...</translation>
+        </message>
+        <message>
+            <source>New customers and plants</source>
+            <translation>Nya kunder och produktionsanläggningar</translation>
+        </message>
+        <message>
+            <source>Removed elements</source>
+            <translation>Borttagna element</translation>
+        </message>
+        <message>
+            <source>other pipe</source>
+            <translation>annat rör</translation>
+        </message>
+        <message>
+            <source>The version has not been compared yet; run the comparison first.</source>
+            <translation>Versionen har inte jämförts än; kör jämförelsen först.</translation>
+        </message>
+        <message>
+            <source>Match tolerance lines (m)</source>
+            <translation>Matchningstolerans ledningar (m)</translation>
+        </message>
+        <message>
+            <source>Match tolerance customers and plants (m)</source>
+            <translation>Matchningstolerans kunder och produktionsanläggningar (m)</translation>
+        </message>
+        <message>
+            <source>Version comparison – report</source>
+            <translation>Versionsjämförelse – rapport</translation>
+        </message>
+        <message>
+            <source>Id</source>
+            <translation>Id</translation>
+        </message>
+        <message>
+            <source>Removed in</source>
+            <translation>Borttagen i</translation>
+        </message>
+        <message>
+            <source>Id in the older version</source>
+            <translation>Id i den äldre versionen</translation>
+        </message>
+        <message>
+            <source>Changed elements against {}</source>
+            <translation>Ändrade element mot {}</translation>
+        </message>
+        <message>
+            <source>Δd_i (mm)</source>
+            <translation>Δd_i (mm)</translation>
+        </message>
+        <message>
+            <source>Lines are compared by geometry, not by id: a piece of a line counts as already there when a line of the same network of the older version runs along it within the tolerance. The net present value of every version is computed with the active economic scenario and the same inputs, each version as its own network.</source>
+            <translation>Ledningar jämförs efter geometri, inte efter id: en ledningsdel räknas som redan befintlig när en ledning i samma nät i den äldre versionen löper längs den inom toleransen. Nettonuvärdet för varje version beräknas med det aktiva ekonomiska scenariot och samma indata, varje version som eget nät.</translation>
+        </message>
+        <message>
+            <source>Result differences against {}</source>
+            <translation>Resultatskillnader mot {}</translation>
+        </message>
+        <message>
+            <source>Result table</source>
+            <translation>Resultattabell</translation>
+        </message>
+        <message>
+            <source>Statistic</source>
+            <translation>Statistik</translation>
+        </message>
+        <message>
+            <source>Elements compared</source>
+            <translation>Jämförda element</translation>
+        </message>
+        <message>
+            <source>Smallest Δ</source>
+            <translation>Minsta Δ</translation>
+        </message>
+        <message>
+            <source>Largest Δ</source>
+            <translation>Största Δ</translation>
+        </message>
+        <message>
+            <source>Mean Δ</source>
+            <translation>Medel-Δ</translation>
         </message>
     </context>
 </TS>

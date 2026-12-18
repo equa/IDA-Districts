@@ -166,6 +166,14 @@ say what each git command does before you run it.
 - NPV of a version (change version-npv): `version_npv_dialog.py` (results tab, button `btn_versionNpv`) calls
   `cost_optimization.versionNpvRow`; the run and the dialog share `evaluateResults`, `penaltySplit` and `stagedNpv`.
   Result in `versions/<version>/version_npv.json`; report `iteration_report.versionNpvReport` (`writeReport` kind `npv`).
+- Version comparison (change version-comparison): `utility_functions/version_comparison.py` (no Qt: ancestor chain,
+  line pieces cut against the buffers of older lines of the same `network`, a buffer counting only where the old line
+  runs along the piece, points matched by distance, removed/changed elements, result differences of one pair,
+  `generationTable` with `versionNpvRow` per version, `chainComparison` for the MCP tool `compare_version_chain`),
+  `version_comparison_dialog.py` (button `btn_compareVersions`, memory layers in the group "Version comparison",
+  `npvInputs`), report kind `comparison` (`iteration_report.comparisonReport`, the last run kept in memory). The pipe
+  diameter style's parent comparison uses `parentDiameterSql` (geometry, not id). `network_stages.lineMatches` is a
+  different, stricter rule (stage lines may only be split) and stays separate.
 - Sensitivity analysis (change cost-sensitivity): `utility_functions/sensitivity.py` (parameter rows,
   variant designs, `applyOverrides`: a variant's values on a copy of the scenario, passed to `evaluateVersion` /
   `buildModel` as data or as run parameter `overrides`; the estimate per variant; statistics; result file

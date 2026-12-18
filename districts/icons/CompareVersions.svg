@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <!-- the mother's network (oldest version: blue) -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M 40 300 L 200 300 L 200 180" stroke="#3b5bdb" stroke-width="28"/>
+    <!-- the child's extension (newer: green, newest: red) -->
+    <path d="M 200 300 L 340 300" stroke="#2fb344" stroke-width="28"/>
+    <path d="M 200 180 L 200 70 L 330 70" stroke="#e03131" stroke-width="28"/>
+  </g>
+  <!-- customers: an old one grey, a new one in the color of its version -->
+  <circle cx="120" cy="240" r="26" fill="#9e9e9e" stroke="#424242" stroke-width="6"/>
+  <circle cx="330" cy="140" r="26" fill="#e03131" stroke="#7d1414" stroke-width="6"/>
+  <!-- the plant -->
+  <rect x="14" y="270" width="56" height="60" rx="6" fill="#ffffff" stroke="#33414e" stroke-width="8"/>
+</svg>

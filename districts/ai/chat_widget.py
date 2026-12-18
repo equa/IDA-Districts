@@ -35,6 +35,7 @@ TOOL_DATA = {
     'workflow_state': 'which workflow steps are done',
     'version_kpis': 'key figures: heat, losses, pump energy, costs, NPV',
     'compare_versions': 'key figures of two versions',
+    'compare_version_chain': 'a version against its ancestors: extension, customers, NPV per version',
     'sql_query': 'the rows of any query on the project database',
     'db_schema': 'table and column names of the project database',
 }

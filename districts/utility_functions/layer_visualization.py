@@ -332,12 +332,13 @@ def diameterColors(diameters, ramp_name='Turbo', invert=False):
 def diameterLabel(d_mm):
     return 'd_i = {:g} mm'.format(round(d_mm, 1))
 
-def stylePipeDiameter(cur, sequence=1, only_used=True, show_labels=False, ramp_name='Turbo', invert_ramp=False, width=0.75, compare_version=None):
+def stylePipeDiameter(cur, sequence=1, only_used=True, show_labels=False, ramp_name='Turbo', invert_ramp=False, width=0.75, compare_version=None,
+                      version=None):
     """Categorizes the lines by the inner diameter of the pipe with the given sequence in the pipe bundle.
     The colors follow the color ramp continuously between the smallest and the largest diameter.
-    With compare_version (the parent version) the lines are categorized by the difference of the inner diameter
-    to the line with the same id in that version (+ larger, - smaller than in compare_version); the color ramp is
-    centered at the difference 0."""
+    With compare_version (the parent version of version, the loaded one) the lines are categorized by the difference
+    of the inner diameter to their partner line in that version, matched by geometry (version_comparison; ids change
+    when the topology is rebuilt): + larger, - smaller than in compare_version; the color ramp is centered at 0."""
     layer = QgsProject.instance().mapLayersByName(tr('@default', 'lines'))[0]
 
     cur.execute("""SELECT bp.pipe_bundle_type_id, p.innerpipediameter::float8 AS d FROM public.bundle_pipes bp
@@ -363,7 +364,7 @@ def stylePipeDiameter(cur, sequence=1, only_used=True, show_labels=False, ramp_n
         ', '.join("'{}', {!r}".format(b, d) for b, d in d_by_bundle.items()))
 
     if compare_version:
-        return stylePipeDiameterDifference(cur, layer, compare_version, sequence, d_by_bundle, expr, rampColor, show_labels, width)
+        return stylePipeDiameterDifference(cur, layer, compare_version, sequence, d_by_bundle, expr, rampColor, show_labels, width, version)
 
     categories = []
     for d, color in diameterColors(diameters, ramp_name, invert_ramp).items():
@@ -392,14 +393,16 @@ def stylePipeDiameter(cur, sequence=1, only_used=True, show_labels=False, ramp_n
     iface.layerTreeView().refreshLayerSymbology(layer.id())
     return True
 
-def stylePipeDiameterDifference(cur, layer, compare_version, sequence, d_by_bundle, d_expr, rampColor, show_labels=False, width=0.75):
-    """Categorizes the lines by the difference of the inner diameter (pipe with the given sequence) to the line with
-    the same id in compare_version. d_by_bundle / d_expr: inner diameter [m] of the pipe bundles of the layer.
-    Categories: difference in 0.1 mm (integer), 'no_pipe' (line without pipe in this sequence) and 'no_parent'
-    (line not in compare_version or without pipe there). Changed lines are drawn wider."""
-    cur.execute("""SELECT l.id, p.innerpipediameter::float8 AS d FROM "{}".lines l
-    JOIN public.bundle_pipes bp ON bp.pipe_bundle_type_id = l.pipe_bundle_type_id AND bp.sequence = %s
-    JOIN public.pipes p ON p.id = bp.pipe_id WHERE p.innerpipediameter IS NOT NULL;""".format(compare_version), (int(sequence),))  # nosec B608
+def stylePipeDiameterDifference(cur, layer, compare_version, sequence, d_by_bundle, d_expr, rampColor, show_labels=False, width=0.75, version=None):
+    """Categorizes the lines by the difference of the inner diameter (pipe with the given sequence) to their partner
+    line in compare_version (longest overlap within the tolerance of version_comparison). d_by_bundle / d_expr: inner
+    diameter [m] of the pipe bundles of the layer. Categories: difference in 0.1 mm (integer), 'no_pipe' (line without
+    pipe in this sequence) and 'no_parent' (no partner in compare_version or without pipe there). Changed lines are
+    drawn wider."""
+    from .version_comparison import parentDiameterSql
+    if version is None:
+        version = QgsDataSourceUri(layer.source()).schema()
+    cur.execute(parentDiameterSql(version, compare_version), (int(sequence),))
     d_parent = {int(row['id']): float(row['d']) for row in cur.fetchall()}
 
     # differences of the lines of the layer, calculated like in the expression of the renderer

@@ -1570,8 +1570,63 @@ def priceCurves(curves):
 REPORTS = {'balancing': (lambda cur, config: balancingReport(cur, config), 'hydraulic_balancing'),
            'cost': (lambda cur, config: costReport(cur, config), 'cost_optimization'),
            'npv': (lambda cur, config: versionNpvReport(cur, config), 'net_present_value'),
+           'comparison': (lambda cur, config: comparisonReport(cur, config), 'comparison'),
            #imported when used: statics_report imports this module
            'statics': (lambda cur, config: _staticsReport(cur, config), 'pipe_statics')}
+
+
+def comparisonReport(cur, config):
+    """the report of the last version comparison of the loaded version (OpenSpec change version-comparison): the
+    versions, the tolerances, the scenario, the table of the generations and the new, removed and changed elements"""
+    from ..version_comparison_dialog import basisText, reasonText
+    from .version_comparison import generationLabel, lastComparison
+    result = lastComparison(config)
+    if not result:
+        raise ValueError(tr_msg('The version has not been compared yet; run the comparison first.'))
+    gens, starts = result['generations'], result.get('starts') or {}
+    labels = [generationLabel(k, v, starts) for k, v in enumerate(gens)]
+    report = Report(*header(config, tr_msg('Version comparison – report')))
+    overview = [[tr_msg('Versions'), ' → '.join(labels)], [tr_msg('Match tolerance lines (m)'), result['tolerance']],
+                [tr_msg('Match tolerance customers and plants (m)'), result['tol_point']],
+                [tr_msg('Economic scenario'), result.get('scenario') or tr_msg('(none)')]]
+    report.section(tr_msg('Overview'), table([tr_msg('Item'), tr_msg('Value')], overview) + '<p class="note">{}</p>'.format(esc(tr_msg(
+        'Lines are compared by geometry, not by id: a piece of a line counts as already there when a line of the same network of the older '
+        'version runs along it within the tolerance. The net present value of every version is computed with the active economic scenario '
+        'and the same inputs, each version as its own network.'))))
+    rows = []
+    for k, row in enumerate(result['table']):
+        rows.append([labels[k], row['network_length_m'], row['trench_added_m'], row['trench_removed_m'], row['customers_added'],
+                     row['customers_removed'], row['plants_added'], row['plants_removed'], row['load_added_kw'], basisText(row['results_basis']),
+                     None if row['heat_delivered_kwh'] is None else round(row['heat_delivered_kwh'] / 1000, 1),
+                     money(row['npv']) if row['npv'] is not None else reasonText(row['npv_reason'] or 'not simulated')])
+    report.section(tr_msg('Versions'), table([tr_msg('Version'), tr_msg('Network length (m)'), tr_msg('Trench added (m)'), tr_msg('Trench removed (m)'),
+                                              tr_msg('Customers added'), tr_msg('Customers removed'), tr_msg('Plants added'), tr_msg('Plants removed'),
+                                              tr_msg('Connected load added (kW)'), tr_msg('Results'), tr_msg('Heat delivered (MWh)'),
+                                              tr_msg('Net present value (€)')], rows, numeric=set(range(1, 9)) | {10}))
+    kinds = {'lines': tr_msg('Line'), 'customers': tr_msg('Customer'), 'energy_plants': tr_msg('Plant')}
+    added = [[labels[p['generation']], kinds[p['kind']], p['id']] for p in result['points'] if p['generation'] > 0]
+    report.section(tr_msg('New customers and plants'), table([tr_msg('Version'), tr_msg('Kind'), tr_msg('Id')], added, numeric={2}), 3)
+    removed = [[labels[x['generation']], kinds[x['kind']], x['id'], round(x['length'], 1) if x.get('length') is not None else ''] for x in result['removed']]
+    report.section(tr_msg('Removed elements'), table([tr_msg('Removed in'), tr_msg('Kind'), tr_msg('Id in the older version'), tr_msg('Length (m)')],
+                                                     removed, numeric={2, 3}), 3)
+    pair = result.get('pair') or {}
+    what = {'pipe': tr_msg('other pipe'), 'template': tr_msg('other template'), 'load': tr_msg('other load')}
+    changed = [[kinds[c['kind']], c['id'], c['partner'], ', '.join(what.get(w, w) for w in c['what'].split(',')),
+                c.get('delta_d_mm') if c.get('delta_d_mm') is not None else ''] for c in pair.get('changes') or []]
+    report.section(tr_msg('Changed elements against {}').format(pair.get('older', '')),
+                   table([tr_msg('Kind'), tr_msg('Id'), tr_msg('Id in the older version'), tr_msg('Change'), tr_msg('Δd_i (mm)')], changed, numeric={1, 2, 4}), 3)
+    results = pair.get('results')
+    if results:
+        if results.get('reason'):
+            body = '<p class="note">{}</p>'.format(esc(tr_msg('No result differences: {}').format(reasonText(results['reason']))))
+        else:
+            deltas = [i['delta'] for i in results['items'] if i['delta'] is not None]
+            body = table([tr_msg('Item'), tr_msg('Value')], [
+                [tr_msg('Result table'), results['table']], [tr_msg('Statistic'), results['statistic']], [tr_msg('Elements compared'), len(deltas)],
+                [tr_msg('Smallest Δ'), round(min(deltas), 3) if deltas else ''], [tr_msg('Largest Δ'), round(max(deltas), 3) if deltas else ''],
+                [tr_msg('Mean Δ'), round(sum(deltas) / len(deltas), 3) if deltas else '']])
+        report.section(tr_msg('Result differences against {}').format(pair.get('older', '')), body, 3)
+    return report
 
 
 def _staticsReport(cur, config):

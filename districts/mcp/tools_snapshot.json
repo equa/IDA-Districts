@@ -724,5 +724,31 @@
    "readOnlyHint": true,
    "destructiveHint": false
   }
+ },
+ {
+  "name": "compare_version_chain",
+  "description": "A version compared with its ancestors back to ancestor (default: its parent version), lines by geometry (ids change when the topology is rebuilt): per version the network length, the trench, customers and plants added and removed, the connected load added, the results basis, the heat delivered and the NPV with the scenario and the loaded version's NPV inputs, each version as its own network. Takes several seconds per version.",
+  "inputSchema": {
+   "type": "object",
+   "properties": {
+    "version": {
+     "type": "string",
+     "description": "version name (default: the loaded version)"
+    },
+    "ancestor": {
+     "type": "string",
+     "description": "oldest version of the comparison (default: the parent version)"
+    },
+    "scenario_id": {
+     "type": "integer",
+     "description": "economic scenario id (default: the active scenario of the project)"
+    }
+   },
+   "required": []
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
  }
 ]

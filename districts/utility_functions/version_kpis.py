@@ -51,8 +51,9 @@ def _value(value, unit, reason=None):
     return {'value': value, 'unit': unit} if reason is None else {'value': None, 'unit': unit, 'reason': reason}
 
 
-def versionKpis(cur, config, scenario_id=None, settings=None, profile_dir=None):
-    """Key figures of the version config['versionName'] (D9); result figures are None with a reason without results."""
+def versionKpis(cur, config, scenario_id=None, settings=None, profile_dir=None, with_economics=True):
+    """Key figures of the version config['versionName'] (D9); result figures are None with a reason without results.
+    with_economics=False leaves out the economic evaluation (the version comparison computes the NPV itself)."""
     from .files import loadSimulatedOutputs
     schema = config['versionName']
     cur.execute('SELECT network, sum(ST_Length(geom)) AS length, ST_XMax(ST_Extent(geom)) - ST_XMin(ST_Extent(geom)) AS w, '
@@ -84,10 +85,11 @@ def versionKpis(cur, config, scenario_id=None, settings=None, profile_dir=None):
            'network_length': _value(round(sum(float(r['length'] or 0) for r in rows), 1), 'm')}
     out.update(peakAndDeficits(cur, config))
     out['comfort_deficits'] = comfortDeficits(cur, config)
-    if scenario_id is None:
-        from .economic_data import activeScenario
-        scenario_id = activeScenario(cur)
-    out['economics'] = economics(cur, config, scenario_id, settings or {}, profile_dir, heat_total)
+    if with_economics:
+        if scenario_id is None:
+            from .economic_data import activeScenario
+            scenario_id = activeScenario(cur)
+        out['economics'] = economics(cur, config, scenario_id, settings or {}, profile_dir, heat_total)
     collectors = collectorKpis(cur, config, basis)
     if collectors:
         out['ground_collectors'] = collectors

@@ -6028,6 +6028,10 @@ p, li { white-space: pre-wrap; }
             <translation type="unfinished">Statics results (Beta): the result layers on the map (envelope or one load step), the worst pipes, the findings and the expansion pads</translation>
         </message>
         <message>
+            <source>tooltip_compare_versions</source>
+            <translation type="unfinished">Compare versions: the network extension, new, removed and changed customers and plants, result differences and the NPV of the loaded version and its parent versions</translation>
+        </message>
+        <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
             <source>pipe_potential</source>
             <translation type="unfinished">Pipe potential</translation>

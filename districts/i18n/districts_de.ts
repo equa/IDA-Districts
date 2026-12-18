@@ -5722,6 +5722,10 @@ li.checked::marker { content: "\2612"; }
             <translation type="unfinished">Statik-Ergebnisse (Beta): die Ergebnis-Layer auf der Karte (Umhüllende oder ein Lastschritt), die höchstbeanspruchten Rohre, die Befunde und die Dehnungspolster</translation>
         </message>
         <message>
+            <source>tooltip_compare_versions</source>
+            <translation type="unfinished">Versionen vergleichen: die Netzerweiterung, neue, entfernte und geänderte Abnehmer und Energiezentralen, Ergebnisdifferenzen und der Kapitalwert der geladenen Version und ihrer übergeordneten Versionen</translation>
+        </message>
+        <message>
             <location filename="../districts_dialog_base.ui" line="1774" />
             <source>pipe_potential</source>
             <translation type="unfinished">Leitungspotenzial</translation>
@@ -16592,6 +16596,366 @@ Hier ausführen oder auf einer Kopie (einer neuen Unterversion {}_ai&lt;k&gt;, d
         <message>
             <source>Beta feature: the pipe statics is still being validated. Check its results independently before you use them for a design.</source>
             <translation>Beta-Funktion: Die Rohrstatik wird noch validiert. Prüfen Sie die Ergebnisse unabhängig, bevor Sie sie für eine Auslegung verwenden.</translation>
+        </message>
+        <message>
+            <source>the result table is not in both versions</source>
+            <translation>die Ergebnistabelle ist nicht in beiden Versionen</translation>
+        </message>
+        <message>
+            <source>Compare versions</source>
+            <translation>Versionen vergleichen</translation>
+        </message>
+        <message>
+            <source>Compare back to</source>
+            <translation>Vergleichen zurück bis</translation>
+        </message>
+        <message>
+            <source>A line piece within this distance of a line of an older version (same network) counts as already there.</source>
+            <translation>Ein Leitungsstück in diesem Abstand zu einer Leitung einer älteren Version (gleiches Netz) gilt als bereits vorhanden.</translation>
+        </message>
+        <message>
+            <source>A customer or plant within this distance of one of an older version counts as the same.</source>
+            <translation>Ein Abnehmer oder eine Energiezentrale in diesem Abstand zu einem einer älteren Version gilt als derselbe.</translation>
+        </message>
+        <message>
+            <source>Match tolerance</source>
+            <translation>Zuordnungstoleranz</translation>
+        </message>
+        <message>
+            <source>Compares the versions and replaces the layer group &quot;Version comparison&quot;; nothing is written to the database.</source>
+            <translation>Vergleicht die Versionen und ersetzt die Layergruppe &quot;Version comparison&quot;; in die Datenbank wird nichts geschrieben.</translation>
+        </message>
+        <message>
+            <source>Map</source>
+            <translation>Karte</translation>
+        </message>
+        <message>
+            <source>HTML report of the last comparison: the versions, the tolerances, the table and the new, removed and changed elements</source>
+            <translation>HTML-Bericht des letzten Vergleichs: die Versionen, die Toleranzen, die Tabelle und die neuen, entfernten und geänderten Elemente</translation>
+        </message>
+        <message>
+            <source>The version the changed elements and the result differences of the loaded version refer to.</source>
+            <translation>Die Version, auf die sich die geänderten Elemente und die Ergebnisdifferenzen der geladenen Version beziehen.</translation>
+        </message>
+        <message>
+            <source>Changes and results against</source>
+            <translation>Änderungen und Ergebnisse gegenüber</translation>
+        </message>
+        <message>
+            <source>Pipe sequence for Δd</source>
+            <translation>Rohrsequenz für Δd</translation>
+        </message>
+        <message>
+            <source>Result quantity</source>
+            <translation>Ergebnisgrösse</translation>
+        </message>
+        <message>
+            <source>Statistic over the simulated time</source>
+            <translation>Statistik über die simulierte Zeit</translation>
+        </message>
+        <message>
+            <source>Update changes and results</source>
+            <translation>Änderungen und Ergebnisse aktualisieren</translation>
+        </message>
+        <message>
+            <source>Recomputes only the changed elements and the result differences, not the comparison of the lines.</source>
+            <translation>Berechnet nur die geänderten Elemente und die Ergebnisdifferenzen neu, nicht den Vergleich der Leitungen.</translation>
+        </message>
+        <message>
+            <source>Generation</source>
+            <translation>Generation</translation>
+        </message>
+        <message>
+            <source>Network length (m)</source>
+            <translation>Netzlänge (m)</translation>
+        </message>
+        <message>
+            <source>Trench added (m)</source>
+            <translation>Graben hinzugefügt (m)</translation>
+        </message>
+        <message>
+            <source>Trench removed (m)</source>
+            <translation>Graben entfernt (m)</translation>
+        </message>
+        <message>
+            <source>Customers added</source>
+            <translation>Abnehmer hinzugefügt</translation>
+        </message>
+        <message>
+            <source>Customers removed</source>
+            <translation>Abnehmer entfernt</translation>
+        </message>
+        <message>
+            <source>Plants added</source>
+            <translation>Energiezentralen hinzugefügt</translation>
+        </message>
+        <message>
+            <source>Plants removed</source>
+            <translation>Energiezentralen entfernt</translation>
+        </message>
+        <message>
+            <source>Connected load added (kW)</source>
+            <translation>Anschlussleistung hinzugefügt (kW)</translation>
+        </message>
+        <message>
+            <source>Heat delivered (MWh)</source>
+            <translation>Gelieferte Wärme (MWh)</translation>
+        </message>
+        <message>
+            <source>Net present value (€)</source>
+            <translation>Kapitalwert (€)</translation>
+        </message>
+        <message>
+            <source>(none)</source>
+            <translation>(keine)</translation>
+        </message>
+        <message>
+            <source>Comparing ...</source>
+            <translation>Vergleich läuft ...</translation>
+        </message>
+        <message>
+            <source>Extension by version</source>
+            <translation>Erweiterung nach Version</translation>
+        </message>
+        <message>
+            <source>Removed lines</source>
+            <translation>Entfernte Leitungen</translation>
+        </message>
+        <message>
+            <source>Removed customers and plants</source>
+            <translation>Entfernte Abnehmer und Energiezentralen</translation>
+        </message>
+        <message>
+            <source>full year</source>
+            <translation>ganzes Jahr</translation>
+        </message>
+        <message>
+            <source>representative periods</source>
+            <translation>repräsentative Perioden</translation>
+        </message>
+        <message>
+            <source>simulated period</source>
+            <translation>simulierte Periode</translation>
+        </message>
+        <message>
+            <source>no results</source>
+            <translation>keine Ergebnisse</translation>
+        </message>
+        <message>
+            <source>the results cover different simulated periods {}</source>
+            <translation>die Ergebnisse decken verschiedene simulierte Perioden ab {}</translation>
+        </message>
+        <message>
+            <source>different representative periods</source>
+            <translation>verschiedene repräsentative Perioden</translation>
+        </message>
+        <message>
+            <source>not simulated</source>
+            <translation>nicht simuliert</translation>
+        </message>
+        <message>
+            <source>results too short</source>
+            <translation>Ergebnisse zu kurz</translation>
+        </message>
+        <message>
+            <source>no economic scenario</source>
+            <translation>kein Wirtschaftlichkeitsszenario</translation>
+        </message>
+        <message>
+            <source>Lines (m)</source>
+            <translation>Leitungen (m)</translation>
+        </message>
+        <message>
+            <source>Customers and plants (m)</source>
+            <translation>Abnehmer und Energiezentralen (m)</translation>
+        </message>
+        <message>
+            <source>Customers and plants</source>
+            <translation>Abnehmer und Energiezentralen</translation>
+        </message>
+        <message>
+            <source>Removed</source>
+            <translation>Entfernt</translation>
+        </message>
+        <message>
+            <source>Changed</source>
+            <translation>Geändert</translation>
+        </message>
+        <message>
+            <source>Result differences</source>
+            <translation>Ergebnisdifferenzen</translation>
+        </message>
+        <message>
+            <source>Minimum</source>
+            <translation>Minimum</translation>
+        </message>
+        <message>
+            <source>Mean</source>
+            <translation>Mittelwert</translation>
+        </message>
+        <message>
+            <source>Maximum</source>
+            <translation>Maximum</translation>
+        </message>
+        <message>
+            <source>Sum over time (value × h)</source>
+            <translation>Summe über die Zeit (Wert × h)</translation>
+        </message>
+        <message>
+            <source>Customers by version</source>
+            <translation>Abnehmer nach Version</translation>
+        </message>
+        <message>
+            <source>Plants by version</source>
+            <translation>Energiezentralen nach Version</translation>
+        </message>
+        <message>
+            <source>Version comparison</source>
+            <translation>Versionsvergleich</translation>
+        </message>
+        <message>
+            <source>Compared {} versions: {}</source>
+            <translation>{} Versionen verglichen: {}</translation>
+        </message>
+        <message>
+            <source>Changes and results of {} against {}.</source>
+            <translation>Änderungen und Ergebnisse von {} gegenüber {}.</translation>
+        </message>
+        <message>
+            <source>Changed pipes against {}</source>
+            <translation>Geänderte Rohre gegenüber {}</translation>
+        </message>
+        <message>
+            <source>Changed customers and plants against {}</source>
+            <translation>Geänderte Abnehmer und Energiezentralen gegenüber {}</translation>
+        </message>
+        <message>
+            <source>other template</source>
+            <translation>andere Vorlage</translation>
+        </message>
+        <message>
+            <source>other load</source>
+            <translation>andere Last</translation>
+        </message>
+        <message>
+            <source>other template and load</source>
+            <translation>andere Vorlage und Last</translation>
+        </message>
+        <message>
+            <source>new or without partner</source>
+            <translation>neu oder ohne Partner</translation>
+        </message>
+        <message>
+            <source>Net present value with the active economic scenario {} and the inputs of the Version NPV of {}, each version as its own network.</source>
+            <translation>Kapitalwert mit dem aktiven Wirtschaftlichkeitsszenario {} und den Eingaben des Versions-NPV von {}, jede Version als eigenes Netz.</translation>
+        </message>
+        <message>
+            <source>The version {} has no parent version to compare with.</source>
+            <translation>Die Version {} hat keine übergeordnete Version zum Vergleichen.</translation>
+        </message>
+        <message>
+            <source>No result differences: {}</source>
+            <translation>Keine Ergebnisdifferenzen: {}</translation>
+        </message>
+        <message>
+            <source>removed in {}</source>
+            <translation>entfernt in {}</translation>
+        </message>
+        <message>
+            <source>Δ {} against {}</source>
+            <translation>Δ {} gegenüber {}</translation>
+        </message>
+        <message>
+            <source>Comparing: {}</source>
+            <translation>Vergleich: {}</translation>
+        </message>
+        <message>
+            <source>Result differences of {} ({}).</source>
+            <translation>Ergebnisdifferenzen von {} ({}).</translation>
+        </message>
+        <message>
+            <source>Net present value of {} ...</source>
+            <translation>Kapitalwert von {} ...</translation>
+        </message>
+        <message>
+            <source>New customers and plants</source>
+            <translation>Neue Abnehmer und Energiezentralen</translation>
+        </message>
+        <message>
+            <source>Removed elements</source>
+            <translation>Entfernte Elemente</translation>
+        </message>
+        <message>
+            <source>other pipe</source>
+            <translation>anderes Rohr</translation>
+        </message>
+        <message>
+            <source>The version has not been compared yet; run the comparison first.</source>
+            <translation>Die Version wurde noch nicht verglichen; zuerst den Vergleich ausführen.</translation>
+        </message>
+        <message>
+            <source>Match tolerance lines (m)</source>
+            <translation>Zuordnungstoleranz Leitungen (m)</translation>
+        </message>
+        <message>
+            <source>Match tolerance customers and plants (m)</source>
+            <translation>Zuordnungstoleranz Abnehmer und Energiezentralen (m)</translation>
+        </message>
+        <message>
+            <source>Version comparison – report</source>
+            <translation>Versionsvergleich – Bericht</translation>
+        </message>
+        <message>
+            <source>Id</source>
+            <translation>Id</translation>
+        </message>
+        <message>
+            <source>Removed in</source>
+            <translation>Entfernt in</translation>
+        </message>
+        <message>
+            <source>Id in the older version</source>
+            <translation>Id in der älteren Version</translation>
+        </message>
+        <message>
+            <source>Changed elements against {}</source>
+            <translation>Geänderte Elemente gegenüber {}</translation>
+        </message>
+        <message>
+            <source>Δd_i (mm)</source>
+            <translation>Δd_i (mm)</translation>
+        </message>
+        <message>
+            <source>Lines are compared by geometry, not by id: a piece of a line counts as already there when a line of the same network of the older version runs along it within the tolerance. The net present value of every version is computed with the active economic scenario and the same inputs, each version as its own network.</source>
+            <translation>Leitungen werden nach Geometrie verglichen, nicht nach Id: Ein Leitungsstück gilt als bereits vorhanden, wenn eine Leitung desselben Netzes der älteren Version innerhalb der Toleranz entlang läuft. Der Kapitalwert jeder Version wird mit dem aktiven Wirtschaftlichkeitsszenario und denselben Eingaben berechnet, jede Version als eigenes Netz.</translation>
+        </message>
+        <message>
+            <source>Result differences against {}</source>
+            <translation>Ergebnisdifferenzen gegenüber {}</translation>
+        </message>
+        <message>
+            <source>Result table</source>
+            <translation>Ergebnistabelle</translation>
+        </message>
+        <message>
+            <source>Statistic</source>
+            <translation>Statistik</translation>
+        </message>
+        <message>
+            <source>Elements compared</source>
+            <translation>Verglichene Elemente</translation>
+        </message>
+        <message>
+            <source>Smallest Δ</source>
+            <translation>Kleinstes Δ</translation>
+        </message>
+        <message>
+            <source>Largest Δ</source>
+            <translation>Grösstes Δ</translation>
+        </message>
+        <message>
+            <source>Mean Δ</source>
+            <translation>Mittleres Δ</translation>
         </message>
     </context>
 </TS>

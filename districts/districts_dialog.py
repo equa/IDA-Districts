@@ -286,6 +286,8 @@ class DistrictsDialog(QtWidgets.QDialog):
         self.btn_showDataOnMap.setIconSize(QSize(btn_size, btn_size))   
         self.btn_statics_results.setIcon(QIcon(":/images/themes/default/mActionIdentify.svg"))
         self.btn_statics_results.setIconSize(QSize(btn_size, btn_size))
+        self.btn_compareVersions.setIcon(QIcon(os.path.join(plugin_dir, "icons/CompareVersions.svg")))
+        self.btn_compareVersions.setIconSize(QSize(btn_size, btn_size))
         self.btn_pipePotential.setIcon(QIcon(os.path.join(plugin_dir, "icons/PipePotential.svg")))
         self.btn_pipePotential.setIconSize(QSize(btn_size, btn_size))
         

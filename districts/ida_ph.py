@@ -81,7 +81,8 @@ def setPipeDiameterStyle(dlg):
     if not stylePipeDiameter(dlg.cur, sequence=dlg.spinBox_sequence.value(), only_used=dlg.checkBox_onlyUsed.isChecked(),
                              show_labels=dlg.checkBox_showLabels.isChecked(), ramp_name=dlg.comboBox_colorRamp.currentText(),
                              invert_ramp=dlg.checkBox_invertRamp.isChecked(),
-                             compare_version=dlg.parent_version if dlg.checkBox_compareParent.isChecked() else None):
+                             compare_version=dlg.parent_version if dlg.checkBox_compareParent.isChecked() else None,
+                             version=dlg.config['versionName']):
         iface.messageBar().pushMessage(tr('@default','style_pipe_diameter'), tr('@default','no_pipe_bundles_found'), level=MessageInfo, duration=5)
         return
     closeDialog(dlg)
@@ -267,7 +268,7 @@ class PipeDiameterStyleDialog(QDialog):
         if row and row['max'] is not None:
             self.spinBox_sequence.setRange(int(row['min']),int(row['max']))
 
-        # comparison with the parent version (difference of the inner diameter of the lines with the same id)
+        # comparison with the parent version (difference of the inner diameter to the partner line, matched by geometry)
         self.parent_version=getParentVersion(self.cur,self.config['versionName'])
         self.checkBox_compareParent.setText('{} ({})'.format(tr('@default','compare_with_parent_version'),
                                                              self.parent_version or tr('@default','no_parent_version')))
