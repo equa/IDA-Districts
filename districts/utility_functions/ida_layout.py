@@ -8,7 +8,7 @@ import os
 import re
 
 # IDA Districts version the plugin builds for, written as :APP (DISTRICTS :VER ...) into every file it generates
-DISTRICTS_VERSION = '1.1.0.0'
+DISTRICTS_VERSION = '1.09001'
 KINDS = {'nmf': 'Nmf', 'mo': 'Mo', 'for': 'For'}
 # folders whose new place does not follow the rule <Base><Kind> -> <Base>/<Kind>
 SPECIAL = {'groundmo': 'Districts/Mo', 'psycfuncnmf': 'psycfunc/Nmf'}
@@ -62,6 +62,9 @@ def layoutPaths(text, path_districts):
 
 
 def districtsVersion(version=DISTRICTS_VERSION):
-    """'1.1.0.0' -> '1.1', '1.0.0.0' -> '1.0', '1.1.2.0' -> '1.12': the number as IDA writes it into a document header"""
+    """the number as IDA writes it into a document header: '1.09001' as it is; '1.0.0.0' -> '1.0', '1.1.2.0' -> '1.12'"""
+    if version.count('.') == 1:
+        # already in the header's form: its trailing zeros are digits of the build number
+        return version
     parts = version.split('.')
     return parts[0] + '.' + (''.join(parts[1:4]).rstrip('0') or '0')

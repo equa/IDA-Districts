@@ -139,10 +139,11 @@ def test_project_and_template_macros_written(tmp_path, monkeypatch):
 
 def test_header_names_the_districts_version(tmp_path):
     from districts.utility_functions import ida_layout
-    assert ida_layout.districtsVersion() == '1.1'
-    assert [ida_layout.districtsVersion(v) for v in ('1.0.0.0', '1.1.2.0', '2.0.0.1')] == ['1.0', '1.12', '2.001']
+    assert ida_layout.districtsVersion() == '1.09001'
+    assert [ida_layout.districtsVersion(v) for v in ('1.0.0.0', '1.1.2.0', '2.0.0.1', '1.09010')] == [
+        '1.0', '1.12', '2.001', '1.09010']
     cm.writeClimateMacro(str(tmp_path), _climate(BROMMA), SETTINGS)
-    assert ':APP (DISTRICTS :VER 1.1))' in _objects(str(tmp_path))[0]
+    assert ':APP (DISTRICTS :VER 1.09001))' in _objects(str(tmp_path))[0]
 
 
 def _installation(tmp_path):
